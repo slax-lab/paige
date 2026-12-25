@@ -92,7 +92,7 @@ export async function read(app, turn) {
 /** After a restart: the book opens at the same place and has its highlight. */
 export async function checkPlace(app, place) {
   await openBook(app, "呐喊（测试）");
-  await app.wait(`${foot} === ${JSON.stringify(place)}`);
+  await app.wait(`${foot} === ${JSON.stringify(place)}`, 10).catch(async () => assert.equal(await app.evaluate(foot), place));
   await app.wait(`!!document.querySelector(".reader-mark")`);
   console.log("ok a restart keeps the place and the highlight");
 }
