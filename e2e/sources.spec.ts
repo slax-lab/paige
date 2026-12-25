@@ -103,6 +103,37 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
 });
 
+test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
+  const { url } = await device({ signedIn: true, online: online.url });
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const result = page.locator(".library-result", { hasText: "Pride and Prejudice" });
+  await result.getByRole("button", { name: "下载", exact: true }).click();
+  await expect(result.getByRole("status")).toContainText("正在下载");
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "书架" }).click();
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(result).toHaveCount(1);
+  await expect(result.getByRole("status")).toContainText("正在下载");
+
+  // It also stays when the list shows other books.
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.locator(".library-result")).toHaveCount(2);
+  const cancel = result.getByRole("button", { name: "取消下载“Pride and Prejudice”" });
+  await expect(cancel).toBeVisible();
+
+  // A failure during a visit to another page is not lost.
+  await page.getByRole("button", { name: "我的书" }).click();
+  online.finish();
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(result).toHaveCount(1);
+  await expect(result.getByRole("alert")).toBeVisible();
+  await result.getByRole("button", { name: "下载", exact: true }).click();
+  await cancel.click();
+  await expect(result).toHaveCount(0);
+});
+
 test("the page loads nothing from an outside address", async ({ page, device, online }) => {
   const outside: string[] = [];
   const { url, call } = await device({ signedIn: true, online: online.url });
