@@ -42,7 +42,7 @@
 
 ## 验证
 
-以下结果来自 2026-12-25 的真实界面，除 Nix 和 Windows 外，应用的提交是 `ed78f2a`。每个检查都连接一个真实的 `paige-server`，依次做这些事：登录、打开书、翻页、划线、重新启动、回到原处、翻过一张 30 行的表格。
+以下结果来自 2026-12-25 的真实界面，除 Nix 外，应用的提交是 `ed78f2a`。每个检查都连接一个真实的 `paige-server`，依次做这些事：登录、打开书、翻页、划线、重新启动、回到原处、翻过一张 30 行的表格。
 
 | 平台 | 命令 | 结果 |
 | --- | --- | --- |
@@ -52,7 +52,7 @@
 | Linux deb | `e2e/native/linux.sh deb` | 通过，包括 GNOME 密钥环 |
 | Linux AppImage | `e2e/native/linux.sh appimage` | 通过，包括 GNOME 密钥环 |
 | Nix（aarch64） | `nix build` | 骨架界面：构建成功，应用启动 |
-| Windows Server 2025 x64 | GitHub Actions 的 `Packages` | 通过，包括凭据管理器。应用由安装程序安装，提交是 `ddbd662` |
+| Windows Server 2025 x64 | GitHub Actions 的 `Packages` | 通过，包括凭据管理器。应用由安装程序安装 |
 
 Windows 检查还单独启动一次没有调试参数的应用，并导入一本书。后面的步骤用 WebView2 的策略打开调试端口，这个策略只写在 GitHub 的机器上。做法见[安装包说明](../../packaging/README.md#windows-检查)。
 
