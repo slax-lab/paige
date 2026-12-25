@@ -8,6 +8,7 @@ use axum::response::{IntoResponse, Response};
 use super::*;
 use crate::Config;
 use crate::account::open_for_test;
+use crate::book::tests::titled;
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3];
 
@@ -96,7 +97,7 @@ fn catalog(path: &str, url: &str) -> Response {
             <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/book"/></entry></feed>"#
             .into_response(),
         "/book" => redirect(format!("{url}/files/1.epub")),
-        "/files/1.epub" => b"PK <dc:title>The file</dc:title>".into_response(),
+        "/files/1.epub" => titled("The file").into_response(),
         "/loop" => redirect("/loop".into()),
         "/to-web" => redirect("http://example.org/a.epub".into()),
         "/html" => "<html></html>".into_response(),
@@ -138,7 +139,7 @@ async fn searches_a_catalog_and_downloads_a_book_with_the_password() {
     let event = events.recv().await.unwrap();
     assert_eq!(
         (event.name.as_str(), &event.data["received"]),
-        ("sources.progress", &json!(32))
+        ("sources.progress", &json!(titled("The file").len()))
     );
     assert_eq!(event.data["downloadUrl"], book["downloadUrl"]);
 
@@ -291,7 +292,7 @@ fn services(path: &str, _: &str) -> Response {
               <link type="application/atom+xml;profile=opds-catalog" rel="subsection" href="/ebooks/11.opds"/></entry></feed>"#
             .into_response(),
         "/ebooks/11.epub3.images" => redirect("/cache/epub/11/pg11.epub".into()),
-        "/cache/epub/11/pg11.epub" => b"PK <dc:title>Alice</dc:title>".into_response(),
+        "/cache/epub/11/pg11.epub" => titled("Alice").into_response(),
         "/b/id/7-L.jpg" => PNG.into_response(),
         // The real service fails if a request asks for the description and not for the key.
         path if path.starts_with("/search.json") && !path.contains("fields=key,") => {
@@ -348,7 +349,7 @@ async fn looks_up_a_book_and_applies_the_result() {
         json!([{ "title": "Alice", "author": "Lewis Carroll", "description": "A girl", "year": 1865,
             "coverUrl": format!("{}/b/id/7-L.jpg", server.url) }])
     );
-    let book = device.app.import("a.epub", b"PK".to_vec()).await.unwrap();
+    let book = device.app.import("a.epub", titled("A")).await.unwrap();
     let args = json!({ "bookId": book["id"], "info": found[0] });
     let book = device.call("sources.applyInfo", args).await.unwrap();
     assert_eq!(
