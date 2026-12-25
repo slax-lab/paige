@@ -1,4 +1,4 @@
-// The checks of the Linux and the Windows app. Both use a WebDriver.
+// The checks of the Linux and the Windows app. Both use the release package.
 import fs from "node:fs";
 import path from "node:path";
 import { sleep } from "./app.mjs";
@@ -6,7 +6,7 @@ import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs"
 import { checkShell } from "./shell.mjs";
 
 /**
- * `start(environment, files)` starts the app with files as arguments and returns the functions of webdriver.mjs.
+ * `start(environment, files)` starts the app with files as arguments and returns the functions of webdriver.mjs or cdp.mjs.
  * `books` are the paths from books.mjs, and `work` is an empty directory.
  */
 export async function checkDesktop({ start, server, books, work, out }) {

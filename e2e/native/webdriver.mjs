@@ -1,5 +1,5 @@
 // A small WebDriver client. It gives the same functions as app.mjs, but it needs no test build.
-// Linux: WebKitWebDriver. Windows: msedgedriver.
+// The Linux check uses it with WebKitWebDriver.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { freePort, sleep } from "./app.mjs";
