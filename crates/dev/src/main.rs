@@ -1,8 +1,14 @@
 //! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
-//! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]
+//! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in] [first-run]
+//! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
+//! PAIGE_PROGRAMS is the directory of stand-ins for `claude` and `codex`. Without it, this device has no programs.
+//! PAIGE_ANTHROPIC is the address of a stand-in for the Anthropic API.
+//! PAIGE_PACKS is a directory of content packs. `signed-in` without it has no packs.
+//! `POST /core/advance/<ms>` moves the clock of the review schedule.
 //! It also serves the built interface from `dist`, so one process is one device.
 
 use std::convert::Infallible;
+use std::time::Duration;
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, State};
@@ -11,17 +17,21 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use paige_core::{App, Config, Error};
+use paige_core::{AccountState, App, Config, Error, StandIns};
 use serde_json::Value;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
-/// The same policy as `src-tauri/tauri.conf.json`, so browser tests find violations.
-const POLICY: &str = "default-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; \
-    style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'self' blob:; \
-    base-uri 'none'; form-action 'none'";
+/// The app and the browser tests use the same policy, so browser tests find violations.
+fn policy() -> Result<HeaderValue, Box<dyn std::error::Error>> {
+    let config: Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json"))?;
+    let policy = config["app"]["security"]["csp"]
+        .as_str()
+        .ok_or("the app has no policy")?;
+    Ok(HeaderValue::from_str(policy)?)
+}
 
 type Failure = (StatusCode, Json<Error>);
 
@@ -41,20 +51,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Test phone".into()
         },
         computer,
+        key_store: false,
     })?;
 
+    app.use_stand_ins(StandIns {
+        online: std::env::var("PAIGE_ONLINE").ok(),
+        programs: Some(std::env::var_os("PAIGE_PROGRAMS").unwrap_or_default().into()),
+        anthropic: std::env::var("PAIGE_ANTHROPIC").ok(),
+        packs: std::env::var_os("PAIGE_PACKS").map(Into::into),
+        ..StandIns::default()
+    });
     if rest.iter().any(|arg| arg == "signed-in") {
         paige_core::open_for_test(&app)?;
+    }
+    if rest.iter().any(|arg| arg == "first-run")
+        && let mut account @ AccountState::SignedIn { .. } = app.account()
+    {
+        if let AccountState::SignedIn { first_run, .. } = &mut account {
+            *first_run = true;
+        }
+        app.set_account(account);
     }
 
     let core = Router::new()
         .route("/call/{name}", post(call))
         .route("/import/{file_name}", post(import))
+        .route("/advance/{ms}", post(advance))
         .route("/book/{id}/{*path}", get(resource))
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
         .with_state(app);
-    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
+    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, policy()?);
     let router = Router::new()
         .nest("/core", core)
         .fallback_service(ServeDir::new("dist"))
@@ -79,6 +106,13 @@ async fn call(
 
 async fn import(State(app): State<App>, Path(file_name): Path<String>, body: Bytes) -> Result<Json<Value>, Failure> {
     app.import(&file_name, body.into()).await.map(Json).map_err(failure)
+}
+
+async fn advance(State(app): State<App>, Path(ms): Path<u64>) -> Json<Value> {
+    let mut stand_ins = (*app.stand_ins()).clone();
+    stand_ins.clock_ahead += Duration::from_millis(ms);
+    app.use_stand_ins(stand_ins);
+    Json(Value::Null)
 }
 
 async fn resource(

@@ -2,24 +2,108 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::app::unknown;
-use crate::{App, Error, Result};
+use crate::app::{args, reply, unknown};
+use crate::{App, Place, Result};
 
-pub async fn call(_app: &App, action: &str, _args: Value) -> Result<Value> {
-    Err(unknown(action))
+mod claude;
+mod codex;
+mod http;
+mod program;
+mod prompt;
+#[cfg(test)]
+mod question_tests;
+mod questions;
+mod source;
+#[cfg(test)]
+mod source_tests;
+
+pub use questions::{recover, watch};
+pub use source::answer_locally;
+
+/// What the AI module keeps in memory for one app.
+#[derive(Default)]
+pub struct State {
+    login_path: program::LoginPath,
+    running: questions::Running,
+}
+
+impl State {
+    /// Stops all work. The next start of the account ends the questions.
+    pub fn stop_all(&self) {
+        self.running.stop_all();
+    }
+}
+
+/// `true` if this device is a computer with an AI source. The sync module tells it to the other devices.
+pub fn has_source(app: &App) -> bool {
+    source::selected(app).is_ok_and(|source| source.is_some())
 }
 
 /// A complete request to a model. A phone sends it to a computer or to the trial service.
-#[allow(dead_code)] // The first caller removes this line.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Prompt {
     pub system: String,
     pub user: String,
 }
 
-/// Answers with the AI source of this computer. Sends each new piece of text to `text`.
-/// Returns the name of the service, for example "Claude". The caller drops the future to stop.
-#[allow(dead_code)] // The first caller removes this line.
-pub async fn answer_locally(_app: &App, _prompt: Prompt, _text: mpsc::Sender<String>) -> Result<String> {
-    Err(Error::new("noSource", "this device has no AI source"))
+#[derive(Deserialize)]
+struct Select {
+    source: Option<source::AiSource>,
+    key: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Ask {
+    book_id: String,
+    place: Option<Place>,
+    question: String,
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct List {
+    book_id: Option<String>,
+}
+
+pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
+    match action {
+        "sources" => reply(source::sources(app).await?),
+        "select" => {
+            let Select { source, key } = args(value)?;
+            source::select(app, source, key).await?;
+            app.ai().running.wake.notify_one();
+            reply(())
+        }
+        "test" => {
+            let prompt = Prompt {
+                system: "Answer with the word OK and nothing else.".into(),
+                user: "Hello".into(),
+            };
+            let (text, mut pieces) = mpsc::channel(16);
+            let (name, ()) = tokio::join!(answer_locally(app, prompt, text), async {
+                while pieces.recv().await.is_some() {}
+            });
+            reply(serde_json::json!({ "name": name? }))
+        }
+        "route" => reply(questions::route(app).await?),
+        "ask" => {
+            let Ask {
+                book_id,
+                place,
+                question,
+            } = args(value)?;
+            reply(questions::ask(app, book_id, place, &question)?)
+        }
+        "stop" => reply(questions::stop(app, &args::<Id>(value)?.id)?),
+        "retry" => reply(questions::retry(app, &args::<Id>(value)?.id)?),
+        "questions" => reply(questions::list(app, args::<List>(value)?.book_id.as_deref())?),
+        "deleteQuestion" => reply(questions::delete(app, &args::<Id>(value)?.id)?),
+        _ => Err(unknown(action)),
+    }
 }

@@ -17,7 +17,7 @@ export interface Book {
   author: string;
   language: string;
   description?: string;
-  /** A path for `resourceUrl`. */
+  /** A path for `resourceUrl`. Not set while the image is still on another device. */
   cover?: string;
   groupId?: string;
   /** The content pack for this book. */
@@ -187,7 +187,16 @@ export interface Pack {
 
 export interface BookLearning {
   bookId: string;
-  chapters: { id: string; title: string; read: boolean; exercises: number; answered: number; ringDone: boolean }[];
+  chapters: {
+    id: string;
+    title: string;
+    read: boolean;
+    exercises: number;
+    answered: number;
+    ringDone: boolean;
+    /** The time when the ring was complete. */
+    ringAt?: number;
+  }[];
   questions: number;
   correct: number;
   /** Exercises that wait for a review now. */
@@ -245,6 +254,8 @@ export interface Commands {
   "sources.search": { args: { sourceId: string; query?: string; url?: string }; result: OnlinePage };
   /** Downloads and imports. Sends the event `sources.progress`. */
   "sources.download": { args: { book: OnlineBook }; result: Book };
+  /** Loads a cover from an OPDS source as a `data:` address. The interface cannot send the password of the source. */
+  "sources.cover": { args: { sourceId: string; url: string }; result: string };
   "sources.list": { args: None; result: Source[] };
   "sources.save": { args: { id?: string; name: string; url: string; username?: string; password?: string }; result: Source };
   "sources.delete": { args: { id: string }; result: null };
@@ -262,9 +273,15 @@ export interface Commands {
   "notes.saveBookmark": { args: { bookId: string; place: Place; title: string }; result: Bookmark };
   "notes.delete": { args: { kind: "highlight" | "bookmark"; id: string }; result: null };
 
-  "ai.sources": { args: None; result: { claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean } };
+  /** `computer` is `false` on a phone. A phone has no source of its own. */
+  "ai.sources": {
+    args: None;
+    result: { computer: boolean; claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean };
+  };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
+  /** Sends a very short question to the selected source. Fails with the code of the problem. */
+  "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };
   /** Returns immediately. The event `ai.answer` brings the text. */
   "ai.ask": { args: { bookId: string; place?: Place; question: string }; result: Question };
@@ -277,9 +294,14 @@ export interface Commands {
   "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };
   /** The exercises that wait now, for one book or for all books. */
   "learn.due": { args: { bookId?: string; limit?: number }; result: Exercise[] };
+  /** The exercises whose last answer was wrong, the latest mistake first. */
+  "learn.weak": { args: { bookId?: string }; result: Exercise[] };
   "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number } };
+  /** Call this at the end of each unit. `chapterId` is the ID of a pack chapter or a unit. The core ignores the middle of a chapter. */
   "learn.readChapter": { args: { bookId: string; chapterId: string }; result: null };
   "learn.overview": { args: None; result: BookLearning[] };
+  /** What a new user reads first. `null` if the user already reads something. */
+  "learn.start": { args: { language: string }; result: { bookId: string; place?: Place } | null };
 
   "account.state": { args: None; result: AccountState };
   "account.requestCode": { args: { email: string }; result: null };

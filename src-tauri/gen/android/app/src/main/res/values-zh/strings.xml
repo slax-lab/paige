@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">小舒</string>
+    <string name="open_book">用小舒阅读</string>
+    <string name="old_webview">小舒需要新一些的 Android System WebView（105 或更高版本）。请在应用商店更新它，然后重新打开小舒。</string>
+    <string name="unreadable">无法读取这个文件</string>
+</resources>

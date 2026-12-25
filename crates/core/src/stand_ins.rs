@@ -1,0 +1,19 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Replacements for the outside world. Only `paige-dev` and tests set them.
+#[derive(Clone, Debug, Default)]
+pub struct StandIns {
+    /// The only directory to search for `claude` and `codex`.
+    pub programs: Option<PathBuf>,
+    /// The address of the Anthropic API.
+    pub anthropic: Option<String>,
+    /// The address of a server that replaces Project Gutenberg and Open Library.
+    pub online: Option<String>,
+    /// The time that a computer waits before it answers a question from the queue.
+    pub queue_wait: Option<Duration>,
+    /// Replaces the official content packs. An empty path means no packs.
+    pub packs: Option<PathBuf>,
+    /// How far the clock of the review schedule is ahead.
+    pub clock_ahead: Duration,
+}

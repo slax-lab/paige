@@ -1,0 +1,227 @@
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type CallError, call, on } from "../api";
+import type { AiRoute, Events, Place, Question } from "../commands";
+import { useText } from "../ui/text";
+import { useData } from "../ui/useData";
+import { Markdown } from "./Markdown";
+import { ConfirmButton, Loaded } from "./parts";
+import { errorText, texts } from "./text";
+
+const LONGEST_QUESTION = 2000;
+
+/** The user can close the panel to look at the page. The text must not get lost. */
+const drafts = new Map<string, string>();
+
+/** The panel for questions in the reader. `place` is the selected text. */
+export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place: Place) => void }) {
+  const text = useText(texts);
+  const { bookId, place } = props;
+  const [draft, setDraft] = useState(drafts.get(bookId) ?? "");
+  const [error, setError] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
+  const route = useRoute();
+
+  // On a phone, the focus opens the keyboard. It would cover the old answers.
+  useEffect(() => {
+    if (place || matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
+  }, [place]);
+
+  const change = (next: string) => {
+    drafts.set(bookId, next);
+    setDraft(next);
+  };
+
+  const ask = async () => {
+    const question = draft.trim();
+    if (!question || sending) return;
+    setSending(true);
+    setError(undefined);
+    try {
+      await call("ai.ask", { bookId, place, question });
+      change("");
+      await questions.reload();
+    } catch (reason) {
+      setError((reason as CallError).code);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Enter during IME composition selects a word. Safari reports it with the key code 229.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key !== "Enter" || event.shiftKey || composing) return;
+    event.preventDefault();
+    void ask();
+  };
+
+  return (
+    <div className="learn-ask">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void ask();
+        }}
+      >
+        {place && <blockquote className="learn-quote">{place.quote}</blockquote>}
+        <textarea
+          ref={field}
+          rows={3}
+          maxLength={LONGEST_QUESTION}
+          enterKeyHint="send"
+          aria-label={text.askLabel}
+          placeholder={place ? text.askAboutPlace : text.askAboutBook}
+          value={draft}
+          onChange={(event) => change(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        <div className="learn-row">
+          <p className="small muted" title={text.sent}>
+            {route && routeText(text, route.route, route.computer)}
+          </p>
+          <button type="submit" className="primary" disabled={!draft.trim() || sending}>
+            {text.send}
+          </button>
+        </div>
+        {error && (
+          <p className="error" role="alert">
+            {errorText(text, error)}
+          </p>
+        )}
+      </form>
+      <section>
+        <h3>{text.history}</h3>
+        <Loaded from={questions}>
+          {(data) =>
+            data.length ? (
+              <QuestionList questions={data} onGoTo={(question) => question.place && props.onGoTo(question.place)} />
+            ) : (
+              <p className="muted">{text.noHistory}</p>
+            )
+          }
+        </Loaded>
+      </section>
+    </div>
+  );
+}
+
+function useRoute() {
+  const { data, reload } = useData(
+    async () => {
+      const [route, sources] = await Promise.all([call("ai.route"), call("ai.sources")]);
+      return { route, computer: sources.computer };
+    },
+    // A finished question can use up the trial quota.
+    ["qa"],
+  );
+  useEffect(() => {
+    const stops = [on("sync.changed", () => void reload()), on("account.changed", () => void reload())];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [reload]);
+  return data;
+}
+
+function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean): string {
+  switch (route.via) {
+    case "local":
+      return text.route.local(route.name ?? "");
+    case "computer":
+      return text.route.computer(route.name ?? "");
+    case "trial":
+      return text.route.trial(route.trialLeft ?? 0);
+    case "none":
+      return computer ? text.route.noneOnComputer : text.route.none;
+  }
+}
+
+/** Shows questions, the newest first. Answers grow while they arrive. */
+export function QuestionList(props: {
+  questions: Question[];
+  onGoTo: (question: Question) => void;
+  /** The line above a question, for example the title of the book. */
+  heading?: (question: Question) => string;
+}) {
+  const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
+  useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
+  const questions = [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
+  return (
+    <ul className="learn-list">
+      {questions.map((question) => (
+        <QuestionItem
+          key={question.id}
+          question={question}
+          live={live[question.id]}
+          heading={props.heading?.(question)}
+          onGoTo={() => props.onGoTo(question)}
+        />
+      ))}
+    </ul>
+  );
+}
+
+function QuestionItem(props: {
+  question: Question;
+  live?: Events["ai.answer"];
+  heading?: string;
+  onGoTo: () => void;
+}) {
+  const text = useText(texts);
+  const { question } = props;
+  const [error, setError] = useState<string>();
+  // The record has the last word. The event is only newer while the answer arrives.
+  const live = question.status === "answering" ? props.live : undefined;
+  const status = live?.status ?? question.status;
+  const answer = live?.text || question.answer;
+  const code = live?.errorCode ?? question.errorCode;
+
+  const act = (name: "ai.stop" | "ai.retry" | "ai.deleteQuestion") => {
+    setError(undefined);
+    call(name, { id: question.id }).catch((reason: CallError) => setError(reason.code));
+  };
+
+  return (
+    <li className="learn-question" data-status={status}>
+      {props.heading && <p className="small muted">{props.heading}</p>}
+      {question.place ? (
+        <button type="button" className="learn-quote" title={text.goTo} onClick={props.onGoTo}>
+          {question.place.quote}
+        </button>
+      ) : (
+        <p className="small muted">{text.wholeBook}</p>
+      )}
+      <p className="learn-question-text">{question.question}</p>
+      <div aria-live="polite" aria-busy={status === "answering"}>
+        {answer && <Markdown text={answer} />}
+        {status === "answering" && !answer && <p className="muted">{text.answering}</p>}
+        {status === "queued" && <p className="muted">{text.queued}</p>}
+        {status === "stopped" && <p className="muted">{text.stopped}</p>}
+        {status === "failed" && <p className="error">{errorText(text, code)}</p>}
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {errorText(text, error)}
+        </p>
+      )}
+      <div className="learn-row">
+        <span className="small muted">{status === "done" && question.answeredBy}</span>
+        {(status === "answering" || status === "queued") && (
+          <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
+            {text.stop}
+          </button>
+        )}
+        {(status === "failed" || status === "stopped") && (
+          <button type="button" className="learn-small" onClick={() => act("ai.retry")}>
+            {text.retry}
+          </button>
+        )}
+        {status !== "answering" && (
+          <ConfirmButton label={text.remove} confirm={text.removeConfirm} onConfirm={() => act("ai.deleteQuestion")} />
+        )}
+      </div>
+    </li>
+  );
+}

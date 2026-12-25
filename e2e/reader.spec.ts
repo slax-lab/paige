@@ -1,0 +1,495 @@
+import type { Page } from "@playwright/test";
+import { type Device, expect, test } from "./device";
+import { epub, importBook, png, sampleBook } from "./epub";
+
+/** Opens a book and waits for its text. */
+async function openBook(page: Page, device: Device, title: string | RegExp = /呐喊/) {
+  await page.goto(device.url);
+  await page.getByText(title).first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+}
+
+const foot = (page: Page) => page.locator(".reader-foot");
+const percent = (page: Page) => page.getByTestId("percent");
+const marks = (page: Page, style: string) => page.locator(`.reader-mark[data-style="${style}"]`);
+
+/** Opens the chapter with the diary. */
+async function openDiary(page: Page, device: Device) {
+  await openBook(page, device);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+}
+
+async function showBars(page: Page) {
+  // On a wide window, the first press closes the panel.
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+}
+
+/** Returns the text that is visible on the page, as the reader sees it. */
+function visibleText(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const frame = (document.querySelector(".reader-host") as HTMLElement).getBoundingClientRect();
+    let text = "";
+    for (const body of document.querySelectorAll(".book-body")) {
+      const unit = body.closest(".reader-unit") as HTMLElement;
+      if (unit.style.visibility === "hidden") continue;
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange();
+        for (let index = 0; index < (node as Text).length; index++) {
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          const rect = range.getBoundingClientRect();
+          const middle = (rect.left + rect.right) / 2;
+          if (rect.width && middle > frame.left && middle < frame.right && rect.top < frame.bottom && rect.bottom > frame.top) {
+            text += (node as Text).data[index];
+          }
+        }
+      }
+    }
+    return text.trim();
+  });
+}
+
+/** Selects the first visible copy of a text. The browser reports it in the same way as a selection by hand. */
+async function select(page: Page, text: string) {
+  await page.evaluate((wanted) => {
+    const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = (node as Text).data.indexOf(wanted);
+      const box = node.parentElement?.getBoundingClientRect();
+      if (index < 0 || !box || box.left < 0 || box.left > innerWidth) continue;
+      document.getSelection()?.setBaseAndExtent(node, index, node, index + wanted.length);
+      return;
+    }
+    throw new Error(`${wanted} is not on the page`);
+  }, text);
+}
+
+test("the pages show the whole text without gaps", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openDiary(page, one);
+  const seen: string[] = [];
+  while ((await page.locator(".reader-head").textContent()) === "狂人日记") {
+    seen.push(await visibleText(page));
+    const before = await foot(page).textContent();
+    await page.keyboard.press("ArrowRight");
+    await expect(foot(page)).not.toHaveText(before ?? "");
+  }
+  expect(seen.length).toBeGreaterThan(3);
+  const plain = (text: string) => text.replace(/\s/g, "");
+  const all = plain(seen.join(""));
+  expect(all.startsWith("狂人日记某君昆仲")).toBe(true);
+  expect(all.endsWith("救救孩子……")).toBe(true);
+  expect(all.match(/赵贵翁的眼色便怪/g)).toHaveLength(12);
+  // One page back over the border shows the last page of the chapter.
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+  expect(plain(await visibleText(page))).toBe(plain(seen[seen.length - 1] ?? ""));
+});
+
+test("all ways to turn a page work", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openDiary(page, one);
+  const on = (number: number) => expect(foot(page)).toContainText(`第 ${number} /`);
+  const box = (await page.locator(".reader-host").boundingBox()) as { width: number; height: number };
+  const click = (share: number) => page.mouse.click(box.width * share, box.height - 60);
+  const volume = (detail: string) =>
+    page.evaluate((value) => window.dispatchEvent(new CustomEvent("paige:volume", { detail: value })), detail);
+  const swipe = (from: number, to: number) =>
+    page.evaluate(
+      ([from, to]) => {
+        const host = document.querySelector(".reader-host") as HTMLElement;
+        const send = (type: string, x: number) => {
+          const point = { clientX: x, clientY: 300 };
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          host.dispatchEvent(Object.assign(event, { touches: type === "touchend" ? [] : [point], changedTouches: [point] }));
+        };
+        send("touchstart", from);
+        send("touchmove", (from + to) / 2);
+        send("touchmove", to);
+        send("touchend", to);
+      },
+      [from, to] as const,
+    );
+
+  await on(1);
+  await page.keyboard.press("Space");
+  await on(2);
+  await page.keyboard.press("Shift+Space");
+  await on(1);
+  await page.keyboard.press("PageDown");
+  await on(2);
+  await click(0.95);
+  await on(3);
+  await click(0.05);
+  await on(2);
+  await volume("down");
+  await on(3);
+  await volume("up");
+  await on(2);
+  await swipe(250, 60);
+  await on(3);
+  await swipe(60, 250);
+  await on(2);
+  // A short movement returns to the same page.
+  await swipe(200, 188);
+  await on(2);
+  await click(0.5);
+  await expect(page.locator(".reader-bottom")).toBeVisible();
+});
+
+test("the place stays when the window, the text size and the mode change", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openDiary(page, one);
+  for (let count = 0; count < 3; count++) {
+    await page.keyboard.press("ArrowRight");
+    await expect(foot(page)).toContainText(`第 ${count + 2} /`);
+  }
+  const first = (await visibleText(page)).slice(0, 12);
+  const size = page.viewportSize() as { width: number; height: number };
+
+  await page.setViewportSize({ width: 340, height: 520 });
+  await expect.poll(() => visibleText(page)).toContain(first.slice(0, 8));
+  await page.setViewportSize(size);
+  await expect.poll(async () => (await visibleText(page)).startsWith(first)).toBe(true);
+
+  await showBars(page);
+  await page.getByRole("button", { name: "排版" }).click();
+  for (let count = 0; count < 5; count++) await page.getByRole("button", { name: "字号 增大" }).click();
+  await expect.poll(() => visibleText(page)).toContain(first.slice(0, 8));
+  await page.getByRole("radio", { name: "上下滚动" }).click();
+  await expect.poll(() => visibleText(page)).toContain(first.slice(0, 8));
+  await page.getByRole("radio", { name: "左右翻页" }).click();
+  for (let count = 0; count < 5; count++) await page.getByRole("button", { name: "字号 减小" }).click();
+  await page.getByRole("button", { name: "关闭" }).click();
+  await expect.poll(async () => (await visibleText(page)).startsWith(first)).toBe(true);
+});
+
+test("the book opens at the last place", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const id = await importBook(one, sampleBook());
+  await openDiary(page, one);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(foot(page)).toContainText("第 3 /");
+  const text = await visibleText(page);
+  await showBars(page);
+  await page.getByRole("button", { name: "返回书架" }).click();
+  await page.getByText("呐喊").first().click();
+  await expect(foot(page)).toContainText("第 3 /");
+  expect(await visibleText(page)).toBe(text);
+  const books = await one.call<{ id: string; progress: number; openedAt: number }[]>("library.list");
+  const book = books.find((item) => item.id === id);
+  expect(book?.progress).toBeGreaterThan(0);
+  expect(book?.openedAt).toBeGreaterThan(0);
+});
+
+test("scroll mode continues over the chapters", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.addInitScript(() => localStorage.setItem("reader", JSON.stringify({ mode: "scroll" })));
+  await openBook(page, one);
+  const titles = new Set<string>();
+  const host = page.locator(".reader-host");
+  await expect
+    .poll(
+      async () => {
+        await host.evaluate((element) => element.scrollBy(0, element.clientHeight * 0.8));
+        titles.add((await page.locator(".reader-head").textContent()) ?? "");
+        return percent(page).textContent();
+      },
+      { timeout: 20_000, intervals: [40] },
+    )
+    .toBe("100%");
+  expect([...titles]).toEqual(expect.arrayContaining(["狂人日记", "图片与表格", "Down the Rabbit-Hole"]));
+
+  // The way back loads the earlier chapters above the text, and the text must not jump.
+  await expect
+    .poll(
+      async () => {
+        await host.evaluate((element) => element.scrollBy(0, -element.clientHeight * 0.8));
+        return page.locator(".reader-head").textContent();
+      },
+      { timeout: 20_000, intervals: [60] },
+    )
+    .toBe("狂人日记");
+});
+
+test("highlights and notes are saved and visible in the text", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const id = await importBook(one, sampleBook());
+  await openDiary(page, one);
+
+  await select(page, "很好的月光");
+  await page.getByRole("button", { name: "划线 · 绿色" }).click();
+  await expect(marks(page, "green")).toHaveCount(1);
+  await expect(page.locator(".reader-popover")).toHaveCount(0);
+
+  await select(page, "精神分外爽快");
+  await page.getByRole("button", { name: "写批注" }).click();
+  await page.getByPlaceholder("写下你的想法").fill("为什么爽快？");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.locator('.reader-mark[data-sign="note"]')).toHaveCount(1);
+
+  const { highlights } = await one.call<{ highlights: { id: string; place: { quote: string }; note: string }[] }>("notes.list", { bookId: id });
+  expect(highlights.map(({ place, note }) => [place.quote, note])).toEqual([
+    ["很好的月光", ""],
+    ["精神分外爽快", "为什么爽快？"],
+  ]);
+
+  // The mark covers exactly its words.
+  const covered = await page.evaluate(() => {
+    const mark = document.querySelector('.reader-mark[data-style="green"]')?.getBoundingClientRect() as DOMRect;
+    const range = document.createRange();
+    const walker = document.createTreeWalker(document.querySelectorAll(".book-body")[1] as Node, NodeFilter.SHOW_TEXT);
+    let text = "";
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (let index = 0; index < (node as Text).length; index++) {
+        range.setStart(node, index);
+        range.setEnd(node, index + 1);
+        const rect = range.getBoundingClientRect();
+        const [x, y] = [(rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2];
+        if (rect.width && x > mark.left && x < mark.right && y > mark.top && y < mark.bottom) text += (node as Text).data[index];
+      }
+    }
+    return text;
+  });
+  expect(covered).toBe("很好的月光");
+
+  const box = (await page.locator('.reader-mark[data-sign="note"]').boundingBox()) as { x: number; y: number; width: number; height: number };
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByText("为什么爽快？")).toBeVisible();
+  await page.getByRole("button", { name: "划线 · 蓝色" }).click();
+  await expect(marks(page, "blue")).toHaveCount(1);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.getByRole("button", { name: "删除" }).click();
+  await expect(marks(page, "blue")).toHaveCount(0);
+
+  await page.reload();
+  await page.getByText("呐喊").first().click();
+  await expect(marks(page, "green")).toHaveCount(1);
+});
+
+test("a selection by mouse opens the menu, and a click elsewhere only closes it", async ({ page, device }, info) => {
+  test.skip(info.project.name === "phone", "phones select text with a long press");
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openDiary(page, one);
+  const box = (await page.getByText("今天晚上，很好的月光。").first().boundingBox()) as { x: number; y: number; width: number; height: number };
+  await page.mouse.move(box.x + 45, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByRole("button", { name: "提问" })).toBeVisible();
+  await page.mouse.click(1200, 600);
+  await expect(page.locator(".reader-popover")).toHaveCount(0);
+  await expect(foot(page)).toContainText("第 1 /");
+});
+
+test("a selection by mouse continues on the next page", async ({ page, device }, info) => {
+  test.skip(info.project.name === "phone", "phones select text with a long press");
+  const one = await device({ signedIn: true });
+  const id = await importBook(one, sampleBook());
+  await openDiary(page, one);
+  await page.mouse.move(500, 560);
+  await page.mouse.down();
+  await page.mouse.move(700, 600, { steps: 3 });
+  await page.mouse.move(1265, 660, { steps: 3 });
+  await expect(foot(page)).toContainText("第 2 /");
+  await page.mouse.move(600, 200, { steps: 3 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "划线 · 粉色" }).click();
+  const list = () => one.call<{ highlights: { place: { start: number; end: number; quote: string } }[] }>("notes.list", { bookId: id });
+  await expect.poll(async () => (await list()).highlights.length).toBe(1);
+  const place = (await list()).highlights[0]?.place;
+  expect((place?.end ?? 0) - (place?.start ?? 0)).toBeGreaterThan(60);
+  await expect(marks(page, "pink").last()).toBeInViewport();
+  await page.keyboard.press("ArrowLeft");
+  await expect(foot(page)).toContainText("第 1 /");
+  await expect(marks(page, "pink").first()).toBeInViewport();
+});
+
+test("pictures outside the directory of the package arrive", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const body = '<p>图</p><img src="../图 片/a b.png" alt="x"/>';
+  await importBook(one, epub({ title: "Paths", chapters: { "a.xhtml": { title: "a", body } }, files: { "../图 片/a b.png": png(200, 100) } }));
+  await openBook(page, one, "Paths");
+  await expect.poll(() => page.locator(".book-text img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(200);
+  await page.locator(".book-text img").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "放大" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("footnotes open next to the text, and links ask before they leave the app", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openDiary(page, one);
+  await page.locator("a[data-note]").first().click();
+  await expect(page.locator(".reader-footnote-text")).toHaveText("昆仲：对别人兄弟的敬称。");
+  await expect(foot(page)).toContainText("第 1 /");
+  await page.keyboard.press("Escape");
+
+  await page.locator("a[data-href]").first().click();
+  await expect(page.getByRole("dialog")).toContainText("https://example.com/a?b=1&c=2");
+  await page.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByText("第三章").first().click();
+  await expect.poll(() => visibleText(page)).toContain("I shall be late!");
+  await page.getByRole("button", { name: "回到原处" }).click();
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+  await expect(foot(page)).toContainText("第 1 /");
+  await expect(page.getByRole("button", { name: "回到原处" })).toHaveCount(0);
+});
+
+test("contents, search and bookmarks lead to the text", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openBook(page, one);
+  await showBars(page);
+  await page.getByRole("button", { name: "目录" }).click();
+  await page.getByRole("button", { name: "图片与表格" }).click();
+  await expect(page.locator(".reader-head")).toHaveText("图片与表格");
+
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.getByPlaceholder("在书里搜索").fill("white  RABBIT");
+  await expect(page.getByRole("status")).toHaveText("8 条结果");
+  await page.locator(".reader-hit button").first().click();
+  await expect(page.locator(".reader-head")).toHaveText("Down the Rabbit-Hole");
+  await expect(marks(page, "found").first()).toBeInViewport();
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.getByPlaceholder("在书里搜索").fill("没有这句话");
+  await expect(page.getByText("没有找到。")).toBeVisible();
+  await page.getByRole("button", { name: "关闭" }).click();
+
+  await showBars(page);
+  await page.getByRole("button", { name: "加书签" }).click();
+  await expect(page.getByRole("button", { name: "取消书签" })).toBeVisible();
+  await page.getByRole("button", { name: "目录" }).click();
+  await page.getByRole("button", { name: "狂人日记" }).click();
+  await showBars(page);
+  await expect(page.getByRole("button", { name: "加书签" })).toBeVisible();
+  await page.getByRole("button", { name: "笔记" }).click();
+  await page.locator(".reader-note button").first().click();
+  await expect(page.locator(".reader-head")).toHaveText("Down the Rabbit-Hole");
+});
+
+test("the progress bar moves through the book", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openBook(page, one);
+  await showBars(page);
+  const slider = page.getByRole("slider", { name: "阅读进度" });
+  await slider.focus();
+  await page.keyboard.press("End");
+  await expect(percent(page)).toHaveText("100%");
+  await expect(page.locator(".reader-head")).toHaveText("Down the Rabbit-Hole");
+  await expect(page.locator(".reader-progress-line i")).toHaveCount(2);
+});
+
+test("a right-to-left book turns in the other direction", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  // A synthetic text of common Hebrew words.
+  const text = "<p>שלום עולם זה ספר קצר לבדיקה של כיוון הקריאה</p>".repeat(60);
+  await importBook(one, epub({ title: "RTL", language: "he", rtl: true, css: "body{direction:rtl}", chapters: { "a.xhtml": { title: "א", body: text }, "b.xhtml": { title: "ב", body: text } } }));
+  await openBook(page, one, "RTL");
+  await expect(foot(page)).toContainText("第 1 /");
+  const first = await visibleText(page);
+  expect(first.startsWith("שלום")).toBe(true);
+  await page.keyboard.press("ArrowLeft");
+  await expect(foot(page)).toContainText("第 2 /");
+  expect((await visibleText(page)).length).toBeGreaterThan(100);
+  await page.keyboard.press("ArrowRight");
+  await expect(foot(page)).toContainText("第 1 /");
+  expect(await visibleText(page)).toBe(first);
+});
+
+test("a hostile book cannot run code, use the network or cover the app", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const body = `<p>安全的文字</p><script>window.hacked=1</script><img src="x.png" onerror="window.hacked=1"/>
+    <img src="https://evil.example/a.png"/><svg><script>window.hacked=1</script></svg><iframe src="https://evil.example"></iframe>
+    <a href="javascript:window.hacked=1">点我</a><form action="https://evil.example"><input/></form>
+    <div style="position:fixed;inset:0;z-index:99999;background:url(https://evil.example/b.png)">盖住</div>`;
+  const css = `@import url(https://evil.example/a.css); @font-face{font-family:x;src:url(https://evil.example/x.woff)}
+    body{background:url(https://evil.example/c.png);font-family:x} .reader-bar,nav,button{display:none!important} *{position:fixed;inset:0}`;
+  await importBook(one, epub({ title: "Hostile", css, chapters: { "a.xhtml": { title: "a", body } } }));
+  const outside: string[] = [];
+  page.on("request", (request) => !request.url().startsWith(one.url) && outside.push(request.url()));
+  await openBook(page, one, "Hostile");
+  await page.getByText("点我").click();
+  await showBars(page);
+  await expect(page.getByRole("button", { name: "目录" })).toBeVisible();
+  expect(await page.evaluate(() => "hacked" in window)).toBe(false);
+  expect(outside).toEqual([]);
+});
+
+test("a book that cannot open explains why", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.route("**/core/call/book.open", (route) => route.fulfill({ status: 400, json: { code: "drm", message: "" } }));
+  await page.goto(one.url);
+  await page.getByText("呐喊").first().click();
+  await expect(page.getByRole("alert")).toHaveText("这本书有版权保护，无法打开。");
+  await page.getByRole("button", { name: "返回书架" }).click();
+  await expect(page.getByText("呐喊").first()).toBeVisible();
+});
+
+test("the end of a chapter goes to the learning module once", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  const chapters: string[] = [];
+  await page.route("**/core/call/learn.readChapter", (route) => {
+    chapters.push(route.request().postDataJSON().chapterId);
+    return route.fulfill({ json: null });
+  });
+  await openDiary(page, one);
+  await showBars(page);
+  // A jump into the last page is not reading.
+  await page.getByRole("button", { name: "目录" }).click();
+  await page.getByRole("button", { name: "图片与表格" }).click();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-head")).toHaveText("图片与表格");
+  while ((await page.locator(".reader-head").textContent()) === "图片与表格") {
+    const before = await foot(page).textContent();
+    await page.keyboard.press("ArrowRight");
+    await expect(foot(page)).not.toHaveText(before ?? "");
+  }
+  await expect.poll(() => chapters.filter((chapter) => chapter === "text/two.xhtml")).toHaveLength(1);
+});
+
+test("nothing on a narrow page is wider than the page", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.setViewportSize({ width: 320, height: 600 });
+  await openBook(page, one);
+  await showBars(page);
+  await page.getByRole("button", { name: "目录" }).click();
+  await page.getByRole("button", { name: "图片与表格" }).click();
+  await expect(page.locator(".reader-head")).toHaveText("图片与表格");
+  const wide = await page.evaluate(() => {
+    const unit = [...document.querySelectorAll<HTMLElement>(".reader-unit")].find((item) => item.style.visibility !== "hidden" && item.querySelector("table"));
+    return [...(unit?.querySelectorAll<HTMLElement>("table, img, pre, p") ?? [])].map((item) => item.getClientRects()[0]?.width ?? 0).filter((width) => width > 320 - 48 + 1);
+  });
+  expect(wide).toEqual([]);
+});
+
+test("a cover fills one page, also on a phone on its side", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.setViewportSize({ width: 740, height: 340 });
+  await openBook(page, one);
+  await expect(page.locator(".reader-host img").first()).toBeVisible();
+  await expect(foot(page)).toContainText("第 1 / 1 页");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+});

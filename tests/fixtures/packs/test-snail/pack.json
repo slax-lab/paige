@@ -1,0 +1,186 @@
+{
+  "id": "test-snail",
+  "title": "蜗牛过桥",
+  "author": "测试作者",
+  "language": "zh",
+  "version": 1,
+  "source": "Our own text for tests.",
+  "startChapter": "c2",
+  "chapters": [
+    {
+      "id": "c1",
+      "title": "一 出门",
+      "units": [
+        "text/c1-1.xhtml"
+      ],
+      "recap": "",
+      "ideas": [
+        {
+          "title": "目的地",
+          "text": "蜗牛一开始就知道要去哪里。",
+          "quote": "要去桥那边看菜园"
+        },
+        {
+          "title": "不赶时间",
+          "text": "它不用钟点来回答蚂蚁。",
+          "quote": "走到的时候就到了"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "test-snail-c1-1",
+          "type": "choice",
+          "question": "蜗牛要去哪里？",
+          "options": [
+            "井边",
+            "桥那边的菜园",
+            "屋顶",
+            "蚂蚁家"
+          ],
+          "answer": 1,
+          "explanation": "第一段写明它要去看菜园。",
+          "quote": "要去桥那边看菜园"
+        },
+        {
+          "id": "test-snail-c1-2",
+          "type": "choice",
+          "question": "清早的天气怎么样？",
+          "options": [
+            "下过雨",
+            "下雪",
+            "刮大风",
+            "很热"
+          ],
+          "answer": 0,
+          "explanation": "石板路很亮，因为下过雨。",
+          "quote": "清早下了雨"
+        },
+        {
+          "id": "test-snail-c1-3",
+          "type": "open",
+          "question": "蜗牛怎样回答蚂蚁？",
+          "answer": "走到的时候就到了。",
+          "explanation": "它不说时间，只说会走到。",
+          "quote": "走到的时候就到了"
+        }
+      ]
+    },
+    {
+      "id": "c2",
+      "title": "二 上桥",
+      "units": [
+        "text/c2-1.xhtml",
+        "text/c2-2.xhtml"
+      ],
+      "recap": "雨后的清早，蜗牛离开墙根，要去桥那边看菜园。蚂蚁问它几时到，它说走到的时候就到了。",
+      "ideas": [
+        {
+          "title": "先停再走",
+          "text": "起风时停下，不等于放弃。",
+          "quote": "等风停了再走"
+        },
+        {
+          "title": "弯而不断",
+          "text": "银线记录了它走过的路。",
+          "quote": "线是弯的，可是没有断"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "test-snail-c2-1",
+          "type": "choice",
+          "question": "起风时蜗牛做了什么？",
+          "options": [
+            "往回走",
+            "跳下桥",
+            "缩进壳里等",
+            "叫蚂蚁来"
+          ],
+          "answer": 2,
+          "explanation": "它等风停了再走。",
+          "quote": "蜗牛缩进壳里"
+        },
+        {
+          "id": "test-snail-c2-2",
+          "type": "choice",
+          "question": "蜗牛为什么能过缝？",
+          "options": [
+            "缝比壳窄",
+            "有人搭了板",
+            "它会飞",
+            "缝不见了"
+          ],
+          "answer": 0,
+          "explanation": "它先量，再贴着边过去。",
+          "quote": "缝比壳窄"
+        },
+        {
+          "id": "test-snail-c2-3",
+          "type": "open",
+          "question": "银线说明了什么？",
+          "answer": "路有弯，但是它一直没有停在半路。",
+          "explanation": "看“弯”和“没有断”两个词。",
+          "quote": "线是弯的，可是没有断"
+        }
+      ]
+    },
+    {
+      "id": "c3",
+      "title": "三 菜园",
+      "units": [
+        "text/c3-1.xhtml"
+      ],
+      "recap": "蜗牛在桥上遇到风和一道缝。它等风停，量过宽窄，贴着边过了缝，在桥心留下一条弯的银线。",
+      "ideas": [
+        {
+          "title": "到达",
+          "text": "它在菜叶背面休息。",
+          "quote": "在背面睡着了"
+        },
+        {
+          "title": "长大",
+          "text": "变化很小，但是看得见。",
+          "quote": "壳比早上宽了一点点"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "test-snail-c3-1",
+          "type": "choice",
+          "question": "蜗牛睡在哪里？",
+          "options": [
+            "桥心",
+            "井里",
+            "墙根",
+            "菜叶背面"
+          ],
+          "answer": 3,
+          "explanation": "它找到一片菜叶。",
+          "quote": "在背面睡着了"
+        },
+        {
+          "id": "test-snail-c3-2",
+          "type": "choice",
+          "question": "醒来后什么变了？",
+          "options": [
+            "天黑了",
+            "壳宽了一点",
+            "桥断了",
+            "菜没了"
+          ],
+          "answer": 1,
+          "explanation": "壳长得很慢。",
+          "quote": "壳比早上宽了一点点"
+        },
+        {
+          "id": "test-snail-c3-3",
+          "type": "open",
+          "question": "壳变宽可以怎样理解？",
+          "answer": "走过的路让它长大了一点。",
+          "explanation": "把这一句和前两章放在一起读。",
+          "quote": "壳比早上宽了一点点"
+        }
+      ]
+    }
+  ]
+}

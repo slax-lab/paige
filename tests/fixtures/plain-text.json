@@ -1,0 +1,257 @@
+[
+  {
+    "html": "<div class=\"book-body\"><p>今天晚上，很好的月光。</p>\n<p>我不见他，已是三十多年；</p></div>",
+    "source": "<p>今天晚上，很好的月光。</p>\n<p>我不见他，已是三十多年；</p>",
+    "text": "今天晚上，很好的月光。\n我不见他，已是三十多年；"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>a</p><p>b</p><div>c<p></p>d</div>e</div>",
+    "source": "<p>a<p>b<div>c</p>d</div>e",
+    "text": "abcde"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>one</p><div>two</div>three<p></p></div>",
+    "source": "<p>one<div>two</div>three</p>",
+    "text": "onetwothree"
+  },
+  {
+    "html": "<div class=\"book-body\">lostx<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>after</div>",
+    "source": "<table>lost<tr><td>a</td>x<td>b</td></tr></table>after",
+    "text": "lostxabafter"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>out</p><table><caption>c</caption><tbody><tr><th>h</th></tr><tr><td>d</td></tr></tbody></table></div>",
+    "source": "<table><caption>c</caption><p>out</p><tr><th>h<tr><td>d</table>",
+    "text": "outchd"
+  },
+  {
+    "html": "<div class=\"book-body\"><a>one</a><a>two</a>three</div>",
+    "source": "<a href='#a'>one<a href='#b'>two</a>three</a>",
+    "text": "onetwothree"
+  },
+  {
+    "html": "<div class=\"book-body\"><b>1</b><p><b>2</b>3</p>4</div>",
+    "source": "<b>1<p>2</b>3</p>4",
+    "text": "1234"
+  },
+  {
+    "html": "<div class=\"book-body\"><i><b>1</b></i><b>2</b>3<u><s>4</s></u><s>5</s></div>",
+    "source": "<i><b>1</i>2</b>3<u><s>4</u>5</s>",
+    "text": "12345"
+  },
+  {
+    "html": "<div class=\"book-body\"><pre>\n\n  two\n lines</pre><pre>\nx</pre><pre>\ny\nz</pre></div>",
+    "source": "<pre>\n\n  two\n lines</pre><pre>x</pre><pre>\r\ny\rz</pre>",
+    "text": "\n  two\n linesxy\nz"
+  },
+  {
+    "html": "<div class=\"book-body\">a\nb\nc\nd\n\ne</div>",
+    "source": "a&#13;b\r\nc\rd&#13;&#10;e",
+    "text": "a\nb\nc\nd\n\ne"
+  },
+  {
+    "html": "<div class=\"book-body\"> ©©&amp;amp;&lt;b&gt;&amp;bogus;中€�</div>",
+    "source": "&nbsp;&copy;&copy&amp;amp;&lt;b&gt;&bogus;&#x4e2d;&#128;&#0;",
+    "text": " ©©&amp;<b>&bogus;中€�"
+  },
+  {
+    "html": "<div class=\"book-body\">😀<b>👨‍👩‍👧</b>é﻿­​　</div>",
+    "source": "😀<b>👨‍👩‍👧</b>é﻿­​　",
+    "text": "😀👨‍👩‍👧é﻿­​　"
+  },
+  {
+    "html": "<div class=\"book-body\"><p><a id=\"b-x\"></a>text<span></span> more and more</p></div>",
+    "source": "<p><a id='x'/>text<span/> more<title/> and<script/> more</p>",
+    "text": "text more and more"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>yes</p></div>",
+    "source": "<html><head><title>no</title></head><body><!-- no --><p>yes</p></body></html>",
+    "text": "yes"
+  },
+  {
+    "html": "<div class=\"book-body\">&lt;b&gt;not bold&lt;/b&gt; &amp; more after</div>",
+    "source": "<![CDATA[<b>not bold</b> & more]]> after",
+    "text": "<b>not bold</b> & more after"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>中文</p></div>",
+    "source": "<!DOCTYPE html [<!ENTITY e '中文'>]><html><body><p>&e;</p></body></html>",
+    "text": "中文"
+  },
+  {
+    "html": "<div class=\"book-body\"><ruby>漢<rp>(</rp><rt>かん</rt><rp>)</rp>字<rt>じ</rt></ruby></div>",
+    "source": "<ruby>漢<rp>(</rp><rt>かん</rt><rp>)</rp>字<rt>じ</ruby>",
+    "text": "漢(かん)字じ"
+  },
+  {
+    "html": "<div class=\"book-body\"><svg viewBox=\"0 0 9 9\"><text x=\"1\">in <tspan>svg</tspan></text></svg>!</div>",
+    "source": "<svg viewBox='0 0 9 9'><text x='1'>in <tspan>svg</tspan></text><title>no</title><desc>no</desc></svg>!",
+    "text": "in svg!"
+  },
+  {
+    "html": "<div class=\"book-body\"><math><mi>x</mi><mo>=</mo><mtext>a <b>b</b></mtext></math></div>",
+    "source": "<math><mi>x</mi><mo>=</mo><mtext>a <b>b</b></mtext><annotation>no</annotation></math>",
+    "text": "x=a b"
+  },
+  {
+    "html": "<div class=\"book-body\"><math><mtext><p>block</p></mtext></math><svg></svg><p>breaks out</p></div>",
+    "source": "<math><mtext><p>block</p></mtext></math><svg><p>breaks out</p></svg>",
+    "text": "blockbreaks out"
+  },
+  {
+    "html": "<div class=\"book-body\"><svg><g></g></svg><div>x</div><math><mi><table><tbody><tr><td>t</td></tr></tbody></table></mi></math></div>",
+    "source": "<svg><g><div>x</div></g></svg><math><mi><table><tr><td>t</table></mi></math>",
+    "text": "xt"
+  },
+  {
+    "html": "<div class=\"book-body\"><ul><li>1</li><li>2<ul><li>3</li></ul></li></ul><ol><li>4</li></ol></div>",
+    "source": "<ul><li>1<li>2<ul><li>3</ul></li></ul><ol><li>4</ol>",
+    "text": "1234"
+  },
+  {
+    "html": "<div class=\"book-body\"><dl><dt>a</dt><dd>b</dd><dt>c</dt></dl></div>",
+    "source": "<dl><dt>a<dd>b<dt>c</dl>",
+    "text": "abc"
+  },
+  {
+    "html": "<div class=\"book-body\">fgog</div>",
+    "source": "<form>f<input value='no'><button>go</button><select><option>no</select><textarea>no</textarea></form>g",
+    "text": "fgog"
+  },
+  {
+    "html": "<div class=\"book-body\">yesyes</div>",
+    "source": "<video>no</video><audio>no</audio><iframe>no</iframe><object>yes</object><noscript>yes</noscript>",
+    "text": "yesyes"
+  },
+  {
+    "html": "<div class=\"book-body\"><span id=\"b-k\"></span>kept<div><div>s</div>d</div></div>",
+    "source": "<x-unknown id='k'>kept</x-unknown><details><summary>s</summary>d</details>",
+    "text": "keptsd"
+  },
+  {
+    "html": "<div class=\"book-body\"><h1>1</h1><h2>2</h2>3</div>",
+    "source": "<h1>1<h2>2</h1>3</h2>",
+    "text": "123"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>1</p>2</div>",
+    "source": "<button><p>1<button>2</button>",
+    "text": "12"
+  },
+  {
+    "html": "<div class=\"book-body\">123</div>",
+    "source": "<nobr>1<nobr>2</nobr>3",
+    "text": "123"
+  },
+  {
+    "html": "<div class=\"book-body\"><center>1<span>2</span><p><span>3</span>4</p></center></div>",
+    "source": "<center>1<font size=1>2<p>3</font>4</center>",
+    "text": "1234"
+  },
+  {
+    "html": "<div class=\"book-body\">text only</div>",
+    "source": "text only",
+    "text": "text only"
+  },
+  {
+    "html": "<div class=\"book-body\"></div>",
+    "source": "",
+    "text": ""
+  },
+  {
+    "html": "<div class=\"book-body\"></div>",
+    "source": "   \n\t ",
+    "text": ""
+  },
+  {
+    "html": "<div class=\"book-body\">after<p>x</p></div>",
+    "source": "</p></div></body>after<p>x",
+    "text": "afterx"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>1</p><p>2</p></div>",
+    "source": "<body><p>1</body></html><p>2",
+    "text": "12"
+  },
+  {
+    "html": "<div class=\"book-body\"></div>",
+    "source": "<frameset><frame></frameset>x",
+    "text": ""
+  },
+  {
+    "html": "<div class=\"book-body\"><table><tbody><tr><td><table><tbody><tr><td>in</td></tr></tbody></table></td></tr></tbody></table></div>",
+    "source": "<table><tr><td><table><tr><td>in</td></tr></table></td></tr></table>",
+    "text": "in"
+  },
+  {
+    "html": "<div class=\"book-body\">xyz<table><colgroup><col></colgroup><tbody><tr><td>w</td></tr></tbody></table></div>",
+    "source": "<table><colgroup><col>x</colgroup><tbody>y<tr>z<td>w</table>",
+    "text": "xyzw"
+  },
+  {
+    "html": "<div class=\"book-body\"><table><tbody><tr><td>a</td></tr></tbody></table>b</div>",
+    "source": "<table><tr><td><unknown>a</td></tr></unknown></table>b",
+    "text": "ab"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>a</p>b\u000bc\fd e</div>",
+    "source": "<p>a</p>\u0000b\u000bc\fd e",
+    "text": "ab\u000bc\fd e"
+  },
+  {
+    "html": "<div class=\"book-body\"><br><br><br><hr>x</div>",
+    "source": "<br/><br></br><hr/>x<img alt='no'/>",
+    "text": "x"
+  },
+  {
+    "html": "<div class=\"book-body\"><li>alone</li>alonex</div>",
+    "source": "<li>alone</li><td>alone</td><tr><td>x",
+    "text": "alonealonex"
+  },
+  {
+    "html": "<div class=\"book-body\"><b><b><b><b><b>deep</b>1</b>2</b>3</b>4</b>5<p>6</p></div>",
+    "source": "<b><b><b><b><b>deep</b>1</b>2</b>3</b>4</b>5<p>6",
+    "text": "deep123456"
+  },
+  {
+    "html": "<div class=\"book-body\"><a><a>1</a><table><tbody><tr><td><a>2</a></td></tr></tbody></table></a>3</div>",
+    "source": "<a><table><a>1</a><tr><td><a>2</table>3",
+    "text": "123"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>",
+    "source": "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>",
+    "text": "<script>alert(1)</script>"
+  },
+  {
+    "html": "<div class=\"book-body\"><pre>\n<b>\nnot first</b></pre><pre>\n</pre></div>",
+    "source": "<pre><b>\nnot first</b></pre><pre>\n</pre>",
+    "text": "\nnot first"
+  },
+  {
+    "html": "<div class=\"book-body\"><p>kept</p></div>",
+    "source": "<select><p>gone</p></select><p>kept",
+    "text": "kept"
+  },
+  {
+    "html": "<div class=\"book-body\"><div>x</div></div>",
+    "source": "<div a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a >x</div>",
+    "text": "x"
+  },
+  {
+    "html": "<div class=\"book-body\"><div>div&gt;div&gt;<div><div>1</div>2</div></div></div>",
+    "source": "<div>div>div><div><div>1</div>2</div>",
+    "text": "div>div>12"
+  },
+  {
+    "html": "<div class=\"book-body\"><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>deep</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>end</div>",
+    "source": "<div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div><div>deep</div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>end",
+    "text": "deepend"
+  },
+  {
+    "html": "<div class=\"book-body\"><b><p><b></b></p><p><b><b></b></b></p><p><b><b><b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b><b></b></b></b></b></p><p><b><b><b>x</b></b></b></p></b></div>",
+    "source": "<b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p><b><p>x",
+    "text": "x"
+  }
+]
