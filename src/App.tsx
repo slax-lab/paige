@@ -28,7 +28,10 @@ export function App() {
 
   const signedOut = account?.status === "signedOut";
   useEffect(() => {
-    if (signedOut) setReading(undefined);
+    if (!signedOut) return;
+    // The next account starts on its shelf.
+    setReading(undefined);
+    setTab("library");
   }, [signedOut]);
 
   // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it.
