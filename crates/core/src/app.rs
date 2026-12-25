@@ -1,12 +1,11 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::runtime::Handle;
-use tokio::sync::broadcast;
-use tokio::task::AbortHandle;
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinHandle;
 
 use crate::account::AccountState;
 use crate::store::now_ms;
@@ -40,26 +39,38 @@ pub struct Event {
 }
 
 /// The core of one running app. Clones share the same state.
+///
+/// Each command gets a handle that is bound to the open account. After the account closes, this handle cannot read,
+/// write or send events. So a late result of one account never reaches another account.
 #[derive(Clone)]
-pub struct App(Arc<Inner>);
+pub struct App {
+    inner: Arc<Inner>,
+    /// The number of the opening that this handle belongs to. `None` follows the current account.
+    opening: Option<u64>,
+}
+
+/// The account that is open now. One lock holds all parts, so they always belong together.
+#[derive(Default)]
+struct Opening {
+    number: u64,
+    state: AccountState,
+    store: Option<Arc<Store>>,
+    /// `true` after the start of the background work.
+    working: bool,
+}
 
 struct Inner {
     config: Config,
     http: reqwest::Client,
     events: broadcast::Sender<Event>,
-    store: RwLock<Option<Arc<Store>>>,
-    account: RwLock<AccountState>,
+    opening: RwLock<Opening>,
+    /// The number of `opening`, for tasks that wait for the end of an account.
+    openings: watch::Sender<u64>,
+    accounts: account::Accounts,
     ai: ai::State,
     learn: learn::State,
     sources: sources::State,
-    background: Mutex<Option<Background>>,
     stand_ins: RwLock<Arc<StandIns>>,
-}
-
-/// The work that runs while the data of one account is open.
-struct Background {
-    store: Arc<Store>,
-    tasks: Vec<AbortHandle>,
 }
 
 impl App {
@@ -69,67 +80,80 @@ impl App {
             .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(10))
             .build()?;
-        Ok(Self(Arc::new(Inner {
-            config,
-            http,
-            events: broadcast::channel(256).0,
-            store: RwLock::default(),
-            account: RwLock::default(),
-            ai: ai::State::default(),
-            learn: learn::State::default(),
-            sources: sources::State::default(),
-            background: Mutex::default(),
-            stand_ins: RwLock::default(),
-        })))
+        let app = Self {
+            inner: Arc::new(Inner {
+                config,
+                http,
+                events: broadcast::channel(256).0,
+                opening: RwLock::default(),
+                openings: watch::channel(0).0,
+                accounts: account::Accounts::default(),
+                ai: ai::State::default(),
+                learn: learn::State::default(),
+                sources: sources::State::default(),
+                stand_ins: RwLock::default(),
+            }),
+            opening: None,
+        };
+        account::restore(&app)?;
+        Ok(app)
     }
 
     /// Runs one command. The name has the format `module.action`.
     pub async fn call(&self, name: &str, args: Value) -> Result<Value> {
         let (module, action) = name.split_once('.').unwrap_or((name, ""));
+        account::start(self);
+        if module == "account" {
+            return account::call(self, action, args).await;
+        }
+        let app = &self.bound();
         match module {
-            "account" => account::call(self, action, args).await,
-            "ai" => ai::call(self, action, args).await,
-            "book" => book::call(self, action, args).await,
-            "learn" => learn::call(self, action, args).await,
-            "library" => library::call(self, action, args).await,
-            "notes" => notes::call(self, action, args).await,
-            "sources" => sources::call(self, action, args).await,
-            "sync" => sync::call(self, action, args).await,
+            "ai" => ai::call(app, action, args).await,
+            "book" => book::call(app, action, args).await,
+            "learn" => learn::call(app, action, args).await,
+            "library" => library::call(app, action, args).await,
+            "notes" => notes::call(app, action, args).await,
+            "sources" => sources::call(app, action, args).await,
+            "sync" => sync::call(app, action, args).await,
             _ => Err(unknown(name)),
         }
     }
 
     /// Adds an EPUB file to the library. Returns the new book, or the existing one for the same file.
     pub async fn import(&self, file_name: &str, bytes: Vec<u8>) -> Result<Value> {
-        library::import(self, file_name, bytes).await
+        library::import(&self.bound(), file_name, bytes).await
     }
 
     /// Reads an image or a font of a book. Returns the media type and the content.
     pub async fn resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
         if path.starts_with(library::ONLINE_COVER) {
-            return library::online_cover(self, book_id);
+            return library::online_cover(&self.bound(), book_id);
         }
-        book::resource(self, book_id, path).await
+        book::resource(&self.bound(), book_id, path).await
     }
 
     pub fn config(&self) -> &Config {
-        &self.0.config
+        &self.inner.config
     }
 
     pub fn http(&self) -> &reqwest::Client {
-        &self.0.http
+        &self.inner.http
     }
 
     pub(crate) fn ai(&self) -> &ai::State {
-        &self.0.ai
+        &self.inner.ai
+    }
+
+    pub(crate) fn accounts(&self) -> &account::Accounts {
+        &self.inner.accounts
     }
 
     pub(crate) fn learn(&self) -> &learn::State {
-        &self.0.learn
+        &self.inner.learn
     }
 
     pub(crate) fn sources(&self) -> &sources::State {
-        &self.0.sources
+        &self.inner.sources
     }
 
     /// The time in milliseconds for the review schedule. Tests can move it.
@@ -139,97 +163,185 @@ impl App {
 
     /// The replacements for outside services in tests.
     pub fn stand_ins(&self) -> Arc<StandIns> {
-        let stand_ins = self.0.stand_ins.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let stand_ins = self
+            .inner
+            .stand_ins
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         stand_ins.clone()
     }
 
     pub fn use_stand_ins(&self, stand_ins: StandIns) {
         *self
-            .0
+            .inner
             .stand_ins
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(stand_ins);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
-        self.0.events.subscribe()
+        self.inner.events.subscribe()
     }
 
     pub fn emit(&self, name: &str, data: impl Serialize) {
         let data = serde_json::to_value(data).unwrap_or(Value::Null);
-        // An error only means that no interface listens.
-        let _ = self.0.events.send(Event {
-            name: name.into(),
-            data,
-        });
+        // The lock stays during the send, so no event of an account can follow the end of this account.
+        let opening = self.opening();
+        if self.owns(&opening) {
+            // An error only means that no interface listens.
+            let _ = self.inner.events.send(Event {
+                name: name.into(),
+                data,
+            });
+        }
+    }
+
+    fn opening(&self) -> RwLockReadGuard<'_, Opening> {
+        self.inner
+            .opening
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn opening_mut(&self) -> RwLockWriteGuard<'_, Opening> {
+        self.inner
+            .opening
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn owns(&self, opening: &Opening) -> bool {
+        self.opening.is_none_or(|number| number == opening.number)
+    }
+
+    /// A handle for the account that is open now. A handle that is already bound stays the same.
+    pub fn bound(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            opening: Some(self.opening.unwrap_or_else(|| self.opening().number)),
+        }
+    }
+
+    /// A handle that follows the current account. Only the account module needs it.
+    pub(crate) fn unbound(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            opening: None,
+        }
+    }
+
+    /// Runs a long task of the current account. The task stops when the account closes.
+    pub fn spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> JoinHandle<Option<T>> {
+        let app = self.bound();
+        tokio::spawn(async move {
+            tokio::select! {
+                result = task => Some(result),
+                () = app.closed() => None,
+            }
+        })
+    }
+
+    /// Waits until the account of this handle closes.
+    pub async fn closed(&self) {
+        let mut openings = self.inner.openings.subscribe();
+        let number = self.bound().opening;
+        // The sender lives as long as this handle, so there is no other result.
+        let _ = openings.wait_for(|current| Some(*current) != number).await;
     }
 
     /// Returns the database of the current account.
     pub fn store(&self) -> Result<Arc<Store>> {
-        let store = self.0.store.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-        store
-            .clone()
-            .ok_or_else(|| Error::new("signedOut", "no account is open"))
+        let opening = self.opening();
+        let store = opening.store.clone().filter(|_| self.owns(&opening));
+        store.ok_or_else(|| Error::new("signedOut", "no account is open"))
     }
 
-    /// Opens or closes the database of an account. The account module calls this.
-    pub fn set_store(&self, store: Option<Arc<Store>>) {
-        *self.0.store.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = store;
-        self.update_background();
+    /// Replaces the open account and closes the old one. Returns a handle that is bound to the new account.
+    /// All work of the old account stops, and the work of the new account starts.
+    pub(crate) fn open(&self, state: AccountState, store: Option<Arc<Store>>) -> Self {
+        if let (AccountState::SignedIn { device_id, .. }, Some(store)) = (&state, &store) {
+            // No command can reach this account yet. A storage problem shows again at the next command.
+            let _ = ai::recover(store, device_id);
+        }
+        let mut opening = self.opening_mut();
+        let number = opening.number + 1;
+        let old = std::mem::replace(
+            &mut *opening,
+            Opening {
+                number,
+                state: state.clone(),
+                store,
+                working: false,
+            },
+        );
+        // The lock stays until here, so this cannot stop a question of the new account.
+        self.ai().stop_all();
+        drop(opening);
+        if let Some(store) = old.store {
+            store.close();
+        }
+        self.inner.openings.send_replace(number);
+        let app = Self {
+            inner: self.inner.clone(),
+            opening: Some(number),
+        };
+        app.emit("account.changed", state);
+        if self.accounts().is_started() {
+            app.start_work();
+        }
+        app
+    }
+
+    /// Starts the work that runs while an account is open. A second call does nothing.
+    pub(crate) fn start_work(&self) {
+        let mut opening = self.opening_mut();
+        let Some(store) = opening
+            .store
+            .clone()
+            .filter(|_| self.owns(&opening) && !opening.working)
+        else {
+            return;
+        };
+        opening.working = true;
+        let app = Self {
+            inner: self.inner.clone(),
+            opening: Some(opening.number),
+        };
+        drop(opening);
+        app.spawn(ai::watch(app.clone()));
+        app.spawn(learn::install(app.clone(), store));
     }
 
     pub fn account(&self) -> AccountState {
-        self.0
-            .account
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
+        let opening = self.opening();
+        if self.owns(&opening) {
+            opening.state.clone()
+        } else {
+            AccountState::SignedOut
+        }
     }
 
-    pub fn set_account(&self, state: AccountState) {
-        *self.0.account.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = state.clone();
-        self.emit("account.changed", state);
-        self.update_background();
-    }
-
-    /// Starts the background work when an account opens, and stops it when the account closes or changes.
-    /// It needs the store and the state of the account, and the account module sets them in any order.
-    fn update_background(&self) {
-        let signed_in = self.account() != AccountState::SignedOut;
-        let store = self.store().ok().filter(|_| signed_in);
-        let mut background = self
-            .0
-            .background
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let same = match (&*background, &store) {
-            (Some(old), Some(new)) => Arc::ptr_eq(&old.store, new),
-            (old, new) => old.is_none() && new.is_none(),
-        };
-        if same {
-            return;
+    /// Changes the state of the open account, and tells the interface if it is different.
+    pub fn update_account(&self, change: impl FnOnce(&mut AccountState)) -> Option<AccountState> {
+        let mut opening = self.opening_mut();
+        if !self.owns(&opening) {
+            return None;
         }
-        if let Some(old) = background.take() {
-            old.tasks.iter().for_each(AbortHandle::abort);
-            self.ai().stop_all();
+        let before = opening.state.clone();
+        change(&mut opening.state);
+        let state = opening.state.clone();
+        drop(opening);
+        if state == before {
+            return None;
         }
-        if let (Some(store), Ok(runtime)) = (store, Handle::try_current()) {
-            // A storage problem shows again at the next command.
-            let _ = ai::recover(self, &store);
-            let tasks = vec![
-                runtime.spawn(ai::watch(self.clone(), store.clone())).abort_handle(),
-                runtime
-                    .spawn(learn::install(self.clone(), store.clone()))
-                    .abort_handle(),
-            ];
-            *background = Some(Background { store, tasks });
-        }
+        self.emit("account.changed", &state);
+        Some(state)
     }
 
     /// The private directory of the current account, for books and rebuildable data.
     pub fn account_directory(&self) -> Result<PathBuf> {
         match self.account() {
-            AccountState::SignedIn { account_id, .. } => Ok(self.0.config.data.join("accounts").join(account_id)),
+            AccountState::SignedIn { account_id, .. } => Ok(self.inner.config.data.join("accounts").join(account_id)),
             AccountState::SignedOut => Err(Error::new("signedOut", "no account is open")),
         }
     }
@@ -238,15 +350,6 @@ impl App {
     pub fn put(&self, kind: &str, id: &str, data: &impl Serialize) -> Result<()> {
         self.store()?.put(kind, id, data)?;
         self.changed(&[kind], false);
-        Ok(())
-    }
-
-    /// Writes a record of the account that a task started with. The user can change the account during the task.
-    pub(crate) fn put_in(&self, store: &Arc<Store>, kind: &str, id: &str, data: &impl Serialize) -> Result<()> {
-        store.put(kind, id, data)?;
-        if self.store().is_ok_and(|current| Arc::ptr_eq(&current, store)) {
-            self.changed(&[kind], false);
-        }
         Ok(())
     }
 

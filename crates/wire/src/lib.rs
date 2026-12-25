@@ -87,6 +87,8 @@ pub struct AccountInfo {
     pub trial_left: u32,
     /// Changes when the device list, an approval or the quota changes.
     pub version: u64,
+    /// The time of the server in Unix milliseconds. The device checks its own clock with it.
+    pub now: u64,
     /// A pending device gets only itself and the names of the approved computers.
     pub devices: Vec<DeviceInfo>,
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SignIn } from "./account";
+import { AccountNotices, SignIn } from "./account";
 import { call, on } from "./api";
 import type { AccountState, Place } from "./commands";
 import { Learn } from "./learn";
@@ -58,7 +58,14 @@ export function App() {
 
   if (!account) return null;
   if (account.status === "signedOut") return <SignIn />;
-  if (reading) return <Reader key={reading.bookId} {...reading} onClose={() => setReading(undefined)} />;
+  if (reading) {
+    return (
+      <>
+        <Reader key={reading.bookId} {...reading} onClose={() => setReading(undefined)} />
+        <AccountNotices account={account} reading />
+      </>
+    );
+  }
 
   return (
     <div className="frame">
@@ -75,6 +82,7 @@ export function App() {
         {tab === "learn" && <Learn onOpen={open} />}
         {tab === "settings" && <Settings account={account} />}
       </main>
+      <AccountNotices account={account} reading={false} />
     </div>
   );
 }

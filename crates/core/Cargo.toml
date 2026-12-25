@@ -8,9 +8,11 @@ publish.workspace = true
 base64 = "0.23"
 cssparser = "0.38.0"
 encoding_rs = "0.8.44"
-getrandom = "0.4"
+getrandom.workspace = true
 html5ever = "0.40.1"
 imagesize = "0.15.0"
+iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem"] }
+paige-wire.workspace = true
 percent-encoding = "2.3.2"
 quick-xml = { version = "0.43.0", features = ["escape-html"] }
 reqwest.workspace = true
@@ -19,7 +21,7 @@ rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha1 = "0.11.0"
-sha2 = "0.11.3"
+sha2.workspace = true
 tempfile = "3"
 thiserror.workspace = true
 tokio.workspace = true
@@ -37,5 +39,6 @@ rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
 axum.workspace = true
+paige-server.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tokio-stream = "0.1"

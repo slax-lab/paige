@@ -12,6 +12,9 @@ pub struct StandIns {
     pub online: Option<String>,
     /// The time that a computer waits before it answers a question from the queue.
     pub queue_wait: Option<Duration>,
+    /// Devices find each other through this directory and connect only on this computer. Without it, sync uses the
+    /// public network.
+    pub network: Option<PathBuf>,
     /// Replaces the official content packs. An empty path means no packs.
     pub packs: Option<PathBuf>,
     /// How far the clock of the review schedule is ahead.

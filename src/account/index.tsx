@@ -1,8 +1,5 @@
-export function SignIn() {
-  return <p>Sign in</p>;
-}
+import "./account.css";
 
-/** Sections of the settings page: the account, the devices and the sync state. */
-export function AccountSettings() {
-  return null;
-}
+export { AccountNotices } from "./Notices";
+export { AccountSettings } from "./Settings";
+export { SignIn } from "./SignIn";

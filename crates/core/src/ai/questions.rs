@@ -289,13 +289,26 @@ fn answer(app: &App, question: Question) -> Result<Question> {
         prompt: None,
     };
     let run = app.ai().running.start(&id, false);
-    if let Err(error) = app.put_in(&store, KIND, &id, &stored) {
+    if let Err(error) = app.put(KIND, &id, &stored) {
         app.ai().running.end(&id, run);
         return Err(error);
     }
-    let work = answer_now(app.clone(), store, stored, run);
-    app.ai().running.set_task(&id, run, tokio::spawn(work).abort_handle());
+    start_task(app, &id, run, answer_now(app.clone(), store, stored, run));
     Ok(question)
+}
+
+/// Starts the task of a run. The run also ends when the account closes at the same time.
+fn start_task(app: &App, id: &str, run: u64, work: impl Future<Output = ()> + Send + 'static) {
+    let (account, name) = (app.clone(), id.to_string());
+    let task = tokio::spawn(async move {
+        tokio::select! {
+            () = work => {}
+            () = account.closed() => {
+                account.ai().running.end(&name, run);
+            }
+        }
+    });
+    app.ai().running.set_task(id, run, task.abort_handle());
 }
 
 /// Answers a question of this device with the route that is available now.
@@ -332,7 +345,7 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
     stored.question.status = Status::Answering;
     let result = async {
         stored.claim = claim(&app)?;
-        app.put_in(&store, KIND, &id, &stored)?;
+        app.put(KIND, &id, &stored)?;
         let route = Route {
             via: Via::Local,
             name: None,
@@ -425,7 +438,7 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
                 question.error_code = Some(error.code.into());
             }
         }
-        save_end(app, store, &stored)
+        save_end(app, &stored)
     });
     if let Err(error) = saved {
         emit(app, id, "", Status::Failed, Some(error.code));
@@ -433,13 +446,11 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
     app.ai().running.wake.notify_one();
 }
 
-fn save_end(app: &App, store: &Arc<Store>, stored: &Stored) -> Result<()> {
+fn save_end(app: &App, stored: &Stored) -> Result<()> {
     let question = &stored.question;
-    app.put_in(store, KIND, &question.id, stored)?;
+    app.put(KIND, &question.id, stored)?;
     let code = question.error_code.as_deref();
-    if Arc::ptr_eq(store, &app.store()?) {
-        emit(app, &question.id, &question.answer, question.status, code);
-    }
+    emit(app, &question.id, &question.answer, question.status, code);
     Ok(())
 }
 
@@ -462,7 +473,7 @@ pub fn stop(app: &App, id: &str) -> Result<()> {
         stored.question.answer = text.unwrap_or_default();
         stored.claim = None;
         stored.prompt = None;
-        save_end(app, &store, &stored)?;
+        save_end(app, &stored)?;
     }
     app.ai().running.wake.notify_one();
     Ok(())
@@ -488,7 +499,8 @@ pub fn delete(app: &App, id: &str) -> Result<()> {
 }
 
 /// Runs while an account is open. It answers the queue, and it stops work that is not necessary any more.
-pub async fn watch(app: App, store: Arc<Store>) {
+pub async fn watch(app: App) {
+    let Ok(store) = app.store() else { return };
     let mut events = app.subscribe();
     loop {
         stop_lost(&app, &store);
@@ -518,10 +530,9 @@ pub async fn watch(app: App, store: Arc<Store>) {
 }
 
 /// Ends the questions that this device worked on when the app stopped. Runs before the account can get new questions.
-pub fn recover(app: &App, store: &Arc<Store>) -> Result<()> {
-    let device = device(app)?;
+pub fn recover(store: &Store, device: &str) -> Result<()> {
     for (id, mut stored) in store.list::<Stored>(KIND)? {
-        if !stored.is_mine(&device) {
+        if !stored.is_mine(device) {
             continue;
         }
         stored.claim = None;
@@ -531,7 +542,7 @@ pub fn recover(app: &App, store: &Arc<Store>) -> Result<()> {
             stored.question.status = Status::Failed;
             stored.question.error_code = Some("interrupted".into());
         }
-        app.put_in(store, KIND, &id, &stored)?;
+        store.put(KIND, &id, &stored)?;
     }
     Ok(())
 }
@@ -570,9 +581,13 @@ fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
     let id = stored.question.id.clone();
     stored.question.status = Status::Queued;
     stored.claim = claim(app)?;
-    app.put_in(store, KIND, &id, &stored)?;
+    app.put(KIND, &id, &stored)?;
     let run = app.ai().running.start(&id, true);
-    let work = answer_queued(app.clone(), store.clone(), id.clone(), prompt, run);
-    app.ai().running.set_task(&id, run, tokio::spawn(work).abort_handle());
+    start_task(
+        app,
+        &id,
+        run,
+        answer_queued(app.clone(), store.clone(), id.clone(), prompt, run),
+    );
     Ok(())
 }
