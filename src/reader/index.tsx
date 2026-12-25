@@ -19,6 +19,7 @@ import {
   NotesPanel,
   SearchPanel,
   type SearchState,
+  UNDO_TIME,
 } from "./panels";
 import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu } from "./popups";
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
@@ -379,6 +380,28 @@ function OpenBook(props: {
     setPopup(undefined);
     void attempt(() => call("notes.delete", { kind, id }));
   };
+
+  /** The highlights that the user deleted in the text a moment ago. The page offers the last one. */
+  const [removed, setRemoved] = useState<{ item: Highlight; failed: boolean }[]>([]);
+  const offerUndo = (item: Highlight, failed: boolean) => {
+    const offer = { item, failed };
+    setRemoved((old) => [...old.filter((other) => other.item.id !== item.id), offer]);
+    setTimeout(() => setRemoved((old) => old.filter((other) => other !== offer)), UNDO_TIME);
+  };
+  const removeInText = (item: Highlight) => {
+    setPopup(undefined);
+    void attempt(async () => {
+      await call("notes.delete", { kind: "highlight", id: item.id });
+      offerUndo(item, false);
+    });
+  };
+  const restore = (item: Highlight) =>
+    call("notes.restore", { kind: "highlight", item }).then(
+      () => setRemoved((old) => old.filter((other) => other.item.id !== item.id)),
+      // The text of the note exists only here now, so the offer stays and its time starts again.
+      () => offerUndo(item, true),
+    );
+  const undo = removed[removed.length - 1];
 
   const ask = (place?: Place) => {
     document.getSelection()?.removeAllRanges();
@@ -848,6 +871,11 @@ function OpenBook(props: {
             {message}
           </button>
         )}
+        {undo && !message && (
+          <button type="button" className="reader-toast reader-undo" onClick={() => void restore(undo.item)}>
+            <span role="status">{undo.failed ? text.failed : text.removed}</span> <strong>{text.undo}</strong>
+          </button>
+        )}
 
         {popup?.type === "selection" && (
           <SelectionMenu
@@ -866,7 +894,7 @@ function OpenBook(props: {
             onNote={() => setPopup({ type: "note", place: chosen.place, highlight: chosen, anchor: popup.anchor })}
             onCopy={() => copy(chosen.place)}
             onAsk={() => ask(chosen.place)}
-            onRemove={() => remove("highlight", chosen.id)}
+            onRemove={() => removeInText(chosen)}
           />
         )}
         {popup?.type === "note" && (

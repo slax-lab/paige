@@ -165,15 +165,6 @@ pub async fn computer_online(app: &App) -> Computer {
     }
 }
 
-impl App {
-    /// Tells the other devices that this app ends. Without this, they wait some seconds for its answers.
-    pub async fn disconnect(&self) {
-        if let Some(engine) = engine(self) {
-            engine.close(true).await;
-        }
-    }
-}
-
 /// Asks an approved computer. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
 /// The name is the name of the service. The code `noComputer` means that no computer got the question.
 pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {

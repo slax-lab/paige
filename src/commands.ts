@@ -262,6 +262,13 @@ export interface SyncState {
 
 type None = Record<string, never>;
 
+export interface ShellState {
+  /** The app goes on after its window closes. */
+  keepRunning: boolean;
+  /** `false` if the system has no tray. Then the app always ends with its window. */
+  canKeepRunning: boolean;
+}
+
 export interface Commands {
   "library.list": { args: None; result: Book[] };
   "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null }; result: Book };
@@ -360,6 +367,11 @@ export interface Commands {
 
   "sync.state": { args: None; result: SyncState };
   "sync.now": { args: None; result: SyncState };
+
+  /** The commands `shell.*` exist only in the app on a computer. Everywhere else the error is `unknownCommand`. */
+  "shell.state": { args: None; result: ShellState };
+  "shell.setKeepRunning": { args: { on: boolean }; result: ShellState };
+  "shell.quit": { args: None; result: ShellState };
 }
 
 export interface Events {

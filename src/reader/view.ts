@@ -220,10 +220,23 @@ export class UnitView {
     if (!nodes.length) return undefined;
     // A place at the end of a paragraph belongs to the text after it.
     for (let start = Math.min(offset, text.length - 1); start < Math.min(text.length, offset + 500); start++) {
-      const rect = this.map.range(start, start + 1).getClientRects()[0];
+      // WebKit gives the first character of a page another box, without a width, at the end of the page before.
+      const rect = [...this.map.range(start, start + 1).getClientRects()].at(-1);
       if (rect && (rect.width > 0 || rect.height > 0)) return rect;
     }
-    return this.lastRect(nodes[nodes.length - 1] as Text);
+    // The text after the place can be hidden, such as a list of pages. Then the nearest visible text counts.
+    const at = this.map.indexAt(Math.min(offset, text.length - 1));
+    for (let index = at + 1; index < nodes.length; index++) {
+      const range = document.createRange();
+      range.selectNodeContents(nodes[index] as Text);
+      const rect = range.getClientRects()[0];
+      if (rect) return rect;
+    }
+    for (let index = at; index >= 0; index--) {
+      const rect = this.lastRect(nodes[index] as Text);
+      if (rect) return rect;
+    }
+    return undefined;
   }
 
   pageOf(offset: number, rtl: boolean): number {

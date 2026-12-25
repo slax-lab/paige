@@ -39,6 +39,7 @@ jobs:
       - run: packaging/macos.sh
       - run: packaging/server.sh
       - run: npx tauri build --debug --features e2e --bundles app
+      - run: cargo build -p paige-server
       - run: node e2e/native/macos.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -73,6 +74,7 @@ jobs:
           $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe
           Start-Process -Wait -FilePath $setup -ArgumentList '/S'
           Test-Path "$env:LOCALAPPDATA/Paige/paige.exe"
+      - run: cargo build -p paige-server
       # The runner image has msedgedriver for its own version of Edge, which is also the version of WebView2.
       - run: node e2e/native/windows.mjs
       - uses: actions/upload-artifact@v4
@@ -91,6 +93,12 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p paige-server
       - run: packaging/linux.sh
       - run: e2e/native/linux.sh deb
       - run: e2e/native/linux.sh appimage

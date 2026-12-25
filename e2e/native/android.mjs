@@ -1,11 +1,16 @@
 // Checks the Android app in an emulator or on a device.
 // Usage: node e2e/native/android.mjs <apk> [serial]. Build the APK with
-// `npx tauri android build --debug --apk --target aarch64 --features e2e`.
+// `npx tauri android build --debug --apk --target aarch64 --features e2e`. It also needs `cargo build -p paige-server`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { buildProvider } from "./android-provider/build.mjs";
 import { connect, freePort, sleep } from "./app.mjs";
+import { writeBooks } from "./books.mjs";
+import { checkPlace, checkTables, closeBook, openBook, read, signIn } from "./reading.mjs";
+import { startServer } from "./server.mjs";
 import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
 
 const [apk, serial = "emulator-5590"] = process.argv.slice(2);
@@ -35,18 +40,22 @@ async function comeBack() {
 }
 
 /** Puts a file into the downloads and returns its content URI, like a file manager does. */
-function download(name, content) {
-  const file = path.join(out, "file.tmp");
-  fs.writeFileSync(file, content);
+function download(name, file) {
   adb("push", file, "/data/local/tmp/file.tmp");
-  fs.rmSync(file);
-  shell(`rm -f '/sdcard/Download/${name}'; cp /data/local/tmp/file.tmp '/sdcard/Download/${name}'`);
-  shell(`content call --uri content://media/ --method scan_volume --arg external_primary`);
+  shell(`rm -f '/sdcard/Download/${name}'; cp /data/local/tmp/file.tmp '/sdcard/Download/${name}'; rm /data/local/tmp/file.tmp`);
+  shell("content call --uri content://media/ --method scan_volume --arg external_primary");
   const row = shell(`content query --uri content://media/external/file --projection _id --where "_display_name='${name}'"`);
   return `content://media/external/file/${row.match(/_id=(\d+)/)[1]}`;
 }
+const view = (uri) => shell(`am start -n ${activity} -a android.intent.action.VIEW -d '${uri}' -t application/epub+zip --grant-read-uri-permission`);
+const key = (name) => shell(`input keyevent KEYCODE_${name}`);
+/** The files that the page got after `receiveFiles`: the name and the content. */
+const files = () => app.evaluate("window.__files.map(([, name, text]) => [name, text])");
 
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "paige-android-"));
+const books = writeBooks(work);
 adb("install", "-r", apk);
+adb("install", "-r", "--force-queryable", buildProvider(sdk, work));
 shell(`pm clear ${id}; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard`);
 // The storage is ready some time after the system has started.
 await until("the storage is ready", () => shell("touch /sdcard/Download/.paige && rm /sdcard/Download/.paige && echo yes || true") === "yes");
@@ -55,49 +64,45 @@ shell("settings put global hide_error_dialogs 1; am broadcast -a android.intent.
 const port = await freePort();
 adb("forward", `tcp:${port}`, "tcp:4199");
 const app = connect(port);
+const downloads = ["early", "late", "sample", "large", "tables"].map((name) => `paige-${name}.epub`);
 try {
-  const early = download("early.epub", "early");
-  const late = download("late.epub", "late");
-  shell(`am start -W -n ${activity} -a android.intent.action.VIEW -d ${early} -t application/epub+zip --grant-read-uri-permission`);
+  for (const name of ["early", "late"]) fs.writeFileSync(path.join(work, `${name}.epub`), name);
+  const early = download("paige-early.epub", path.join(work, "early.epub"));
+  const late = download("paige-late.epub", path.join(work, "late.epub"));
+  view(early);
   await checkShell(app);
-  await receiveFiles(app);
-  assert.deepEqual(await app.wait("window.__files.length && window.__files"), [[true, "early.epub", "early"]]);
+  // The import of this file fails, and the page shows its name.
+  await app.wait(`document.body.textContent.includes("paige-early.epub")`);
   console.log("ok a file that starts the app");
+  await receiveFiles(app);
   // `am` grants access only to the data address. A real app grants access to the shared file.
   shell(`am start -n ${activity} -a android.intent.action.SEND --eu android.intent.extra.STREAM ${late} -d ${late} -t application/epub+zip --grant-read-uri-permission`);
-  assert.deepEqual((await app.wait("window.__files.length === 2 && window.__files"))[1], [true, "late.epub", "late"]);
+  await app.wait("window.__files.length === 1");
+  assert.deepEqual(await files(), [["paige-late.epub", "late"]]);
   console.log("ok a file that another app shares");
+
+  const long = `${"书".repeat(150)}.epub`;
+  view(`content://paige.test.files/?name=${encodeURIComponent(long)}`);
+  await app.wait("window.__files.length === 2");
+  const [name, content] = (await files())[1];
+  assert.ok(long.endsWith(name) && Buffer.byteLength(name) > 250 && content === "named", name);
+  console.log("ok a file with a very long name");
+  // Another app must not make this app read its own private files.
+  shell(`run-as ${id} sh -c 'echo -n private > cache/private.epub'`);
+  for (const user of ["", "0@"]) view(`content://${user}${id}.fileprovider/my_cache_images/private.epub`);
+  view("content://paige.test.files/?name=last.epub");
+  await app.wait(`window.__files.some(([, name]) => name === "last.epub")`);
+  assert.equal((await files()).length, 3);
+  console.log("ok private files stay private");
   assert.equal(shell(`run-as ${id} find cache/opened cache/opening -type f 2>/dev/null | wc -l`), "0");
   console.log("ok no copy stays in the cache");
-  screenshot("start.png");
-
-  await app.evaluate(`(window.__volume = [], window.addEventListener("paige:volume", (event) => window.__volume.push(event.detail)), 1)`);
-  shell("input keyevent KEYCODE_VOLUME_DOWN");
-  await sleep(500);
-  assert.deepEqual(await app.evaluate("window.__volume"), []);
-  await app.evaluate(`(document.documentElement.dataset.reading = "true", 1)`);
-  await sleep(300);
-  shell("input keyevent KEYCODE_VOLUME_DOWN; input keyevent KEYCODE_VOLUME_UP");
-  assert.deepEqual(await app.wait("window.__volume.length === 2 && window.__volume"), ["down", "up"]);
-  await app.evaluate(`(delete document.documentElement.dataset.reading, 1)`);
-  console.log("ok the volume keys work only in the reader");
-
-  await app.evaluate(`(window.addEventListener("paige:back", (event) => { event.preventDefault(); window.__back = true }, { once: true }), 1)`);
-  shell("input keyevent KEYCODE_BACK");
-  await app.wait("window.__back");
-  assert.ok(front());
-  shell("input keyevent KEYCODE_BACK");
-  await until("the app is in the background", () => !front());
-  await comeBack();
-  await app.wait("window.__back");
-  console.log("ok the back button");
 
   // The page ends above the keyboard and the system bars.
   const height = await app.evaluate("innerHeight");
-  await app.evaluate(`(() => { const field = document.createElement("input"); field.id = "probe"; field.style = "position:fixed;top:100px;left:40px"; document.body.append(field); return 1 })()`);
+  await app.evaluate(`(() => { const field = document.createElement("input"); field.id = "probe"; field.style = "position:fixed;top:100px;left:40px;z-index:9"; document.body.append(field); return 1 })()`);
   const ratio = await app.evaluate("devicePixelRatio");
   const top = Number(shell("dumpsys window").match(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
-  // The window ignores a touch while it moves back to the screen.
+  // The window ignores a touch while it moves to the screen.
   for (let i = 0; i < 5 && (await app.evaluate("document.activeElement.id")) !== "probe"; i++) {
     shell(`input tap ${Math.round(100 * ratio)} ${Math.round(115 * ratio) + top}`);
     await sleep(1000);
@@ -105,28 +110,71 @@ try {
   await app.wait(`innerHeight < ${height} - 100`);
   screenshot("keyboard.png");
   await app.evaluate(`(document.querySelector("#probe").remove(), 1)`);
-  console.log("ok the keyboard makes the page smaller");
   await app.wait(`innerHeight === ${height}`);
-  assert.ok(front());
+  console.log("ok the keyboard makes the page smaller");
 
-  await app.evaluate(`(document.documentElement.dataset.theme = "dark", 1)`);
-  await sleep(500);
-  screenshot("dark.png");
-  await app.evaluate(`(delete document.documentElement.dataset.theme, 1)`);
-
-  assert.ok(front());
-  await app.click("设置", "Settings");
-  await app.wait(`document.querySelector("nav [aria-current]")?.textContent.match(/设置|Settings/)`);
-  await sleep(500);
-  screenshot("settings.png");
   await app.evaluate(OPEN_LINK);
   await until("the link opens in the browser", () => /chrome|browser/i.test(resumed()));
-  console.log("ok a web link opens in the browser");
   await comeBack();
   assert.match(await app.evaluate("location.href"), /tauri\.localhost/);
+  console.log("ok a web link opens in the browser");
+
+  // A tablet and a phone. The table once stopped the app.
+  view(download("paige-tables.epub", books.tables));
+  for (const size of ["2400x1600 320", "1080x2280 420"]) {
+    const [pixels, density] = size.split(" ");
+    shell(`wm size ${pixels}; wm density ${density}`);
+    await sleep(1500);
+    await checkTables(app);
+    if (density === "320") screenshot("tablet.png");
+    await closeBook(app, () => key("BACK"));
+  }
+
+  // A new user with the real account server.
+  const server = await startServer(work);
+  adb("reverse", `tcp:${server.port}`, `tcp:${server.port}`);
+  shell(`pm clear ${id}; run-as ${id} touch no-test-account; am start -W -n ${activity}`);
+  await app.wait(`!!document.querySelector(".account-card")`);
+  await sleep(500);
+  screenshot("sign-in.png");
+  await signIn(app, server);
+  await closeBook(app, () => key("BACK"));
+  console.log("ok the back button closes the book");
+
+  view(download("paige-sample.epub", books.sample));
+  const place = await read(app, () => key("VOLUME_DOWN"));
+  screenshot("reading.png");
+  await closeBook(app, () => key("BACK"));
+  shell(`am force-stop ${id}; am start -W -n ${activity}`);
+  await checkPlace(app, place);
+  // The keys turn pages only while the reader is open.
+  const volume = () => shell("dumpsys audio | grep -A 3 -m 1 STREAM_MUSIC");
+  await app.evaluate(`(window.__volume = [], window.addEventListener("paige:volume", (event) => window.__volume.push(event.detail)), 1)`);
+  key("VOLUME_UP");
+  await app.wait(`window.__volume.join() === "up"`);
+  await closeBook(app, () => key("BACK"));
+  key("VOLUME_UP");
+  await sleep(500);
+  assert.equal(await app.evaluate("window.__volume.join()"), "up", volume());
+  console.log("ok the volume keys turn pages only in the reader");
+  key("BACK");
+  await until("the app is in the background", () => !front());
+  await comeBack();
+  screenshot("shelf.png");
+
+  const start = Date.now();
+  view(download("paige-large.epub", books.large));
+  await openBook(app, "很大的书");
+  console.log(`ok a book of ${Math.round(fs.statSync(books.large).size / 1e6)} MB (${Math.round((Date.now() - start) / 1000)} s)`);
+  assert.ok(front());
+} catch (error) {
+  screenshot("failed.png");
+  throw error;
 } finally {
-  fs.writeFileSync(path.join(out, "log.txt"), adb("logcat", "-d", "-t", "2000"));
-  shell("rm -f /sdcard/Download/early.epub /sdcard/Download/late.epub || true");
-  shell("settings delete global hide_error_dialogs || true");
+  fs.writeFileSync(path.join(out, "log.txt"), adb("logcat", "-d", "-t", "4000"));
+  shell(`rm -f ${downloads.map((name) => `/sdcard/Download/${name}`).join(" ")}; wm size reset; wm density reset; settings delete global hide_error_dialogs; true`);
+  adb("uninstall", "paige.test.files");
   adb("forward", "--remove", `tcp:${port}`);
+  fs.rmSync(work, { recursive: true, force: true });
 }
+process.exit(0);

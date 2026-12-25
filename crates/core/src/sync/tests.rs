@@ -764,16 +764,6 @@ async fn many_questions_wait_only_once_for_a_silent_computer() {
 }
 
 #[tokio::test]
-async fn a_goodbye_shows_the_end_of_an_app_at_once() {
-    let world = World::new().await;
-    let (a, b) = pair(&world).await;
-    let id = a.id();
-    a.app.disconnect().await;
-    soon("the end of the connection", 1, || !online(&b, &id)).await;
-    assert!(!a.signed_out());
-}
-
-#[tokio::test]
 async fn a_device_that_is_refused_does_not_connect_again_and_again() {
     let world = World::new().await;
     let (a, b) = pair(&world).await;

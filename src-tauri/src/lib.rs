@@ -8,10 +8,9 @@ mod files;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
-use std::time::Duration;
 
 use base64::prelude::{BASE64_STANDARD, Engine};
-use paige_core::{App, Config, Error};
+use paige_core::{App, Config, Error, StandIns};
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
 use tauri::http::{Response, StatusCode, header};
@@ -164,15 +163,24 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
         server: SERVER.into(),
         device_name: device_name(),
         computer: cfg!(desktop),
-        // Tests must not touch the key store of the user.
-        key_store: test_data().is_none(),
+        // Tests must not touch the key store of the user. Only the check of the key store sets the variable.
+        key_store: test_data().is_none() || std::env::var_os("PAIGE_KEY_STORE").is_some(),
     };
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
-    // A phone cannot set variables, so the test build of a phone always has the account.
-    let signed_in = std::env::var_os("PAIGE_SIGNED_IN").is_some() || cfg!(all(mobile, feature = "e2e"));
-    if signed_in && (test_data().is_some() || cfg!(mobile)) {
-        paige_core::open_for_test(&app)?;
+    let phone_test = cfg!(all(mobile, feature = "e2e"));
+    if test_data().is_some() || phone_test {
+        let data = data_directory(handle)?;
+        // Tests do not use the public network for the sync.
+        app.use_stand_ins(StandIns {
+            network: Some(data.join("peers")),
+            ..StandIns::default()
+        });
+        // A phone cannot set variables, so a file replaces the local account with the sign-in page.
+        let phone_signed_in = phone_test && !data.join("no-test-account").exists();
+        if phone_signed_in || std::env::var_os("PAIGE_SIGNED_IN").is_some() {
+            paige_core::open_for_test(&app)?;
+        }
     }
     handle.manage(app.clone());
     handle
@@ -254,13 +262,8 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => desktop::show(handle),
-            RunEvent::Exit => {
-                if let Some(app) = handle.try_state::<App>() {
-                    // A phone then sees immediately that this computer is gone. A slow network must not hold the app.
-                    let goodbye = async { tokio::time::timeout(Duration::from_secs(1), app.disconnect()).await };
-                    let _ = tauri::async_runtime::block_on(goodbye);
-                }
-            }
+            #[cfg(desktop)]
+            RunEvent::Exit => desktop::close(handle),
             _ => {
                 let _: (&AppHandle, RunEvent) = (handle, event);
             }

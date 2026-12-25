@@ -62,7 +62,7 @@ export function ContentsPanel(props: { entries: (TocItem & { depth: number })[];
 type Note = (Highlight & { kind: "highlight" }) | (Bookmark & { kind: "bookmark" });
 
 /** How long a deleted note shows the way back. */
-const UNDO_TIME = 8000;
+export const UNDO_TIME = 8000;
 
 export function NotesPanel(props: {
   detail: BookDetail;
