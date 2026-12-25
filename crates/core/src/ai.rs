@@ -80,6 +80,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             app.ai().running.wake.notify_one();
             reply(())
         }
+        "deleteKey" => reply(source::delete_key(app, &args::<Id>(value)?.id).await?),
         "test" => {
             let prompt = Prompt {
                 system: "Answer with the word OK and nothing else.".into(),

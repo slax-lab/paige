@@ -17,7 +17,8 @@ const SESSION = 10;
 /** The exercises that wait, the shell of each book, the weak points and all questions. */
 export function Learn({ onOpen }: { onOpen: OpenBook }) {
   const text = useText(texts);
-  const [session, setSession] = useState<Exercise[]>();
+  const [session, setSession] = useState<{ number: number; exercises: Exercise[] }>();
+  const begin = (exercises: Exercise[]) => setSession((old) => ({ number: (old?.number ?? 0) + 1, exercises }));
   const practice = useRef<HTMLElement>(null);
   // The button of a weak point is far below the exercises.
   useEffect(() => {
@@ -48,7 +49,8 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                 <h2>{text.due}</h2>
                 {session ? (
                   <Exercises
-                    exercises={session}
+                    key={session.number}
+                    exercises={session.exercises}
                     heading={titleOf}
                     onGoTo={(place, exercise) => onOpen(exercise.bookId, place)}
                     onClose={() => setSession(undefined)}
@@ -56,7 +58,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                 ) : due.length ? (
                   <div className="learn-row learn-due">
                     <p>{text.dueCount(count, due.length)}</p>
-                    <button type="button" className="primary" onClick={() => setSession(due)}>
+                    <button type="button" className="primary" onClick={() => begin(due)}>
                       {text.dueStart}
                     </button>
                   </div>
@@ -94,7 +96,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                             {text.goTo}
                           </button>
                         )}
-                        <button type="button" onClick={() => setSession([exercise])}>
+                        <button type="button" onClick={() => begin([exercise])}>
                           {text.again}
                         </button>
                       </li>
@@ -148,15 +150,11 @@ function AllQuestions(props: {
   return (
     <section>
       <h2>{text.questions}</h2>
-      {questions.length ? (
-        <QuestionList
-          questions={questions.slice(0, limit)}
-          heading={props.titleOf}
-          onGoTo={(question) => props.onOpen(question.bookId, question.place)}
-        />
-      ) : (
-        <p className="muted">{text.noHistory}</p>
-      )}
+      <QuestionList
+        questions={questions.slice(0, limit)}
+        heading={props.titleOf}
+        onGoTo={(question) => props.onOpen(question.bookId, question.place)}
+      />
       {rest > 0 && (
         <button type="button" onClick={() => setLimit(limit + PAGE)}>
           {text.more(Math.min(rest, PAGE))}

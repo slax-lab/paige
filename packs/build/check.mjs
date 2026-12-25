@@ -7,6 +7,22 @@ import { plainText, unzip } from "./lib.mjs";
 const packs = path.join(import.meta.dirname, "..");
 const ids = process.argv.length > 2 ? process.argv.slice(2) : ["nahan", "alice", "sunzi"];
 const errors = [];
+
+// Quotation marks around words that are not in the book. Each entry needs a reason.
+const permitted = [
+  ["alice", 'ch03 idea "One word, two worlds"', "the two meanings of a word", ["not wet", "boring"]],
+  ["alice", "alice-ch07-1", "example sentences that the reader must compare", [
+    "No cat is a dog", "No dog is a cat", "You are younger than I", "I read what I buy", "I buy what I read", "Alice met the Hare", "The Hare was met by Alice",
+  ]],
+  ["alice", "alice-ch07-3", "possible meanings of a word", [
+    "another cup", "a stronger drink", "a little later", "a longer time", "just the right amount", "some again", "a larger amount",
+  ]],
+  ["alice", "alice-ch11-4", "possible meanings of a word", ["unlucky", "without money", "not good", "without friends"]],
+  ["sunzi", 'ch01 idea "“示”是做给人看的样子"', "a translation into modern Chinese", ["让他看见"]],
+  ["sunzi", "sunzi-ch02-5", "the same words in the modern order", ["未有之也"]],
+  ["sunzi", "sunzi-ch06-1", "the words of a wrong option", ["让敌人先到"]],
+  ["sunzi", 'ch10 idea "不为名，也不怕罪"', "a translation into modern Chinese", ["只保护百姓"]],
+];
 const seen = new Set();
 
 function checkPack(id) {
@@ -14,10 +30,29 @@ function checkPack(id) {
   const pack = JSON.parse(fs.readFileSync(path.join(packs, id, "pack.json"), "utf8"));
   const book = unzip(fs.readFileSync(path.join(packs, id, "book.epub")));
   const text = (unit) => (book.has(`OEBPS/${unit}`) ? plainText(book.get(`OEBPS/${unit}`).toString("utf8")) : undefined);
+  const words = [...book.keys()].filter((name) => /\/ch\d+\.xhtml$/.test(name)).map((name) => plainText(book.get(name).toString("utf8"))).join("\n");
+  // The first letter can change its case, because a phrase can start a sentence.
+  const inBook = (phrase) => [phrase, phrase[0].toLowerCase() + phrase.slice(1), phrase[0].toUpperCase() + phrase.slice(1)].some((form) => words.includes(form));
+  const exceptions = new Set(permitted.filter(([pack]) => pack === id).flatMap(([, where, , list]) => list.map((phrase) => `${where}: ${phrase}`)));
+  const unused = new Set(exceptions);
+  let phrases = 0;
+  const quoted = (where, value) => {
+    for (const [, inside] of value.matchAll(/“([^“”]*)”/g)) {
+      for (const part of inside.split(/…+/)) {
+        const phrase = part.replace(/^[\s\p{P}]+|[\s\p{P}]+$/gu, "");
+        if ([...phrase].length < 4) continue;
+        phrases += 1;
+        if (inBook(phrase)) continue;
+        if (!exceptions.has(`${where}: ${phrase}`)) fail(where, `quoted words are not in the book: ${phrase}`);
+        unused.delete(`${where}: ${phrase}`);
+      }
+    }
+  };
   const filled = (where, value) => {
     if (typeof value !== "string" || value.trim() === "") fail(where, "text is missing");
     else if (value !== value.trim() || /[\n\t]| {2}/.test(value)) fail(where, "text has stray white space");
     else if (pack.language === "zh" && /[\u4e00-\u9fff][,;:?!"']|！/.test(value)) fail(where, `punctuation: ${value.slice(0, 30)}`);
+    if (typeof value === "string") quoted(where, value);
   };
 
   if (pack.id !== id) fail("pack", "id must be the folder name");
@@ -84,11 +119,12 @@ function checkPack(id) {
       } else fail(exercise.id, `unknown type ${exercise.type}`);
     }
   }
+  for (const entry of unused) fail("exception", `is not necessary: ${entry}`);
   const choices = positions.reduce((sum, value) => sum + value, 0);
   if (positions.some((value) => value < choices * 0.15 || value > choices * 0.35)) fail("pack", `correct options are not spread: ${positions}`);
   // The length of an option must not give the answer away.
   if (longest > choices * 0.45 || shortest > choices * 0.45) fail("pack", `correct option is longest in ${longest} and shortest in ${shortest} of ${choices}`);
-  console.log(`${id}: ${pack.chapters.length} chapters, ${ideas} ideas, ${count} exercises (${choices} choice), correct options ${positions.join("/")}, correct is longest in ${longest}, shortest in ${shortest}`);
+  console.log(`${id}: ${pack.chapters.length} chapters, ${ideas} ideas, ${count} exercises (${choices} choice), correct options ${positions.join("/")}, correct is longest in ${longest}, shortest in ${shortest}, ${phrases} quoted phrases (${exceptions.size} permitted exceptions)`);
 }
 
 for (const id of ids) checkPack(id);

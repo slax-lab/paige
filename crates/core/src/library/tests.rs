@@ -255,3 +255,37 @@ async fn a_cover_from_another_device_that_is_not_an_image_does_not_reach_the_int
         .unwrap();
     assert!(shelf.app.resource(&id, "paige-cover/1").await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_book_that_is_imported_and_deleted_at_the_same_time_keeps_its_file() {
+    let shelf = shelf();
+    let bytes = crate::book::tests::titled("Race");
+    let id = shelf.app.import("a.epub", bytes.clone()).await.unwrap()["id"].clone();
+    for round in 0..400 {
+        shelf.app.import("a.epub", bytes.clone()).await.unwrap();
+        let (app, again) = (shelf.app.clone(), bytes.clone());
+        let import = tokio::spawn(async move { app.import("a.epub", again).await });
+        tokio::time::sleep(std::time::Duration::from_micros(round * 10)).await;
+        shelf.call("library.delete", json!({ "ids": [id] })).await.unwrap();
+        import.await.unwrap().unwrap();
+        for book in shelf.list().await {
+            assert_eq!(book["ready"], true, "round {round}: the book has no file");
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_old_deleted_record_does_not_remove_the_file_of_a_new_import() {
+    let shelf = shelf();
+    let bytes = crate::book::tests::titled("Again");
+    let id = shelf.app.import("a.epub", bytes.clone()).await.unwrap()["id"].clone();
+    shelf.call("library.delete", json!({ "ids": [id] })).await.unwrap();
+    let store = shelf.app.store().unwrap();
+    let records = store.changes(0, 100).unwrap();
+    let deleted: Vec<_> = records.into_iter().filter(|record| record.kind == "book").collect();
+    assert!(deleted[0].deleted);
+    // The import comes between the merge of the record and the removal of the file.
+    shelf.app.import("a.epub", bytes).await.unwrap();
+    after_merge(&shelf.app, &deleted).unwrap();
+    assert_eq!(shelf.list().await[0]["ready"], true);
+}

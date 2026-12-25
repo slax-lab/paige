@@ -13,13 +13,15 @@ export interface ImportState {
   failed: { id: number; name: string; code: string }[];
 }
 
-const idle: ImportState = { total: 0, finished: 0, failed: [] };
+const idle: ImportState = { total: 0, finished: 0, current: undefined, failed: [] };
 let state = idle;
 let queue: File[] = [];
 let started = false;
 let running = false;
 let watching = false;
 let lastId = 0;
+/** Increases with each sign-out, so an import that still runs then adds nothing to the next list. */
+let account = 0;
 const listeners = new Set<() => void>();
 
 function update(next: Partial<ImportState>) {
@@ -31,13 +33,17 @@ async function run() {
   if (running || !started) return;
   running = true;
   for (let file = queue.shift(); file; file = queue.shift()) {
+    const owner = account;
+    let code: string | undefined;
     update({ current: file.name });
     try {
       if (file.size > maxSize) throw { code: "tooLarge" };
       await importBook(file);
     } catch (error) {
-      update({ failed: [...state.failed, { id: ++lastId, name: file.name, code: (error as CallError).code }] });
+      code = (error as CallError).code;
     }
+    if (owner !== account) continue;
+    if (code) update({ failed: [...state.failed, { id: ++lastId, name: file.name, code }] });
     update({ finished: state.finished + 1 });
   }
   running = false;
@@ -60,8 +66,9 @@ export function startImports() {
   if (!watching) {
     watching = true;
     // The next account must not see the file names of this one.
-    on("account.changed", (account) => {
-      if (account.status !== "signedOut") return;
+    on("account.changed", ({ status }) => {
+      if (status !== "signedOut") return;
+      account++;
       queue = [];
       update(idle);
     });

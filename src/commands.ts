@@ -23,6 +23,7 @@ export interface Book {
   /** The content pack for this book. */
   packId?: string;
   addedAt: number;
+  /** The last reading on any device. `library.list` also counts an opening on this device. */
   openedAt?: number;
   /** From 0 to 1. */
   progress: number;
@@ -262,6 +263,7 @@ export interface Commands {
    */
   "sources.cover": { args: { sourceId: string; url: string }; result: string };
   "sources.list": { args: None; result: Source[] };
+  /** Without `username` or `password`, the saved one stays if the server is the same. Two empty texts delete the login. */
   "sources.save": { args: { id?: string; name: string; url: string; username?: string; password?: string }; result: Source };
   "sources.delete": { args: { id: string }; result: null };
   "sources.lookup": { args: { title: string; author: string }; result: BookInfo[] };
@@ -281,10 +283,20 @@ export interface Commands {
   /** `computer` is `false` on a phone. A phone has no source of its own. */
   "ai.sources": {
     args: None;
-    result: { computer: boolean; claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean };
+    result: {
+      computer: boolean;
+      claude: boolean;
+      codex: boolean;
+      selected?: AiSource;
+      hasKey: boolean;
+      /** All saved keys, also of sources that are not selected now. */
+      keys: { id: string; name: string }[];
+    };
   };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
+  /** Without its key, the Claude API is not selected any more. */
+  "ai.deleteKey": { args: { id: string }; result: null };
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
   "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };

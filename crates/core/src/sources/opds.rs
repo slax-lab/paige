@@ -402,8 +402,7 @@ fn plain(html: &str) -> String {
             .to_ascii_lowercase();
         match name.as_str() {
             "script" | "style" if !tag.starts_with('/') => {
-                let end = format!("</{name}");
-                rest = rest.to_ascii_lowercase().find(&end).map_or("", |index| &rest[index..]);
+                rest = closing_tag(rest, &name).map_or("", |index| &rest[index..]);
             }
             "p" | "br" | "div" | "li" | "ul" | "ol" | "tr" | "blockquote" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 result.push('\n');
@@ -413,6 +412,15 @@ fn plain(html: &str) -> String {
     }
     result.push_str(rest);
     paragraphs(&entities(&result))
+}
+
+/// Makes no copy of the text, because a description can contain very many scripts.
+fn closing_tag(html: &str, name: &str) -> Option<usize> {
+    let is_end = |index: &usize| {
+        let tag = html.as_bytes()[index + 2..].get(..name.len());
+        tag.is_some_and(|tag| tag.eq_ignore_ascii_case(name.as_bytes()))
+    };
+    html.match_indices("</").map(|(index, _)| index).find(is_end)
 }
 
 fn paragraphs(text: &str) -> String {
@@ -429,7 +437,8 @@ fn entities(text: &str) -> String {
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('&') {
         result.push_str(before);
-        let end = after.find(';').filter(|end| *end <= 8);
+        // A name is short. A search in the whole text for each `&` takes too long.
+        let end = after.bytes().take(9).position(|byte| byte == b';');
         let found = end.and_then(|end| Some((entity(&after[..end])?, end)));
         match found {
             Some((letter, end)) => {
@@ -647,5 +656,25 @@ mod tests {
     fn plain_text_keeps_letters_that_look_like_html() {
         assert_eq!(plain_if_html("1 < 2 & 3"), "1 < 2 & 3");
         assert_eq!(plain("a &unknown; &#20070; <b"), "a &unknown; 书");
+    }
+
+    #[test]
+    fn a_large_description_does_not_stop_the_app() {
+        // Each text has the size limit of a feed. The work must grow with the size, and not with its square.
+        for part in [
+            "<script></script>",
+            "<script></SCRIPT x>",
+            "<style></</</style>",
+            "&",
+            "&#",
+            "<!---->",
+            "<",
+        ] {
+            let text = part.repeat(5 * 1024 * 1024 / part.len());
+            let start = std::time::Instant::now();
+            plain(&text);
+            assert!(start.elapsed().as_secs() < 10, "{part}: {:?}", start.elapsed());
+        }
+        assert_eq!(plain("a<script>x</b></ScRiPt>b<STYLE>书</style>c"), "abc");
     }
 }

@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use crate::app::{args, reply, unknown};
+use crate::store::now_ms;
 use crate::{App, Error, Record, Result};
 
 pub use import::{import, import_default};
@@ -20,6 +21,10 @@ pub const ONLINE_COVER: &str = "paige-cover/";
 
 /// The records that belong to one book. `data.bookId` names the book.
 const PARTS: [&str; 6] = ["highlight", "bookmark", "qa", "attempt", "review", "chapter"];
+
+/// The local value with the time of the last opening of each book on this device. It is not a part of the `progress`
+/// record: a look at a book must not replace the newer place of another device.
+const OPENED: &str = "openedBooks";
 
 /// The data of a `book` record. The ID is the first 32 characters of `file`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -63,7 +68,7 @@ pub struct Book {
     #[serde(flatten)]
     pub record: BookRecord,
     #[serde(skip_serializing_if = "Option::is_none")]
-    opened_at: Option<u64>,
+    pub opened_at: Option<u64>,
     progress: f64,
     ready: bool,
 }
@@ -149,16 +154,35 @@ fn list(app: &App) -> Result<Vec<Book>> {
         .into_iter()
         .map(|(id, _)| id)
         .collect();
+    let mut opened: HashMap<String, u64> = store.local(OPENED)?.unwrap_or_default();
     let books = store.list::<BookRecord>("book")?;
     Ok(books
         .into_iter()
         .map(|(id, record)| {
             let progress = progress.remove(&id);
-            to_book(app, id, record, progress, &groups)
+            let opened = opened.remove(&id);
+            let mut book = to_book(app, id, record, progress, &groups);
+            book.opened_at = book.opened_at.max(opened);
+            book
         })
         .collect())
 }
 
+/// Moves a book to the front of the shelf of this device.
+pub fn mark_opened(app: &App, id: &str) -> Result<()> {
+    let store = app.store()?;
+    let mut opened: HashMap<String, u64> = store.local(OPENED)?.unwrap_or_default();
+    let books: HashSet<String> = store
+        .list::<BookRecord>("book")?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    opened.retain(|id, _| books.contains(id));
+    opened.insert(id.into(), now_ms());
+    store.set_local(OPENED, &opened)
+}
+
+/// `opened_at` is the time of the last reading, on any device.
 pub fn book(app: &App, id: &str) -> Result<Book> {
     let store = app.store()?;
     let record: BookRecord = store.get("book", id)?.ok_or_else(|| Error::not_found("the book"))?;
@@ -308,6 +332,7 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
 
 /// Deletes the books and everything that belongs to them. The other devices receive the deleted records.
 fn delete(app: &App, ids: &[String]) -> Result<()> {
+    let _books = app.lock_books();
     let store = app.store()?;
     let books: Vec<&String> = ids
         .iter()
@@ -349,7 +374,7 @@ fn remove_file(app: &App, file: &str) -> Result<()> {
 /// Removes the files of books that another device deleted. The deleted record has only the ID,
 /// and the ID is the start of the file name.
 pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
-    let deleted: Vec<&str> = changed
+    let mut deleted: Vec<&str> = changed
         .iter()
         .filter(|record| record.kind == "book" && record.deleted && record.id.len() == 32)
         .map(|record| record.id.as_str())
@@ -357,6 +382,10 @@ pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     if deleted.is_empty() {
         return Ok(());
     }
+    let _books = app.lock_books();
+    // The user can import the book again after the merge.
+    let store = app.store()?;
+    deleted.retain(|id| !matches!(store.get::<Value>("book", id), Ok(Some(_))));
     let Ok(files) = std::fs::read_dir(app.account_directory()?.join("books")) else {
         return Ok(());
     };

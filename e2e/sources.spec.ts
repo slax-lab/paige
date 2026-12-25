@@ -226,6 +226,18 @@ test("adds a catalog with a password, and browses, searches and downloads", asyn
   await expect(page.locator(".frame")).toHaveCount(0);
 });
 
+test("a new user name for a catalog keeps the saved password", async ({ page, device, online }) => {
+  const phone = await device({ signedIn: true, online: online.url });
+  await phone.call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "old", password: "secret" });
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "修改“家里的书”" }).click();
+  await page.getByLabel("用户名", { exact: true }).fill("me");
+  await page.getByRole("button", { name: "保存" }).click();
+  // The stand-in accepts only "me" with "secret". The dialog closes after a good answer.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("explains a wrong address of a catalog", async ({ page, device, online }) => {
   const { url } = await device({ signedIn: true, online: online.url });
   await page.goto(url);

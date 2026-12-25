@@ -84,6 +84,7 @@ pub async fn download(app: &App, connection: &Connection, file: &str) -> Result<
             std::fs::remove_file(&part)?;
             return Err(bad());
         }
+        let _books = app.lock_books();
         std::fs::rename(&part, &path)?;
         // The user can delete the book during the download.
         let id = &file[..32];

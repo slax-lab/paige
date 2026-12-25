@@ -24,7 +24,8 @@ export function CatalogDialog(props: { source?: Source; onClose: () => void; onS
     event.preventDefault();
     void run(async () => {
       setWarning(undefined);
-      const login = forget ? { username: "", password: "" } : username || password ? { username, password } : {};
+      // An empty field keeps the saved value.
+      const login = forget ? { username: "", password: "" } : { username: username || undefined, password: password || undefined };
       const saved = await call("sources.save", { id: source?.id, name, url, ...login });
       setSource(saved);
       setUrl(saved.url);

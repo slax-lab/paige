@@ -62,7 +62,7 @@
             "She takes a missing warning as proof of safety"
           ],
           "answer": 3,
-          "explanation": "Her rule says that a bottle marked “poison” is dangerous. It says nothing about bottles without a mark. She moves from “no warning” to “no danger”, and that step is not safe.",
+          "explanation": "Her rule says that a bottle marked “poison” is dangerous. It says nothing about bottles without a mark. She takes a missing warning as a promise, and that step is not safe.",
           "quote": "However, this bottle was not marked “poison,” so Alice ventured to taste it"
         },
         {
@@ -251,7 +251,7 @@
           "id": "alice-ch03-5",
           "type": "open",
           "question": "The Dodo says: “I move that the meeting adjourn, for the immediate adoption of more energetic remedies.” Say this in simple words. What is the Eaglet’s complaint?",
-          "answer": "In simple words: “Let us stop talking and do something more active at once.” The Eaglet complains that it cannot understand the long words, and it suspects that the Dodo does not understand them either. It uses them to sound important.",
+          "answer": "In simple words: we should stop talking and do something more active at once. The Eaglet complains that it cannot understand the long words, and it suspects that the Dodo does not understand them either. It uses them to sound important.",
           "explanation": "Compare the Dodo’s second try: the best thing to get them dry would be a race. One short sentence does the work. Carroll shows that difficult language can hide a simple idea, or no idea.",
           "quote": "I don’t know the meaning of half those long words, and, what’s more, I don’t believe you do either!"
         }
@@ -513,7 +513,7 @@
             "Alice has never yet seen a dog that was mad"
           ],
           "answer": 1,
-          "explanation": "From “a dog’s not mad” and “I do the opposite” the Cat jumps to “I’m mad”. That step needs the idea that a dog’s way is the only sane way. Alice questions a smaller point, the word “growling”, and leaves the big gap alone.",
+          "explanation": "The Cat starts with “a dog’s not mad”, shows that it acts in the opposite way, and jumps to “I’m mad”. That step needs the idea that a dog’s way is the only sane way. Alice questions a smaller point, the word “growling”, and leaves the big gap alone.",
           "quote": "Now I growl when I’m pleased, and wag my tail when I’m angry. Therefore I’m mad."
         },
         {
@@ -550,7 +550,7 @@
       "ideas": [
         {
           "title": "Word order carries meaning",
-          "text": "Alice thinks that “I mean what I say” and “I say what I mean” are the same. The others answer with examples that use the same words in a new order. Their manners are bad, but their logic is good.",
+          "text": "The March Hare tells Alice to “say what you mean”. She answers “I mean what I say” and thinks that it is the same thing. The others answer with examples that use the same words in a new order. Their manners are bad, but their logic is good.",
           "quote": "‘I see what I eat’ is the same thing as ‘I eat what I see’!"
         },
         {
@@ -964,7 +964,7 @@
             "The March Hare may have lent it for the trial"
           ],
           "answer": 0,
-          "explanation": "“Not mine” does not mean “stolen”. The Hatter explains that he keeps hats to sell. The King runs from one fact straight to a crime, and the jury writes the crime down as a fact.",
+          "explanation": "A hat that belongs to another person is not always “stolen”. The Hatter explains that he keeps hats to sell. The King runs from one fact straight to a crime, and the jury writes the crime down as a fact.",
           "quote": "“I keep them to sell,” the Hatter added as an explanation"
         },
         {

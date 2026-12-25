@@ -69,8 +69,12 @@ test("a new user starts in the middle of a book, one time only", async ({ page, 
   await expect(page.locator(".learn-chapter section").first()).toContainText("雨后的清早，蜗牛离开墙根");
 
   // The shelf has the books of the packs, and the user can go back to it.
-  const books = await here.call<unknown[]>("library.list");
+  const books = await here.call<{ progress: number }[]>("library.list");
   expect(books).toHaveLength(2);
+  // The start is the place of the user, also when they close the book without a page turn.
+  await expect
+    .poll(async () => (await here.call<{ progress: number }[]>("library.list")).filter((book) => book.progress > 0).length)
+    .toBe(1);
 });
 
 test("the panel of a chapter shows the recap, the ideas and the exercises", async ({ page, device }) => {
@@ -293,4 +297,18 @@ test("the exercises of a chapter with one page stay reachable on the next page",
   await page.getByRole("button", { name: "关闭" }).click();
   await page.keyboard.press("ArrowLeft");
   await expect(passed).toHaveCount(0);
+});
+
+test("a new practice starts with its first exercise", async ({ page, device }) => {
+  const here = await device({ signedIn: true, packs });
+  const { bookId } = await start(here);
+  await here.call("learn.readChapter", { bookId, chapterId: "text/c1-1.xhtml" });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: "开始" }).click();
+  // The first answer is wrong, so this exercise becomes a weak point below the practice.
+  await page.getByRole("button", { name: "井边" }).click();
+  await page.getByRole("button", { name: "下一题" }).click();
+  await page.getByRole("button", { name: "再做一次" }).click();
+  await expect(page.getByRole("button", { name: "桥那边的菜园" })).toBeVisible();
 });
