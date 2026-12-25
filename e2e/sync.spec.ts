@@ -3,10 +3,11 @@ import { readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import type { Book, Bookmark, Question } from "../src/commands";
-import { eventually, expect, pair, test } from "./accounts";
+import type { Book, BookDetail, Bookmark, Highlight, Question } from "../src/commands";
+import { deviceId, eventually, expect, pair, signIn, test } from "./accounts";
 import type { Device } from "./device";
-import { epub, importBook } from "./epub";
+import { epub, importBook, sampleBook } from "./epub";
+import { select } from "./select";
 
 // Two devices do the work here. The engine of the browser makes no difference, except in the first test.
 
@@ -43,6 +44,66 @@ test("books and notes go in both directions", async ({ page, device, server }) =
 
   await computer.call("library.delete", { ids: [id] });
   await eventually(() => list(phone)).toEqual([]);
+});
+
+test("three devices share highlights, notes and the reading place", async ({ page, context, device, server }) => {
+  const { computer, phone } = await pair(device, server);
+  const tablet = await device({ phone: true });
+  await signIn(tablet, server);
+  await computer.call("account.approve", { deviceId: await deviceId(tablet) });
+  const id = await importBook(computer, sampleBook());
+  for (const other of [phone, tablet]) await eventually(async () => (await list(other)).map(({ ready }) => ready)).toEqual([true]);
+
+  // The computer and the phone show the same book.
+  const phonePage = await context.newPage();
+  for (const [view, { url }] of [[page, computer], [phonePage, phone]] as const) {
+    await view.goto(url);
+    await view.locator(".library-book-open").click();
+    await expect(view.locator(".reader-foot")).toContainText("%");
+    await view.keyboard.press("ArrowRight");
+    await expect(view.locator(".reader-head")).toHaveText("狂人日记");
+  }
+  await select(phonePage, "很好的月光");
+  await phonePage.getByRole("button", { name: "划线 · 绿色" }).click();
+  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(1);
+  await select(page, "精神分外爽快");
+  await page.getByRole("button", { name: "写批注" }).click();
+  await page.getByPlaceholder("写下你的想法").fill("为什么爽快？");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(phonePage.locator('.reader-mark[data-sign="note"]')).toHaveCount(1);
+
+  // The third device has both, and its change and its removal reach the others.
+  const notes = async (device: Device) => {
+    const { highlights } = await device.call<{ highlights: Highlight[] }>("notes.list", { bookId: id });
+    return highlights.map(({ place, note }) => [place.quote, note]);
+  };
+  const both = [
+    ["很好的月光", ""],
+    ["精神分外爽快", "为什么爽快？"],
+  ];
+  await eventually(() => notes(tablet)).toEqual(both);
+  const { highlights } = await tablet.call<{ highlights: Highlight[] }>("notes.list", { bookId: id });
+  const [moon, mood] = highlights;
+  await tablet.call("notes.saveHighlight", { id: mood.id, bookId: id, place: mood.place, color: mood.color, note: "因为月光。" });
+  await tablet.call("notes.delete", { kind: "highlight", id: moon.id });
+  for (const other of [computer, phone]) await eventually(() => notes(other)).toEqual([["精神分外爽快", "因为月光。"]]);
+  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(0);
+
+  // The place that the user reached on the tablet opens on the phone.
+  await tablet.call("book.savePlace", { id, place: { unit: "text/two.xhtml", start: 0, end: 1, quote: "" }, progress: 0.5, seconds: 60 });
+  await phonePage.goto(phone.url);
+  await eventually(async () => (await list(phone))[0].progress).toBe(0.5);
+  await phonePage.locator(".library-book-open").click();
+  await expect(phonePage.locator(".reader-foot")).toContainText("%");
+  const { unit } = (await phone.call<BookDetail>("book.open", { id })).place ?? { unit: "" };
+  expect(unit).toBe("text/two.xhtml");
+
+  // The phone leaves. The other two continue without it.
+  await computer.call("account.removeDevice", { deviceId: await deviceId(phone) });
+  await expect(phonePage.getByText("这台设备已退出登录。")).toBeVisible();
+  await mark(tablet, id, "没有手机的书签", 0);
+  await eventually(() => marks(computer, id)).toEqual(["没有手机的书签"]);
+  await expect(phone.call("notes.list", {})).rejects.toThrow("signedOut");
 });
 
 test("edits without a connection meet later", async ({ device, server }) => {
@@ -122,4 +183,16 @@ test("the computer answers a question from the phone", async ({ device, server }
   } finally {
     model.close();
   }
+});
+
+// This check uses the public servers of iroh, so only a person starts it. It sends test data only:
+// PAIGE_PUBLIC_NETWORK=1 npx playwright test e2e/sync.spec.ts -g "public network" --project desktop
+test("two devices meet over the public network", async ({ device, server }) => {
+  test.skip(process.env.PAIGE_PUBLIC_NETWORK !== "1", "uses the public network");
+  test.setTimeout(90_000);
+  const { computer, phone } = await pair(device, server, { publicNetwork: true });
+  const { id } = await addBook(computer, "公共网络上的测试书", randomBytes(5 * 1024 * 1024));
+  await expect.poll(async () => (await list(phone)).map(({ ready }) => ready), { timeout: 60_000 }).toEqual([true]);
+  await mark(phone, id, "手机上的书签", 0);
+  await expect.poll(() => marks(computer, id), { timeout: 20_000 }).toEqual(["手机上的书签"]);
 });

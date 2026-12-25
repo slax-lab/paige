@@ -31,6 +31,8 @@ interface Options {
   server?: string;
   /** The directory through which the devices of one test find each other. */
   peers?: string;
+  /** Uses the public network for the sync. Only the check in e2e/sync.spec.ts that a person starts does this. */
+  publicNetwork?: boolean;
   /** The address of a stand-in for Project Gutenberg and Open Library. */
   online?: string;
   /** A directory of content packs. */
@@ -67,6 +69,7 @@ async function startDevice(options: Options): Promise<Device> {
       env: {
         ...process.env,
         PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9",
+        PAIGE_PUBLIC_NETWORK: options.publicNetwork ? "1" : "",
         ...(options.peers && { PAIGE_LOCAL_PEERS: options.peers }),
         ...(options.packs !== undefined && { PAIGE_PACKS: options.packs }),
         ...(options.programs && { PAIGE_PROGRAMS: options.programs }),

@@ -105,9 +105,13 @@ export function eventually<T>(load: () => Promise<T>) {
 }
 
 /** A computer and a phone of one account. The phone is approved. */
-export async function pair(device: (options?: { phone?: boolean }) => Promise<Device>, server: AccountServer) {
-  const computer = await device();
-  const phone = await device({ phone: true });
+export async function pair(
+  device: (options?: { phone?: boolean; publicNetwork?: boolean }) => Promise<Device>,
+  server: AccountServer,
+  options: { publicNetwork?: boolean } = {},
+) {
+  const computer = await device(options);
+  const phone = await device({ ...options, phone: true });
   await signIn(computer, server);
   await signIn(phone, server);
   await computer.call("account.approve", { deviceId: await deviceId(phone) });
