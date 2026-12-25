@@ -23,6 +23,7 @@ export interface Book {
   /** The content pack for this book. */
   packId?: string;
   addedAt: number;
+  /** The last reading on any device. `library.list` also counts an opening on this device. */
   openedAt?: number;
   /** From 0 to 1. */
   progress: number;

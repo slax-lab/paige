@@ -69,8 +69,12 @@ test("a new user starts in the middle of a book, one time only", async ({ page, 
   await expect(page.locator(".learn-chapter section").first()).toContainText("雨后的清早，蜗牛离开墙根");
 
   // The shelf has the books of the packs, and the user can go back to it.
-  const books = await here.call<unknown[]>("library.list");
+  const books = await here.call<{ progress: number }[]>("library.list");
   expect(books).toHaveLength(2);
+  // The start is the place of the user, also when they close the book without a page turn.
+  await expect
+    .poll(async () => (await here.call<{ progress: number }[]>("library.list")).filter((book) => book.progress > 0).length)
+    .toBe(1);
 });
 
 test("the panel of a chapter shows the recap, the ideas and the exercises", async ({ page, device }) => {

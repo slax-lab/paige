@@ -82,12 +82,13 @@ export class ChapterEnds {
     this.last = position;
     const { index, reason, atEnd, start } = position;
     if (reason === "layout") return;
+    const jumped = reason === "jump" || reason === "open";
     const skipped = this.skipped;
     const backwards = before !== undefined && (index < before.index || (index === before.index && start < before.start));
-    if (reason === "jump" || index !== before?.index || backwards) {
-      this.skipped = atEnd && start > 0 && (reason === "jump" || backwards) ? index : undefined;
+    if (jumped || index !== before?.index || backwards) {
+      this.skipped = atEnd && start > 0 && (jumped || backwards) ? index : undefined;
     }
-    if (reason === "jump") return;
+    if (jumped) return;
     // A chapter with one page ends when the reader turns to the next one.
     if (before?.atEnd && index === before.index + 1 && before.index !== skipped) this.finish(before.index);
     if (atEnd && index === before?.index && index !== this.skipped) this.finish(index);

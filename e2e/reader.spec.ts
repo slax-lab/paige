@@ -704,3 +704,65 @@ test("a note that was not saved comes back, and only Cancel discards it", async 
   const { highlights } = await one.call<{ highlights: unknown[] }>("notes.list", {});
   expect(highlights).toEqual([]);
 });
+
+const longChapter = Array.from({ length: 200 }, (_, index) => `<p>第${index}段。今天晚上，很好的月光。</p>`).join("");
+
+for (const mode of ["paged", "scroll"]) {
+  test(`a look at a book does not replace the newer place of another device (${mode})`, async ({ page, device }) => {
+    const one = await device({ signedIn: true });
+    const id = await importBook(one, epub({ title: "位置", chapters: { "a.xhtml": { title: "一", body: longChapter } } }));
+    await page.addInitScript((mode) => localStorage.setItem("reader", JSON.stringify({ mode })), mode);
+    // The reader has the old place. Then the newer place of another device arrives, before the first page appears.
+    const place = { unit: "a.xhtml", start: 700, end: 700, quote: "" };
+    await page.route("**/core/call/book.unit", async (route) => {
+      await one.call("book.savePlace", { id, place, progress: 0.8, seconds: 1 });
+      await route.continue();
+    });
+    const saved = async () => (await one.call<{ place?: { start: number } }>("book.open", { id })).place?.start;
+    await openBook(page, one, "位置");
+    // Nobody turns a page. A new size of the window is no movement of the user.
+    await page.setViewportSize({ width: 500, height: 600 });
+    await page.waitForTimeout(1500);
+    expect(await saved()).toBe(700);
+    await page.keyboard.press("PageDown");
+    await expect.poll(saved).not.toBe(700);
+  });
+}
+
+test("a look at a book moves it to the front of the shelf", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
+  await importBook(one, epub({ title: "先来的书", chapters }));
+  await importBook(one, epub({ title: "后来的书", chapters }));
+  await page.goto(one.url);
+  const first = page.locator(".library-book-open").first();
+  await expect(first).toContainText("后来的书");
+  await openBook(page, one, "先来的书");
+  await showBars(page);
+  await page.getByRole("button", { name: "返回书架" }).click();
+  await expect(first).toContainText("先来的书");
+});
+
+test("the way back stays for some pages in scroll mode", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.addInitScript(() => localStorage.setItem("reader", JSON.stringify({ mode: "scroll" })));
+  await openBook(page, one);
+  await showBars(page);
+  await page.getByRole("button", { name: "目录" }).click();
+  await page.locator(".reader-panel").getByRole("button", { name: "狂人日记" }).click();
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+  const back = page.getByRole("button", { name: "回到原处" });
+  await expect(back).toBeVisible();
+  const scroll = async (times: number, pages: number) => {
+    for (let count = 0; count < times; count++) {
+      await page.locator(".reader-host").evaluate((host, pages) => host.scrollBy(0, host.clientHeight * pages), pages);
+      await page.waitForTimeout(50);
+    }
+  };
+  // One movement of a finger sends many scroll events. Together they are less than two pages.
+  await scroll(12, 0.1);
+  await expect(back).toBeVisible();
+  await scroll(12, 0.5);
+  await expect(back).toHaveCount(0);
+});
