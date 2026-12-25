@@ -576,3 +576,54 @@ async fn a_phone_does_not_answer_and_a_computer_that_goes_away_is_an_error() {
     assert_eq!(result.unwrap_err().code, "deviceOffline");
     assert_eq!(computer_online(&b.app).await, None);
 }
+
+#[tokio::test]
+async fn a_removed_device_loses_all_its_connections() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let id = b.id();
+    let fake = Fake::new(&world, &b).await;
+    let records = Request::Records { after: None };
+    // The key is still approved, so the computer takes both connections.
+    let first = fake.connect(&a).await;
+    ask(&first, &records, REPLY_LIMIT).await.unwrap();
+    let second = fake.connect(&a).await;
+    ask(&second, &records, REPLY_LIMIT).await.unwrap();
+
+    a.call("account.removeDevice", json!({ "deviceId": id })).await.unwrap();
+    until("the end of the second connection", || second.close_reason().is_some()).await;
+    note(&a, "secret", "written after the removal");
+    for connection in [&second, &first] {
+        if let Ok((Reply::Records { page }, _)) = ask(connection, &records, REPLY_LIMIT).await {
+            let ids: Vec<_> = page.records.iter().map(|record| record.id.as_str()).collect();
+            assert!(!ids.contains(&"secret"), "the removed device got the new record");
+            panic!("the removed device still gets records");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_book_record_with_a_wrong_id_does_not_download_the_file_again_and_again() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let (file, _) = add_book(&a, 100_000);
+    a.app.delete("book", &file[..32]).unwrap();
+    let record = BookRecord {
+        title: "Book".into(),
+        file: file.clone(),
+        ..BookRecord::default()
+    };
+    a.app.put("book", "0123456789abcdef0123456789abcdef", &record).unwrap();
+    let mut events = b.app.subscribe();
+    for _ in 0..3 {
+        sync(&a).await;
+        sleep(Duration::from_millis(700)).await;
+    }
+    // Each finished download tells the interface about the kind "book" one time.
+    let mut downloads = 0;
+    while let Ok(event) = events.try_recv() {
+        downloads += usize::from(event.name == "records.changed" && event.data["kinds"] == json!(["book"]));
+    }
+    // One event is for the record and one is for the file.
+    assert!(downloads <= 2, "the file arrived {} times", downloads - 1);
+}

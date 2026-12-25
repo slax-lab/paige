@@ -18,8 +18,10 @@ pub const PART: &str = "download";
 /// The files that this device needs. Removes parts of downloads that nobody needs any more.
 pub fn missing(app: &App) -> Result<Vec<String>> {
     let mut files = Vec::new();
-    for (_, book) in app.store()?.list::<BookRecord>("book")? {
-        if file_path(app, &book.file).is_ok_and(|path| !path.is_file()) {
+    for (id, book) in app.store()?.list::<BookRecord>("book")? {
+        // The ID is the start of the SHA-256. Without this check, the end of the download removes the file again.
+        let is_own_file = book.file.get(..32) == Some(&id);
+        if is_own_file && file_path(app, &book.file).is_ok_and(|path| !path.is_file()) {
             files.push(book.file);
         }
     }
