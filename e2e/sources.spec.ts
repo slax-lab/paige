@@ -233,6 +233,11 @@ test("adds a catalog with a password, and browses, searches and downloads", asyn
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await phone.call("sources.list")).toMatchObject([{ name: "家里的书", hasPassword: true }]);
+  // On a phone, the button for the catalog must not take the place of the search text.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect((await page.getByRole("searchbox").boundingBox())!.width).toBeGreaterThanOrEqual(200);
+  await page.setViewportSize(size);
 
   await page.getByRole("button", { name: "中国小说" }).click();
   const results = page.locator(".library-result");
