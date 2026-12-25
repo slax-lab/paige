@@ -9,6 +9,9 @@ use tokio::sync::broadcast;
 use crate::account::AccountState;
 use crate::{Error, Record, Result, Store, account, ai, book, learn, library, notes, sources, sync};
 
+/// A neutral name without a contact. Project Gutenberg wants a contact here; Luca selects it.
+const USER_AGENT: &str = "epub-reader/0.1";
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// The private data directory of the app.
@@ -47,7 +50,7 @@ impl App {
     pub fn new(config: Config) -> Result<Self> {
         std::fs::create_dir_all(&config.data)?;
         let http = reqwest::Client::builder()
-            .user_agent("Paige")
+            .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(10))
             .build()?;
         Ok(Self(Arc::new(Inner {
