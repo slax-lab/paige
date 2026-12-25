@@ -1,0 +1,14 @@
+# Some developers ignore CLAUDE.md globally. This repository shares it.
+!CLAUDE.md
+
+.DS_Store
+.cindy-worktrees/
+
+# Secrets. Commit only the example file.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
