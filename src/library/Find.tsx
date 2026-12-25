@@ -214,7 +214,7 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
     try {
       setBook(await call("sources.download", { book: item }));
     } catch (reason) {
-      setError(reason as CallError);
+      if ((reason as CallError).code !== "cancelled") setError(reason as CallError);
     } finally {
       stop();
       setReceived(undefined);
@@ -244,11 +244,16 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
         )}
       </div>
       <div className="library-result-action">
-        {received ? (
-          <span className="small" role="status">
-            {text.downloading}
-            <progress max={received.total || undefined} value={received.total ? received.received : undefined} />
-          </span>
+        {received && downloadUrl ? (
+          <>
+            <span className="small" role="status">
+              {text.downloading}
+              <progress max={received.total || undefined} value={received.total ? received.received : undefined} />
+            </span>
+            <button type="button" aria-label={text.cancelDownload(title)} onClick={() => call("sources.cancel", { downloadUrl })}>
+              {text.cancel}
+            </button>
+          </>
         ) : book ? (
           <button type="button" className="primary" onClick={() => onOpen(book.id)}>
             {text.read}
