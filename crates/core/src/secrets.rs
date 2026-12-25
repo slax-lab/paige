@@ -65,6 +65,16 @@ impl Secrets {
         .await
     }
 
+    /// The names of all secrets, in alphabetical order.
+    pub async fn names(&self) -> Result<Vec<String>> {
+        self.run(|secrets| {
+            let mut names: Vec<String> = secrets.read()?.into_keys().collect();
+            names.sort_unstable();
+            Ok(names)
+        })
+        .await
+    }
+
     pub async fn delete(&self, name: &str) -> Result<()> {
         let name = name.to_string();
         self.run(move |secrets| {

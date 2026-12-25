@@ -3,7 +3,7 @@ import { type CallError, call } from "../api";
 import type { AiSource, Commands } from "../commands";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
-import { Loaded } from "./parts";
+import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
 type Sources = Commands["ai.sources"]["result"];
@@ -49,6 +49,13 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
       await call("ai.select", { source, key: key || undefined });
       await onSaved();
       return { status: "saved" };
+    });
+
+  const deleteKey = (id: string) =>
+    run(async () => {
+      await call("ai.deleteKey", { id });
+      await onSaved();
+      return undefined;
     });
 
   const test = () => {
@@ -180,6 +187,21 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
           {state?.status === "testing" ? text.testing : state?.status === "saved" ? text.saved : state?.detail}
         </p>
       </div>
+      {sources.keys.length > 0 && (
+        <div>
+          <h3>{text.keys}</h3>
+          <ul className="learn-list" aria-label={text.keys}>
+            {sources.keys.map(({ id, name }) => (
+              <li key={id}>
+                <div className="learn-row">
+                  <span>{name}</span>
+                  <ConfirmButton label={text.remove} confirm={text.removeConfirm} onConfirm={() => void deleteKey(id)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </form>
   );
 }

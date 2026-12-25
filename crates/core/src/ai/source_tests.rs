@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::source::{AiSource, select, sources};
+use super::source::{AiSource, delete_key, select, sources};
 use super::{Prompt, answer_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
@@ -85,8 +85,45 @@ async fn a_computer_without_a_source_says_so() {
     let found = serde_json::to_value(sources(&computer.app).await.unwrap()).unwrap();
     assert_eq!(
         found,
-        json!({ "computer": true, "claude": false, "codex": false, "selected": { "type": "codex" }, "hasKey": false })
+        json!({ "computer": true, "claude": false, "codex": false, "selected": { "type": "codex" }, "hasKey": false, "keys": [] })
     );
+}
+
+#[tokio::test]
+async fn the_user_deletes_a_key() {
+    let computer = Computer::new();
+    let app = &computer.app;
+    app.secrets().unwrap().set("session", "stays").await.unwrap();
+    let local = AiSource::Openai {
+        base_url: "http://127.0.0.1:9/v1".into(),
+        model: "m".into(),
+    };
+    computer.select(local.clone(), Some("one")).await;
+    computer
+        .select(AiSource::Anthropic { model: "m".into() }, Some("two"))
+        .await;
+    let keys = async || serde_json::to_value(sources(app).await.unwrap()).unwrap()["keys"].clone();
+    let (claude, other) = (
+        json!({ "id": "ai.anthropic", "name": "Claude API" }),
+        json!({ "id": "ai.openai.http://127.0.0.1:9", "name": "127.0.0.1" }),
+    );
+    assert_eq!(keys().await, json!([claude, other]));
+
+    // The Claude API needs a key, so without the key it is no source.
+    delete_key(app, "ai.anthropic").await.unwrap();
+    assert_eq!(keys().await, json!([other]));
+    assert_eq!(computer.code().await, "noSource");
+
+    // A server on this computer often needs no key, so it stays the source.
+    computer.select(local, None).await;
+    delete_key(app, "ai.openai.http://127.0.0.1:9").await.unwrap();
+    assert_eq!(keys().await, json!([]));
+    assert_ne!(computer.code().await, "noSource");
+
+    // This command must not delete the other secrets of the account.
+    assert_eq!(delete_key(app, "session").await.unwrap_err().code, "notFound");
+    let session = app.secrets().unwrap().get("session").await.unwrap();
+    assert_eq!(session.as_deref(), Some("stays"));
 }
 
 #[cfg(unix)]

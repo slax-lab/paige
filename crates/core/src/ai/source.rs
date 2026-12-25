@@ -15,6 +15,10 @@ const LIMIT: Duration = Duration::from_secs(5 * 60);
 const MAX_ANSWER: usize = 200_000;
 /// The choice stays on this computer, because the programs and the keys are here.
 const SELECTED: &str = "ai.source";
+const CLAUDE_API: &str = "Claude API";
+/// The names of the keys in the key store.
+const ANTHROPIC_KEY: &str = "ai.anthropic";
+const OPENAI_KEY: &str = "ai.openai.";
 
 /// The same shape as `AiSource` in src/commands.ts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,7 +36,7 @@ impl AiSource {
         match self {
             Self::Claude => "Claude".into(),
             Self::Codex => "ChatGPT".into(),
-            Self::Anthropic { .. } => "Claude API".into(),
+            Self::Anthropic { .. } => CLAUDE_API.into(),
             Self::Openai { base_url, .. } => host(base_url).unwrap_or_else(|| "API".into()),
         }
     }
@@ -41,10 +45,10 @@ impl AiSource {
     fn key_name(&self) -> Option<String> {
         match self {
             Self::Claude | Self::Codex => None,
-            Self::Anthropic { .. } => Some("ai.anthropic".into()),
+            Self::Anthropic { .. } => Some(ANTHROPIC_KEY.into()),
             Self::Openai { base_url, .. } => {
                 let origin = Url::parse(base_url).ok()?.origin().ascii_serialization();
-                Some(format!("ai.openai.{origin}"))
+                Some(format!("{OPENAI_KEY}{origin}"))
             }
         }
     }
@@ -109,6 +113,40 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
     app.store()?.set_local(SELECTED, &source)
 }
 
+/// A saved key. The key itself never leaves the core.
+#[derive(Serialize)]
+struct Key {
+    id: String,
+    name: String,
+}
+
+async fn keys(app: &App) -> Result<Vec<Key>> {
+    let names = app.secrets()?.names().await?.into_iter();
+    Ok(names
+        .filter_map(|id| {
+            let name = match id.strip_prefix(OPENAI_KEY) {
+                Some(origin) => host(origin)?,
+                None if id == ANTHROPIC_KEY => CLAUDE_API.into(),
+                None => return None,
+            };
+            Some(Key { id, name })
+        })
+        .collect())
+}
+
+pub async fn delete_key(app: &App, id: &str) -> Result<()> {
+    // The key store also has other secrets of the account.
+    if !keys(app).await?.iter().any(|key| key.id == id) {
+        return Err(Error::not_found("the key"));
+    }
+    app.secrets()?.delete(id).await?;
+    // The Claude API needs a key. Without a source, questions go to another computer or wait.
+    if id == ANTHROPIC_KEY && matches!(selected(app)?, Some(AiSource::Anthropic { .. })) {
+        app.store()?.set_local(SELECTED, &None::<AiSource>)?;
+    }
+    Ok(())
+}
+
 /// The value of the command `ai.sources`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +157,7 @@ pub struct Sources {
     #[serde(skip_serializing_if = "Option::is_none")]
     selected: Option<AiSource>,
     has_key: bool,
+    keys: Vec<Key>,
 }
 
 pub async fn sources(app: &App) -> Result<Sources> {
@@ -134,6 +173,7 @@ pub async fn sources(app: &App) -> Result<Sources> {
         codex: computer && program::find(app, "codex").await.is_some(),
         selected,
         has_key,
+        keys: keys(app).await?,
     })
 }
 
