@@ -779,3 +779,57 @@ async fn a_device_that_is_refused_does_not_connect_again_and_again() {
     assert!(before.elapsed() < Duration::from_millis(900), "{:?}", before.elapsed());
     assert_eq!(state(&b.app).status, Status::Offline);
 }
+
+/// The interface asks for the way of a question again at each `sync.changed`, while the panel for questions is open.
+#[tokio::test]
+async fn a_computer_with_a_wrong_clock_does_not_start_an_endless_loop() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let id = a.id();
+    let fake = Fake::new(&world, &a).await;
+    let connection = fake.connect(&b).await;
+    soon("the connection", 5, || online(&b, &id)).await;
+    let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let requests = count.clone();
+    tokio::spawn(async move {
+        while let Ok((mut send, mut receive)) = connection.accept_bi().await {
+            let reply = match read(&mut receive).await.unwrap() {
+                Request::Records { .. } => {
+                    requests.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Reply::Records {
+                        page: Page {
+                            records: vec![Record {
+                                kind: "note".into(),
+                                id: "1".into(),
+                                clock: format!("{:013}-000000-a", now_ms() + 3_600_000),
+                                deleted: false,
+                                data: json!(1),
+                                seq: 1,
+                            }],
+                            cursor: None,
+                            more: false,
+                        },
+                    }
+                }
+                Request::Status => Reply::Status { answers: true },
+                _ => Reply::Done { name: String::new() },
+            };
+            write(&mut send, &reply).await.unwrap();
+        }
+    });
+    assert_eq!(sync(&b).await["errorCode"], json!("clockAhead"));
+    let before = count.load(std::sync::atomic::Ordering::Relaxed);
+    // The same steps as `useRoute` in src/learn/Ask.tsx.
+    let app = b.app.clone();
+    let mut events = app.subscribe();
+    let interface = async {
+        loop {
+            computer_online(&app).await;
+            while events.recv().await.unwrap().name != "sync.changed" {}
+            while events.try_recv().is_ok() {}
+        }
+    };
+    let _ = timeout(Duration::from_secs(4), interface).await;
+    let after = count.load(std::sync::atomic::Ordering::Relaxed) - before;
+    assert!(after < 10, "{after} exchanges in 4 seconds");
+}

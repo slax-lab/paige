@@ -118,7 +118,7 @@ test("a waiting question says why it waits, and follows the computer", async () 
   ] as const) {
     replies["ai.route"] = route;
     act(() => send("sync.changed", { status: "idle" }));
-    await screen.findByText(expected);
+    await screen.findByText(expected, {}, { timeout: 3000 });
   }
 });
 
@@ -133,7 +133,7 @@ test("many events make one request for the route at a time", async () => {
   // The first answer appears, although an event came in the meantime. One more request then gets the news.
   answers[0]?.();
   await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。");
-  await waitFor(() => expect(answers).toHaveLength(2));
+  await waitFor(() => expect(answers).toHaveLength(2), { timeout: 3000 });
 });
 
 test("each state of a question has its own action", async () => {

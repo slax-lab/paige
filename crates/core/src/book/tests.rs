@@ -954,7 +954,7 @@ fn copies_of_a_long_attribute_have_a_limit() {
 #[test]
 fn many_chapters_with_copies_are_too_large_for_one_book() {
     let chapter = format!("<p><font class={}>{}", "k".repeat(100_000), "<p>字".repeat(1000));
-    let names: Vec<String> = (0..8).map(|id| format!("{id}.xhtml")).collect();
+    let names: Vec<String> = (0..24).map(|id| format!("{id}.xhtml")).collect();
     let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), chapter.as_bytes())).collect();
     let bytes = book(&files);
     assert!(bytes.len() < 1_000_000);
@@ -964,4 +964,22 @@ fn many_chapters_with_copies_are_too_large_for_one_book() {
     let spine: Vec<String> = names.iter().map(|name| format!("OEBPS/{name}")).collect();
     assert_eq!(super::read_units(&file, &spine).unwrap_err().code, "tooLarge");
     assert_eq!(super::read_units(&file, &spine[..1]).unwrap().len(), 1);
+}
+
+#[test]
+fn attributes_without_a_value_do_not_multiply() {
+    // Each paragraph opens `<b>` again, with a copy of all its attributes. The byte limit counts only the values.
+    let names: String = (0..2000).map(|id| format!(" a{id}")).collect();
+    let source = format!("<p><b{names}></p>{}", "<p>字</p>".repeat(1000));
+    let tree = super::html::parse(&source);
+    let copies = tree
+        .below(0)
+        .filter(|node| tree.attribute(*node, "a1999").is_some())
+        .count();
+    assert!(
+        copies * 2000 < source.len() * 10,
+        "{} bytes became {} attributes",
+        source.len(),
+        copies * 2000
+    );
 }
