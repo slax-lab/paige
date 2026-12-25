@@ -21,6 +21,7 @@ export function Settings({ account }: { account: AccountState }) {
       <AiSettings />
       <Catalogs />
       <Appearance />
+      <Background />
       <About />
     </div>
   );
@@ -62,6 +63,37 @@ function Appearance() {
         <Choice label={text.language} value={language} options={text.languages} onChange={setLanguage} />
       </section>
     </>
+  );
+}
+
+/** Only the app on a computer has this. In a browser and on a phone the command is unknown. */
+function Background() {
+  const text = useText(texts);
+  const { data, reload } = useData(() => call("shell.state"), []);
+  const [failed, setFailed] = useState(false);
+  if (!data) return null;
+  const change = (on: boolean) =>
+    call("shell.setKeepRunning", { on }).then(
+      () => setFailed(false),
+      () => setFailed(true),
+    );
+  return (
+    <section>
+      <h2>{text.background}</h2>
+      {data.canKeepRunning && (
+        <>
+          <label className="settings-check">
+            <input type="checkbox" checked={data.keepRunning} onChange={(event) => void change(event.target.checked).then(reload)} />
+            {text.keepRunning}
+          </label>
+          <p className="small muted">{text.keepRunningNote}</p>
+          {failed && <p role="alert">{text.notSaved}</p>}
+        </>
+      )}
+      <button type="button" onClick={() => void call("shell.quit")}>
+        {text.quit}
+      </button>
+    </section>
   );
 }
 

@@ -6,6 +6,8 @@
 }
 
 .settings > section {
+  /* The hidden parts of a choice stay in the scroll area. Without this, a click can scroll the whole window. */
+  position: relative;
   display: grid;
   justify-items: start;
   gap: var(--gap-3);
@@ -66,6 +68,13 @@
   .settings-choice label {
     min-height: var(--touch);
   }
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  cursor: pointer;
 }
 
 .settings-list,

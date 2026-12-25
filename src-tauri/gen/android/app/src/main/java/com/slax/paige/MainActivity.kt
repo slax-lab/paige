@@ -136,8 +136,7 @@ class MainActivity : TauriActivity() {
         IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
       else -> return
     }
-    // Another app must not make this app read its own private files.
-    val foreign = uris.filter { it.scheme == "content" && it.authority?.startsWith(packageName) == false }
+    val foreign = uris.filter { it.scheme == "content" && !isOwn(it) }
     if (foreign.isEmpty()) return
     // The permission to read the file ends with this activity, so the app copies it now.
     thread {
@@ -147,6 +146,22 @@ class MainActivity : TauriActivity() {
         send("window.dispatchEvent(new Event('paige:opened'))")
       }
     }
+  }
+
+  /**
+   * Another app must not make this app read its own private files.
+   * The number of a user can come before the authority: `0@com.example`.
+   */
+  private fun isOwn(uri: Uri): Boolean {
+    val authority = uri.authority?.substringAfterLast('@') ?: return true
+    return packageManager.resolveContentProvider(authority, 0)?.packageName == packageName
+  }
+
+  /** The file system permits 255 bytes. This keeps the end, which has the file type. */
+  private fun shorten(name: String): String {
+    var short = name.takeLast(255)
+    while (short.toByteArray().size > 255) short = short.drop(1)
+    return short
   }
 
   /** Copies a file to `opened/<ID>/<name>` in the cache. src-tauri/src/files.rs reads it there. */
@@ -159,7 +174,7 @@ class MainActivity : TauriActivity() {
     try {
       check(work.mkdirs())
       // `File.name` removes directories from the name.
-      val target = File(work, File(name ?: "").name.ifEmpty { "book.epub" }.takeLast(100))
+      val target = File(work, shorten(File(name ?: "").name.ifEmpty { "book.epub" }))
       val input = checkNotNull(contentResolver.openInputStream(uri))
       input.use { source -> target.outputStream().use { copyLimited(source, it) } }
       val opened = File(cacheDir, "opened")
