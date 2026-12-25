@@ -9,6 +9,7 @@ use base64::prelude::BASE64_STANDARD;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use tokio::sync::broadcast;
 
 use crate::app::{args, reply, unknown};
 use crate::library::{self, image_type};
@@ -21,6 +22,20 @@ use services::{BookInfo, GUTENBERG};
 const COVER_LIMIT: usize = 1024 * 1024;
 /// The interface does not need an event for each network packet.
 const PROGRESS_STEP: u64 = 128 * 1024;
+
+/// What this module keeps in memory for one app.
+pub struct State {
+    /// The addresses of the downloads that the user cancels. Each running download listens.
+    cancels: broadcast::Sender<String>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            cancels: broadcast::channel(64).0,
+        }
+    }
+}
 
 /// The data of a `source` record. The other devices receive it, so it has no password.
 #[derive(Serialize, Deserialize)]
@@ -49,6 +64,12 @@ struct SearchArgs {
 #[derive(Deserialize)]
 struct Download {
     book: OnlineBook,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Cancel {
+    download_url: String,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +110,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     match action {
         "search" => search(app, args(value)?).await,
         "download" => download(app, args::<Download>(value)?.book).await,
+        "cancel" => {
+            // No receiver means that no download runs.
+            let _ = app.sources().cancels.send(args::<Cancel>(value)?.download_url);
+            Ok(Value::Null)
+        }
         "cover" => cover(app, args(value)?).await,
         "list" => list(app).await,
         "save" => save(app, args(value)?).await,
@@ -175,6 +201,7 @@ async fn search_catalog(app: &App, id: &str, query: &str, url: Option<Url>) -> R
 
 async fn download(app: &App, book: OnlineBook) -> Result<Value> {
     let address = book.download_url.ok_or_else(|| Error::not_found("the file"))?;
+    let mut cancels = app.sources().cancels.subscribe();
     let (_, fetcher) = open(app, &book.source_id).await?;
     let mut shown = 0;
     let report = |received: u64, total: Option<u64>| {
@@ -186,7 +213,12 @@ async fn download(app: &App, book: OnlineBook) -> Result<Value> {
             );
         }
     };
-    let reply = fetcher.book(parse(&address)?, report).await?;
+    let cancelled = async { while cancels.recv().await.as_ref() != Ok(&address) {} };
+    // The file is only in memory until the import. After that, the book is complete and a cancel is too late.
+    let reply = tokio::select! {
+        reply = fetcher.book(parse(&address)?, report) => reply?,
+        () = cancelled => return Err(Error::new("cancelled", "the user cancelled the download")),
+    };
     app.import(&format!("{}.epub", book.title), reply.bytes).await
 }
 

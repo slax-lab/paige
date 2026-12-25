@@ -69,6 +69,7 @@ struct Inner {
     accounts: account::Accounts,
     ai: ai::State,
     learn: learn::State,
+    sources: sources::State,
     stand_ins: RwLock<Arc<StandIns>>,
 }
 
@@ -89,6 +90,7 @@ impl App {
                 accounts: account::Accounts::default(),
                 ai: ai::State::default(),
                 learn: learn::State::default(),
+                sources: sources::State::default(),
                 stand_ins: RwLock::default(),
             }),
             opening: None,
@@ -148,6 +150,10 @@ impl App {
 
     pub(crate) fn learn(&self) -> &learn::State {
         &self.inner.learn
+    }
+
+    pub(crate) fn sources(&self) -> &sources::State {
+        &self.inner.sources
     }
 
     /// The time in milliseconds for the review schedule. Tests can move it.

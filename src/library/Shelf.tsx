@@ -262,21 +262,21 @@ function BookCard(props: { book: Book; selected?: boolean; onActivate: () => voi
         <span className="library-book-title">{book.title}</span>
         {book.author && <span className="library-book-author">{book.author}</span>}
       </button>
-      <div className="library-book-foot">
-        <span>
+      {selected === undefined && (
+        <button type="button" className="library-more" aria-label={text.details(book.title)} onClick={props.onDetails}>
+          <span aria-hidden="true">···</span>
+        </button>
+      )}
+      {state && (
+        <div className="library-book-foot">
           {state}
           {book.ready && percent > 0 && (
             <span className="library-progress">
               <span style={{ width: `${percent}%` }} />
             </span>
           )}
-        </span>
-        {selected === undefined && (
-          <button type="button" className="library-more" aria-label={text.details(book.title)} onClick={props.onDetails}>
-            <span aria-hidden="true">···</span>
-          </button>
-        )}
-      </div>
+        </div>
+      )}
     </li>
   );
 }

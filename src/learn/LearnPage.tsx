@@ -11,6 +11,8 @@ import { Loaded } from "./parts";
 import { texts } from "./text";
 
 const PAGE = 10;
+/** The most exercises for one time. A long list pushes the user. */
+const SESSION = 10;
 
 /** The exercises that wait, the shell of each book, the weak points and all questions. */
 export function Learn({ onOpen }: { onOpen: OpenBook }) {
@@ -25,7 +27,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
     const [books, overview, due, weak, questions] = await Promise.all([
       call("library.list"),
       call("learn.overview"),
-      call("learn.due", {}),
+      call("learn.due", { limit: SESSION }),
       call("learn.weak", {}),
       call("ai.questions", {}),
     ]);
@@ -53,7 +55,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                   />
                 ) : due.length ? (
                   <div className="learn-row learn-due">
-                    <p>{text.dueCount(count)}</p>
+                    <p>{text.dueCount(count, due.length)}</p>
                     <button type="button" className="primary" onClick={() => setSession(due)}>
                       {text.dueStart}
                     </button>

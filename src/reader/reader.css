@@ -98,6 +98,10 @@
   user-select: text;
 }
 
+.book-text[data-script="latin"] {
+  font-family: var(--book-font-latin);
+}
+
 [data-mode="paged"] .book-text {
   height: 100%;
   padding-block: var(--reader-top) var(--reader-bottom);
@@ -244,6 +248,16 @@
   text-indent: 0 !important;
 }
 
+/* A line of text adds space below a picture, and a picture as high as the page then makes an empty page. */
+.reader-figure img:not([data-note]),
+.reader-picture :is(img, svg) {
+  vertical-align: top;
+}
+
+.reader-picture :is(p, div, figure) {
+  margin-block: 0 !important;
+}
+
 [data-mode="paged"] .reader-picture > .book-body {
   display: grid;
   place-content: center;
@@ -343,12 +357,57 @@
   background-color: transparent !important;
 }
 
+/* `tune` in typeset.ts sets these values for each font. */
 .reader-squeeze-end {
-  margin-inline-end: -0.5em;
+  margin-inline-end: var(--squeeze);
 }
 
 .reader-squeeze-start {
-  margin-inline-start: -0.5em;
+  margin-inline-start: var(--squeeze);
+}
+
+.reader-squeeze-before-open {
+  margin-inline-end: var(--squeeze-before-open);
+}
+
+.reader-squeeze-before-close {
+  margin-inline-end: var(--squeeze-before-close);
+}
+
+.reader-squeeze-after-open {
+  margin-inline-start: var(--squeeze-after-open);
+}
+
+.reader-open-double {
+  margin-inline-start: var(--open-double);
+}
+
+.reader-open-double-half {
+  margin-inline-start: var(--open-double-half);
+}
+
+.reader-open-single {
+  margin-inline-start: var(--open-single);
+}
+
+.reader-open-single-half {
+  margin-inline-start: var(--open-single-half);
+}
+
+.reader-close-double {
+  margin-inline-end: var(--close-double);
+}
+
+.reader-close-double-half {
+  margin-inline-end: var(--close-double-half);
+}
+
+.reader-close-single {
+  margin-inline-end: var(--close-single);
+}
+
+.reader-close-single-half {
+  margin-inline-end: var(--close-single-half);
 }
 
 .reader-space {
@@ -652,7 +711,7 @@
 }
 
 /* Between the page number and the percentage, so it covers no text. */
-.reader-return,
+.reader-center,
 .reader-toast {
   position: absolute;
   bottom: calc(4px + env(safe-area-inset-bottom));
@@ -662,16 +721,34 @@
   align-items: center;
   gap: var(--gap-2);
   max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+}
+
+.reader-return,
+.reader-toast {
   min-height: 34px;
   padding: 0 var(--gap-3);
   border-radius: 99px;
   box-shadow: var(--shadow);
   font-size: var(--text-small);
   white-space: nowrap;
-  transform: translateX(-50%);
 }
 
-.reader-stage[data-bars] .reader-return {
+.reader-return {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+/* Two buttons and the page number do not fit next to each other on a phone. The name stays for screen readers. */
+@media (max-width: 719px) {
+  .reader-return:has(+ .learn-hint) {
+    gap: 0;
+    font-size: 0;
+  }
+}
+
+.reader-stage[data-bars] .reader-center {
   bottom: calc(150px + env(safe-area-inset-bottom));
 }
 

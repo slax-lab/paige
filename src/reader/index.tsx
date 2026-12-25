@@ -1,7 +1,7 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CallError, call } from "../api";
 import type { BookDetail, Highlight, HighlightColor, Place, TocItem, UnitContent } from "../commands";
-import { AskPanel, ChapterPanel } from "../learn";
+import { AskPanel, ChapterHint, ChapterPanel } from "../learn";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { Engine, type Position } from "./engine";
@@ -35,12 +35,14 @@ type Popup =
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
 
+// Chinese fonts draw poor Latin letters, and Latin fonts draw wrong Chinese dashes. So the script decides.
+const latin = 'Charter, "Iowan Old Style", Georgia, "Noto Serif", var(--serif)';
 const fonts = {
-  book: "var(--serif)",
-  serif: "var(--serif)",
-  sans: "var(--sans)",
-  kai: '"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)',
-};
+  book: ["var(--serif)", latin],
+  serif: ["var(--serif)", latin],
+  sans: ['"PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", var(--sans)', "var(--sans)"],
+  kai: ['"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)', latin],
+} as const;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
@@ -562,7 +564,8 @@ function OpenBook(props: {
           style={{
             ["--book-size" as string]: `${settings.size}px`,
             ["--book-line" as string]: settings.lineHeight,
-            ["--book-font" as string]: fonts[settings.font],
+            ["--book-font" as string]: fonts[settings.font][0],
+            ["--book-font-latin" as string]: fonts[settings.font][1],
             ["--book-align" as string]: settings.justify ? "justify" : "start",
           }}
           onPointerDown={() => {
@@ -619,12 +622,24 @@ function OpenBook(props: {
           </>
         )}
 
-        {history.length > 0 && turnsAfterJump < 5 && !popup && (
-          <button type="button" className="reader-return" onClick={goBack}>
-            <Icon name="returning" />
-            {text.goBack}
-          </button>
-        )}
+        <div className="reader-center">
+          {history.length > 0 && turnsAfterJump < 5 && !popup && (
+            <button type="button" className="reader-return" onClick={goBack}>
+              <Icon name="returning" />
+              {text.goBack}
+            </button>
+          )}
+          {position && !bars && !panel && !popup && (
+            <ChapterHint
+              pack={pack.data}
+              unit={unit}
+              page={position.page}
+              atEnd={position.atEnd}
+              fresh={!history.length && !turnsAfterJump}
+              onOpen={() => setPanel("chapter")}
+            />
+          )}
+        </div>
         {message && (
           <button type="button" className="reader-toast" role="alert" onClick={() => setMessage(undefined)}>
             {message}
@@ -723,7 +738,7 @@ function OpenBook(props: {
               )}
               {panel === "layout" && <LayoutPanel />}
               {panel === "ask" && <AskPanel bookId={bookId} place={asked} onGoTo={jump} />}
-              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={unit} onGoTo={jump} />}
+              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={unit} atEnd={position?.atEnd} onGoTo={jump} />}
             </div>
           </aside>
         </>

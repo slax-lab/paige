@@ -122,6 +122,8 @@
 }
 
 .library-book {
+  --more: 28px;
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -263,20 +265,16 @@
   white-space: nowrap;
 }
 
-.library-book-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--gap-2);
-  min-height: 28px;
-  margin-top: auto;
-  color: var(--muted);
-  font-size: var(--text-small);
+/* The space for the button at the right side of the title. */
+:is(.library-book-title, .library-book-author) {
+  margin-right: 32px;
 }
 
-.library-book-foot > span {
-  flex: 1;
-  min-width: 0;
+.library-book-foot {
+  margin-top: auto;
+  padding-top: var(--gap-1);
+  color: var(--muted);
+  font-size: var(--text-small);
 }
 
 .library-progress {
@@ -293,9 +291,17 @@
   background: var(--moss);
 }
 
+/* The cover is 2 / 3 and as wide as the card, so 150 % of the width is its height.
+   The middle of the button is the middle of the first line of the title. */
 .library-more {
-  min-width: 36px;
-  min-height: 28px;
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--more);
+  min-width: 0;
+  height: var(--more);
+  min-height: 0;
+  margin-top: calc(150% + var(--gap-2) + 0.7 * var(--text) - var(--more) / 2);
   padding: 0;
   border-color: transparent;
   background: none;
@@ -860,10 +866,12 @@
     column-gap: var(--gap-3);
   }
 
+  .library-book {
+    --more: var(--touch);
+  }
+
   .library-more {
-    min-width: var(--touch);
-    min-height: var(--touch);
-    margin-right: calc(-1 * var(--gap-2));
+    margin-right: calc(-1 * var(--gap-3));
   }
 
   .dialog {
