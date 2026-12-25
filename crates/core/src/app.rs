@@ -51,6 +51,7 @@ struct Inner {
     account: RwLock<AccountState>,
     ai: ai::State,
     learn: learn::State,
+    sources: sources::State,
     background: Mutex<Option<Background>>,
     stand_ins: RwLock<Arc<StandIns>>,
 }
@@ -76,6 +77,7 @@ impl App {
             account: RwLock::default(),
             ai: ai::State::default(),
             learn: learn::State::default(),
+            sources: sources::State::default(),
             background: Mutex::default(),
             stand_ins: RwLock::default(),
         })))
@@ -124,6 +126,10 @@ impl App {
 
     pub(crate) fn learn(&self) -> &learn::State {
         &self.0.learn
+    }
+
+    pub(crate) fn sources(&self) -> &sources::State {
+        &self.0.sources
     }
 
     /// The time in milliseconds for the review schedule. Tests can move it.

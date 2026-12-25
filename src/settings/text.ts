@@ -18,7 +18,9 @@ const zh = {
   version: (version: string) => `版本 ${version}`,
   services: "公版书来自 Project Gutenberg，书的信息来自 Open Library。",
   licences: "使用的开源软件",
-  licencesNote: "小舒使用下面这些开源软件。感谢它们的作者。",
+  licencesNote: "小舒使用下面这些开源软件。感谢它们的作者。点开一项，可以看许可证全文。",
+  licencesFailed: "没有读到许可证。请关闭后再打开一次。",
+  loading: "正在读取…",
 };
 
 const en: typeof zh = {
@@ -42,7 +44,9 @@ const en: typeof zh = {
   version: (version) => `Version ${version}`,
   services: "Free books come from Project Gutenberg. Book information comes from Open Library.",
   licences: "Open-source software",
-  licencesNote: "Paige uses this open-source software. Thank you to its authors.",
+  licencesNote: "Paige uses this open-source software. Thank you to its authors. Open an item to read its full licence.",
+  licencesFailed: "The licences did not load. Close this list and open it again.",
+  loading: "Loading…",
 };
 
 export const texts = { zh, en };

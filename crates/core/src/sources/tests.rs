@@ -4,6 +4,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
+use tokio_stream::StreamExt;
 
 use super::*;
 use crate::account::open_for_test;
@@ -47,7 +48,7 @@ async fn server(answer: fn(&str, &str) -> Response) -> Server {
 
 struct Device {
     app: App,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 fn device(online: Option<&str>) -> Device {
@@ -65,7 +66,7 @@ fn device(online: Option<&str>) -> Device {
         ..StandIns::default()
     });
     open_for_test(&app).unwrap();
-    Device { app, _dir: dir }
+    Device { app, dir }
 }
 
 impl Device {
@@ -109,6 +110,9 @@ fn catalog(path: &str, url: &str) -> Response {
         "/cover.svg" => "<svg/>".into_response(),
         "/large" => vec![b'a'; fetch::METADATA_LIMIT as usize + 1].into_response(),
         "/endless" => Response::new(axum::body::Body::from_stream(chunks())),
+        "/slow" | "/slow?2" => Response::new(axum::body::Body::from_stream(
+            chunks().take(1).chain(tokio_stream::pending()),
+        )),
         _ => StatusCode::NOT_FOUND.into_response(),
     }
 }
@@ -273,6 +277,56 @@ async fn gives_a_reason_for_each_failure() {
     }
     let closed = json!({ "sourceId": id, "url": "http://127.0.0.1:9/" });
     assert_eq!(device.code("sources.search", closed).await, "network");
+}
+
+#[tokio::test]
+async fn a_cancelled_download_leaves_nothing() {
+    let server = server(catalog).await;
+    let device = device(None);
+    let id = device.add(&format!("{}/opds", server.url)).await["id"].clone();
+    let mut events = device.app.subscribe();
+    let mut downloads = Vec::new();
+    for path in ["/slow", "/slow?2"] {
+        let url = format!("{}{path}", server.url);
+        let book = json!({ "sourceId": id, "title": "A", "author": "", "downloadUrl": url });
+        let app = device.app.clone();
+        let work = tokio::spawn(async move { app.call("sources.download", json!({ "book": book })).await });
+        while events.recv().await.unwrap().data["downloadUrl"] != url {}
+        downloads.push((url, work));
+    }
+    // The second one first: the other download continues.
+    while let Some((url, work)) = downloads.pop() {
+        device
+            .call("sources.cancel", json!({ "downloadUrl": url }))
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(std::time::Duration::from_secs(5), work).await;
+        assert_eq!(result.unwrap().unwrap().unwrap_err().code, "cancelled");
+        assert!(downloads.iter().all(|(_, other)| !other.is_finished()));
+    }
+    assert_eq!(device.call("library.list", json!({})).await.unwrap(), json!([]));
+    let records = device.app.store().unwrap().changes(0, 10).unwrap();
+    assert!(!serde_json::to_string(&records).unwrap().contains("\"book\""));
+    assert_eq!(books(device.dir.path()), Vec::<std::path::PathBuf>::new());
+
+    // The cancel does not stay for the next download of the same book.
+    let url = format!("{}/book", server.url);
+    device
+        .call("sources.cancel", json!({ "downloadUrl": url }))
+        .await
+        .unwrap();
+    let book = json!({ "sourceId": id, "title": "A", "author": "", "downloadUrl": url });
+    device.call("sources.download", json!({ "book": book })).await.unwrap();
+    assert_eq!(books(device.dir.path()).len(), 1);
+}
+
+/// All book files and unfinished files below the directory.
+fn books(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let entries = std::fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().path());
+    entries
+        .flat_map(|path| if path.is_dir() { books(&path) } else { vec![path] })
+        .filter(|path| path.extension().is_some_and(|kind| kind == "epub" || kind == "part"))
+        .collect()
 }
 
 #[tokio::test]
