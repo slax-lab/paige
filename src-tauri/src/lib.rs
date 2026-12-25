@@ -163,8 +163,8 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
         server: SERVER.into(),
         device_name: device_name(),
         computer: cfg!(desktop),
-        // Tests must not touch the key store of the user.
-        key_store: test_data().is_none(),
+        // Tests must not touch the key store of the user. Only the check of the key store sets the variable.
+        key_store: test_data().is_none() || std::env::var_os("PAIGE_KEY_STORE").is_some(),
     };
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
