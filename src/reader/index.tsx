@@ -32,7 +32,7 @@ type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout";
 type Popup =
   | { type: "selection"; place: Place; anchor: Anchor }
   | { type: "highlight"; id: string; anchor: Anchor }
-  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; color?: HighlightColor }
+  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; color?: HighlightColor; failed?: boolean }
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
@@ -346,7 +346,7 @@ function OpenBook(props: {
         () => setMessage(undefined),
         () => {
           setMessage(text.failed);
-          setPopup({ ...from, draft: note, color });
+          setPopup({ ...from, draft: note, color, failed: true });
         },
       );
   };
@@ -823,6 +823,7 @@ function OpenBook(props: {
             anchor={popup.anchor}
             note={popup.highlight?.note ?? ""}
             draft={popup.draft}
+            failed={popup.failed}
             color={popup.color ?? popup.highlight?.color ?? lastColor.current}
             onDraft={(note, color) => drafts.keep({ id: popup.highlight?.id, place: popup.place, color, note })}
             onSave={(note, color) => saveNote(popup, note, color)}
