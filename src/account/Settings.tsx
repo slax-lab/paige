@@ -114,22 +114,24 @@ function Confirm(props: {
 
 function DeleteAccount({ email, onClose }: { email: string; onClose: () => void }) {
   const text = useText(texts);
-  const [sentAt, setSentAt] = useState<number>();
+  /** `early` means that the last code is still good, so the server did not send a new one. */
+  const [sent, setSent] = useState<{ at: number; early: boolean }>();
   const [code, setCode] = useState("");
   const { busy, error, run, clear } = useAction();
   const requestCode = () =>
     run(async () => {
+      let early = false;
       try {
         await call("account.requestCode", { email });
       } catch (reason) {
-        // The last code is still good.
-        if ((reason as CallError).code !== "tooSoon") throw reason;
+        early = (reason as CallError).code === "tooSoon";
+        if (!early) throw reason;
       }
-      setSentAt(Date.now());
+      setSent({ at: Date.now(), early });
     });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (sentAt) void run(() => leave(() => call("account.delete", { code })));
+    if (sent) void run(() => leave(() => call("account.delete", { code })));
     else void requestCode();
   };
   return (
@@ -143,9 +145,9 @@ function DeleteAccount({ email, onClose }: { email: string; onClose: () => void 
         <strong>{text.deleteForever}</strong>
       </p>
       <form onSubmit={submit} onKeyDown={ignoreComposition} noValidate>
-        {sentAt !== undefined && (
+        {sent && (
           <>
-            <p>{text.codeSent(email)}</p>
+            <p>{sent.early ? text.codeSentBefore(email) : text.codeSent(email)}</p>
             <CodeInput
               value={code}
               onChange={(next) => {
@@ -153,7 +155,7 @@ function DeleteAccount({ email, onClose }: { email: string; onClose: () => void 
                 clear();
               }}
             />
-            <Resend sentAt={sentAt} busy={busy} onSend={requestCode} />
+            <Resend sentAt={sent.at} busy={busy} onSend={requestCode} />
           </>
         )}
         <ErrorText>{error}</ErrorText>
@@ -161,8 +163,8 @@ function DeleteAccount({ email, onClose }: { email: string; onClose: () => void 
           <button type="button" onClick={onClose}>
             {text.cancel}
           </button>
-          <button type="submit" className="danger" disabled={busy || (sentAt !== undefined && code.length < 6)}>
-            {busy ? text.wait : sentAt === undefined ? text.sendDeleteCode : text.deleteConfirm}
+          <button type="submit" className="danger" disabled={busy || (sent !== undefined && code.length < 6)}>
+            {busy ? text.wait : sent ? text.deleteConfirm : text.sendDeleteCode}
           </button>
         </div>
       </form>

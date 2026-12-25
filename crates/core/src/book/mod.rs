@@ -21,6 +21,7 @@ use serde_json::Value;
 use sha1::{Digest, Sha1};
 
 use crate::app::{args, reply, unknown};
+use crate::learn;
 use crate::library::{self, Book};
 use crate::store::now_ms;
 use crate::{App, Error, Place, Result};
@@ -158,9 +159,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             // The place of a deleted book must not come back with a late call.
             library::book(app, &id)?;
             let old: Progress = store.get("progress", &id)?.unwrap_or_default();
+            // A new user starts in the middle of a book. The place stays, but it is no progress before the first page turn.
+            let unread = old.progress == 0.0 && learn::is_start(&store, &id, &place)?;
             let new = Progress {
                 place: Some(place),
-                progress: progress.clamp(0.0, 1.0),
+                progress: if unread { 0.0 } else { progress.clamp(0.0, 1.0) },
                 seconds: old.seconds + seconds.clamp(0.0, 3600.0) as u64,
                 opened_at: now_ms(),
             };
@@ -368,7 +371,14 @@ impl BookFile {
                 .iter()
                 .position(|item| item.eq_ignore_ascii_case(path))
         })?;
-        let start = fragment.and_then(|fragment| self.units[index].anchors.get(fragment.trim()).copied());
+        let unit = &self.units[index];
+        let start = fragment.and_then(|fragment| unit.anchors.get(fragment.trim()).copied());
+        // Some makers cut a book in the wrong place: the mark of a chapter is the last thing in the file before it.
+        if let Some(next) = self.package.spine.get(index + 1)
+            && start.is_some_and(|start| start > 0 && start >= unit.end)
+        {
+            return Some((self.package.relative(next), 0));
+        }
         Some((self.package.relative(&self.package.spine[index]), start.unwrap_or(0)))
     }
 
@@ -535,10 +545,15 @@ fn read_units(file: &Path, spine: &[String]) -> Result<Vec<Unit>> {
                 Err(error) if matches!(error.code, "tooLarge" | "drm") => return Err(error),
                 source => source.unwrap_or_default(),
             };
-            if total.fetch_add(source.len() as u64, Ordering::Relaxed) + source.len() as u64 > MAX_BOOK_TEXT {
-                return Err(too_large());
-            }
-            units.push((index, html::clean(path, &source)));
+            let add = |bytes: usize| match total.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64 {
+                0..=MAX_BOOK_TEXT => Ok(()),
+                _ => Err(too_large()),
+            };
+            add(source.len())?;
+            let unit = html::clean(path, &source);
+            // A chapter with many copies of one element is much larger than its file.
+            add(unit.size().saturating_sub(source.len()))?;
+            units.push((index, unit));
         }
     };
     let mut units = std::thread::scope(|scope| -> Result<Vec<(usize, Unit)>> {

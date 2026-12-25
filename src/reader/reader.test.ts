@@ -92,6 +92,46 @@ test("finds the poems between the paragraphs", () => {
   expect(poems('<p style="text-align:center">one<br>two</p>')).toBe(0);
 });
 
+test("finds the poems of old books in plain boxes", () => {
+  const poems = (html: string) => {
+    const root = element(html);
+    typeset(root, false);
+    return root.querySelectorAll(".reader-poem").length;
+  };
+  expect(poems("<div>“The ribs and terrors in the whale,<br>Arched over me a dismal gloom,</div>")).toBe(1);
+  expect(poems("<div>床前明月光，<br>疑是地上霜。</div>")).toBe(1);
+  // Some books have one box for the chapter and a line break after each paragraph.
+  expect(poems(`<div>${"He said that it was late. ".repeat(5)}<br><br>${"She went home. ".repeat(9)}</div>`)).toBe(0);
+  expect(poems(`<div>${"天色已经很晚了，".repeat(4)}<br>${"他慢慢走回家去。".repeat(4)}</div>`)).toBe(0);
+  expect(poems("<div><p>one</p><br><p>two</p></div>")).toBe(0);
+});
+
+test("a chapter does not start with a new page", () => {
+  const root = element(
+    '<div class="book-body"><div style="break-after:column"> </div><hr style="break-after:column"><section style="break-before:column"><h2 style="break-before:column">One</h2><p style="break-before:column">Two</p></section></div>',
+  );
+  typeset(root, false);
+  const breaks = (name: string) => {
+    const { breakBefore, breakAfter } = (root.querySelector(name) as HTMLElement).style;
+    return [breakBefore, breakAfter];
+  };
+  expect(breaks(".book-body > div")).toEqual(["auto", "auto"]);
+  expect(breaks("hr")).toEqual(["auto", "auto"]);
+  expect(breaks("section")).toEqual(["auto", ""]);
+  expect(breaks("h2")).toEqual(["auto", ""]);
+  expect(breaks("p")).toEqual(["column", ""]);
+});
+
+test("a line feed in the file makes no space between Chinese characters", () => {
+  const root = element("<p>眾人\n倒捧著他去．\r\n  “好”\n说 話\nReader\n中\n　　新段</p><pre>一\n二</pre>");
+  const before = root.textContent;
+  typeset(root, false);
+  expect(root.textContent).toBe(before);
+  const hidden = [...root.querySelectorAll(".reader-feed")];
+  expect(hidden.map((item) => item.textContent)).toEqual(["\n", "\n  ", "\n"]);
+  expect(root.querySelectorAll("pre *")).toHaveLength(0);
+});
+
 test("knows Chinese text from English text", () => {
   expect(isHanText("他读了 Alice’s Adventures 这本书。")).toBe(true);
   expect(isHanText("The word 中 means middle.")).toBe(false);

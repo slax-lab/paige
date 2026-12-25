@@ -25,6 +25,8 @@ pub const TEST_PACKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/f
 
 /// `true` on this device after the shelf got the books of the packs.
 const INSTALLED: &str = "learn.installed";
+/// The local value with the book and the unit of the first start.
+const START: &str = "learn.start";
 /// A shorter unit is a title page or a copyright page. It does not grow the shell.
 const MIN_CHAPTER: usize = 200;
 const DUE_LIMIT: usize = 20;
@@ -285,6 +287,20 @@ impl History {
         self.chapters.get(&chapter_record(book_id, chapter_id))
     }
 
+    /// A chapter gives a ring when the user has read it and answered all its exercises.
+    fn has_ring(&self, bundle: &Bundle, chapter: &Chapter) -> bool {
+        self.chapter(&bundle.book_id, &chapter.id).is_some()
+            && chapter
+                .exercises
+                .iter()
+                .all(|exercise| self.attempts.contains_key(&exercise.id))
+    }
+
+    fn rings(&self, bundle: &Bundle) -> usize {
+        let chapters = bundle.pack.chapters.iter();
+        chapters.filter(|chapter| self.has_ring(bundle, chapter)).count()
+    }
+
     /// The time since when the exercise waits. A new exercise waits from the end of its chapter.
     fn due_since(&self, bundle: &Bundle, chapter: &Chapter, exercise: &Exercise, now: u64) -> Option<u64> {
         let since = match self.reviews.get(&exercise.id) {
@@ -368,13 +384,15 @@ async fn answer(app: &App, exercise_id: &str, correct: bool) -> Result<Value> {
         correct,
         at,
     };
+    let rings = History::read(&store)?.rings(bundle);
     let old: Option<Review> = store.get("review", exercise_id)?;
     let review = schedule::next(&bundle.book_id, old.as_ref(), correct, at);
     app.put("attempt", &library::new_id()?, &attempt)?;
     if old.as_ref() != Some(&review) {
         app.put("review", exercise_id, &review)?;
     }
-    Ok(json!({ "nextAt": review.next_at }))
+    let ring = History::read(&store)?.rings(bundle) > rings;
+    Ok(json!({ "nextAt": review.next_at, "ring": ring }))
 }
 
 /// `chapter_id` is a chapter of the pack, or a unit that the user finished. The first time stays.
@@ -513,7 +531,7 @@ impl BookLearning {
             }
         }
         self.last_at = self.last_at.max(read_at.unwrap_or(0));
-        let ring_done = read_at.is_some() && answered == chapter.exercises.len();
+        let ring_done = history.has_ring(bundle, chapter);
         self.chapters.push(ChapterLearning {
             id: chapter.id.clone(),
             title: chapter.title.clone(),
@@ -583,5 +601,12 @@ async fn start(app: &App, language: &str) -> Result<Option<Value>> {
         }
         None => None,
     };
+    store.set_local(START, &(&bundle.book_id, unit))?;
     Ok(Some(json!({ "bookId": bundle.book_id, "place": place })))
+}
+
+/// `true` for the place where the app opened the first book of a new user.
+pub fn is_start(store: &Store, book: &str, place: &Place) -> Result<bool> {
+    let start: Option<(String, Option<String>)> = store.local(START)?;
+    Ok(place.start == 0 && start.is_some_and(|(id, unit)| id == book && unit.as_ref() == Some(&place.unit)))
 }

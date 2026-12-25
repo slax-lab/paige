@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { connect, freePort, sleep } from "./app.mjs";
-import { checkShell, receiveFiles } from "./shell.mjs";
+import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
 
 const [apk, serial = "emulator-5590"] = process.argv.slice(2);
 const sdk = process.env.ANDROID_HOME ?? path.join(process.env.HOME, "Library/Android/sdk");
@@ -15,7 +15,7 @@ const activity = `${id}/.MainActivity`;
 const out = path.resolve("test-results/native/android");
 fs.mkdirSync(out, { recursive: true });
 
-const adb = (...args) => execFileSync(path.join(sdk, "platform-tools/adb"), ["-s", serial, ...args], { maxBuffer: 1 << 26, timeout: 60000 });
+const adb = (...args) => execFileSync(path.join(sdk, "platform-tools/adb"), ["-s", serial, ...args], { maxBuffer: 1 << 26, timeout: 180000 });
 const shell = (command) => adb("shell", command).toString().trim();
 const screenshot = (name) => fs.writeFileSync(path.join(out, name), adb("exec-out", "screencap", "-p"));
 const resumed = () => shell("dumpsys activity activities").match(/topResumedActivity=.*/)?.[0] ?? "";
@@ -26,6 +26,12 @@ async function until(what, test) {
     await sleep(250);
   }
   throw new Error(`no result in time: ${what}`);
+}
+
+/** Opens the running app again. `am start -W` can wait for ever here. */
+async function comeBack() {
+  shell(`am start -n ${activity}`);
+  await until("the app is in front", front);
 }
 
 /** Puts a file into the downloads and returns its content URI, like a file manager does. */
@@ -42,6 +48,10 @@ function download(name, content) {
 
 adb("install", "-r", apk);
 shell(`pm clear ${id}; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard`);
+// The storage is ready some time after the system has started.
+await until("the storage is ready", () => shell("touch /sdcard/Download/.paige && rm /sdcard/Download/.paige && echo yes || true") === "yes");
+// On a slow emulator, the "not responding" windows of other apps cover the app and take the keys.
+shell("settings put global hide_error_dialogs 1; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS");
 const port = await freePort();
 adb("forward", `tcp:${port}`, "tcp:4199");
 const app = connect(port);
@@ -78,7 +88,7 @@ try {
   assert.ok(front());
   shell("input keyevent KEYCODE_BACK");
   await until("the app is in the background", () => !front());
-  shell(`am start -W -n ${activity}`);
+  await comeBack();
   await app.wait("window.__back");
   console.log("ok the back button");
 
@@ -87,7 +97,11 @@ try {
   await app.evaluate(`(() => { const field = document.createElement("input"); field.id = "probe"; field.style = "position:fixed;top:100px;left:40px"; document.body.append(field); return 1 })()`);
   const ratio = await app.evaluate("devicePixelRatio");
   const top = Number(shell("dumpsys window").match(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
-  shell(`input tap ${Math.round(100 * ratio)} ${Math.round(115 * ratio) + top}`);
+  // The window ignores a touch while it moves back to the screen.
+  for (let i = 0; i < 5 && (await app.evaluate("document.activeElement.id")) !== "probe"; i++) {
+    shell(`input tap ${Math.round(100 * ratio)} ${Math.round(115 * ratio) + top}`);
+    await sleep(1000);
+  }
   await app.wait(`innerHeight < ${height} - 100`);
   screenshot("keyboard.png");
   await app.evaluate(`(document.querySelector("#probe").remove(), 1)`);
@@ -102,14 +116,17 @@ try {
 
   assert.ok(front());
   await app.click("设置", "Settings");
+  await app.wait(`document.querySelector("nav [aria-current]")?.textContent.match(/设置|Settings/)`);
+  await sleep(500);
   screenshot("settings.png");
-  await app.evaluate(`(() => { const link = document.createElement("a"); link.href = "https://example.com/"; link.target = "_blank"; document.body.append(link); link.click(); link.remove(); return 1 })()`);
+  await app.evaluate(OPEN_LINK);
   await until("the link opens in the browser", () => /chrome|browser/i.test(resumed()));
   console.log("ok a web link opens in the browser");
-  shell(`am start -W -n ${activity}`);
+  await comeBack();
   assert.match(await app.evaluate("location.href"), /tauri\.localhost/);
 } finally {
   fs.writeFileSync(path.join(out, "log.txt"), adb("logcat", "-d", "-t", "2000"));
-  shell("rm -f /sdcard/Download/early.epub /sdcard/Download/late.epub");
+  shell("rm -f /sdcard/Download/early.epub /sdcard/Download/late.epub || true");
+  shell("settings delete global hide_error_dialogs || true");
   adb("forward", "--remove", `tcp:${port}`);
 }

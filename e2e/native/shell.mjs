@@ -66,3 +66,6 @@ export async function receiveFiles(app) {
     for (const file of event.detail) file.text().then((text) => window.__files.push([file instanceof File, file.name, text]));
   }), 1)`);
 }
+
+/** Clicks a link to another site. */
+export const OPEN_LINK = `(() => { const link = document.createElement("a"); link.href = "https://example.com/"; link.target = "_blank"; document.body.append(link); link.click(); link.remove(); return 1 })()`;

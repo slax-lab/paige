@@ -89,6 +89,29 @@ async fn the_first_start_opens_a_chapter_in_the_language_of_the_user() {
     );
 }
 
+#[tokio::test]
+async fn the_start_place_is_not_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let start = app.call("learn.start", json!({ "language": "zh" })).await.unwrap();
+    let id = start["bookId"].as_str().unwrap();
+    let save = async |place: &Value| {
+        let args = json!({ "id": id, "place": place, "progress": 0.4, "seconds": 3 });
+        app.call("book.savePlace", args).await.unwrap();
+        let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
+        (detail["place"]["start"].clone(), detail["book"]["progress"].clone())
+    };
+    // The book opens here again, but the user did not read the part before it.
+    assert_eq!(save(&start["place"]).await, (json!(0), json!(0.0)));
+    let mut next = start["place"].clone();
+    next["start"] = json!(5);
+    next["end"] = json!(5);
+    next["quote"] = json!("");
+    assert_eq!(save(&next).await, (json!(5), json!(0.4)));
+    // After the first page turn, the same place counts.
+    assert_eq!(save(&start["place"]).await, (json!(0), json!(0.4)));
+}
+
 /// A second device gets the books and the places of the first one by sync, so it must not open a pack book.
 #[tokio::test]
 async fn only_the_first_device_of_an_account_starts_in_a_book() {
@@ -214,6 +237,26 @@ async fn exercises_wait_until_their_chapter_is_read_and_their_time_comes() {
     assert_eq!(due(&app).await.len(), 3);
     let next = answer(&app, "test-snail-c2-1", true).await;
     assert_eq!((next - app.now() + 500) / DAY, 3);
+}
+
+#[tokio::test]
+async fn the_answer_that_completes_a_ring_says_so_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let book = start(&app).await;
+    let ring = async |id: &str| {
+        let args = json!({ "exerciseId": format!("test-snail-{id}"), "correct": false });
+        app.call("learn.answer", args).await.unwrap()["ring"].clone()
+    };
+    read(&app, &book, "c1").await;
+    assert_eq!(
+        [ring("c1-1").await, ring("c1-2").await, ring("c1-2").await],
+        [false, false, false]
+    );
+    assert_eq!([ring("c1-3").await, ring("c1-3").await], [true, false]);
+    // The ring of a chapter that is not read comes later, with its end.
+    let early = [ring("c2-1").await, ring("c2-2").await, ring("c2-3").await];
+    assert_eq!(early, [false, false, false]);
 }
 
 #[tokio::test]

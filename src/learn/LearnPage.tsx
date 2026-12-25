@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { call } from "../api";
 import type { Book, BookLearning, Exercise, Question } from "../commands";
 import { Shell } from "../ui/Shell";
@@ -19,11 +19,6 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   const text = useText(texts);
   const [session, setSession] = useState<{ number: number; exercises: Exercise[] }>();
   const begin = (exercises: Exercise[]) => setSession((old) => ({ number: (old?.number ?? 0) + 1, exercises }));
-  const practice = useRef<HTMLElement>(null);
-  // The button of a weak point is far below the exercises.
-  useEffect(() => {
-    if (session) practice.current?.scrollIntoView({ block: "nearest" });
-  }, [session]);
   const page = useData(async () => {
     const [books, overview, due, weak, questions] = await Promise.all([
       call("library.list"),
@@ -45,7 +40,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
           const count = overview.reduce((sum, book) => sum + book.due, 0);
           return (
             <>
-              <section ref={practice}>
+              <section>
                 <h2>{text.due}</h2>
                 {session ? (
                   <Exercises

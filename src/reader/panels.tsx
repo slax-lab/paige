@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../api";
-import type { BookDetail, Bookmark, Highlight, Place, SearchHit, TocItem } from "../commands";
+import type { BookDetail, Bookmark, Commands, Highlight, Place, SearchHit, TocItem } from "../commands";
 import { useText } from "../ui/text";
 import { setTheme, useTheme } from "../ui/theme";
 import { Icon } from "./icons";
-import { changeSettings, limits, useSettings } from "./settings";
+import { changeSettings, limits, type Typesetting, useSettings } from "./settings";
 import { texts } from "./text";
 
 export type GoTo = (place: Pick<Place, "unit" | "start"> & Partial<Place>) => void;
@@ -59,6 +59,11 @@ export function ContentsPanel(props: { entries: (TocItem & { depth: number })[];
   );
 }
 
+type Note = (Highlight & { kind: "highlight" }) | (Bookmark & { kind: "bookmark" });
+
+/** How long a deleted note shows the way back. */
+const UNDO_TIME = 8000;
+
 export function NotesPanel(props: {
   detail: BookDetail;
   highlights: Highlight[];
@@ -69,20 +74,44 @@ export function NotesPanel(props: {
 }) {
   const text = useText(texts);
   const { detail, highlights, bookmarks } = props;
+  const [removed, setRemoved] = useState<Note[]>([]);
+  const [failed, setFailed] = useState<Note>();
   const items = useMemo(() => {
     const order = new Map(detail.units.map((unit, index) => [unit.unit, index]));
-    const all = [
+    const all: (Note & { gone?: Note })[] = [
       ...highlights.map((item) => ({ ...item, kind: "highlight" as const })),
       ...bookmarks.map((item) => ({ ...item, kind: "bookmark" as const })),
     ];
+    const present = new Set(all.map(({ id }) => id));
+    all.push(...removed.filter(({ id }) => !present.has(id)).map((item) => ({ ...item, gone: item })));
     const position = (place: Place) => (order.get(place.unit) ?? 0) * 1e9 + place.start;
     return all.sort((a, b) => position(a.place) - position(b.place));
-  }, [detail, highlights, bookmarks]);
+  }, [detail, highlights, bookmarks, removed]);
+
+  const remove = (item: Note) => {
+    setRemoved((old) => [...old.filter(({ id }) => id !== item.id), item]);
+    setTimeout(() => setRemoved((old) => old.filter((other) => other !== item)), UNDO_TIME);
+    props.onRemove(item.kind, item.id);
+  };
+  const restore = (note: Note) => {
+    const { kind, ...item } = note;
+    call("notes.restore", { kind, item } as Commands["notes.restore"]["args"]).catch(() => setFailed(note));
+  };
+
   if (!items.length) return <p className="muted">{text.noNotes}</p>;
   return (
     <ul className="reader-list">
-      {items.map((item) => (
+      {items.map(({ gone, ...item }) => (
         <li key={item.id} className="reader-note">
+          {gone ? (
+            <button type="button" className="plain" onClick={() => restore(gone)}>
+              <span className="muted small" role="status">
+                {failed === gone ? text.failed : text.removed}
+              </span>
+              <strong>{text.undo}</strong>
+            </button>
+          ) : (
+            <>
           <button type="button" className="plain" onClick={() => props.onGoTo(item.place)}>
             <span className="muted small">{props.titleOf(item.place)}</span>
             {item.kind === "highlight" ? (
@@ -104,10 +133,12 @@ export function NotesPanel(props: {
             className="plain reader-icon"
             aria-label={text.remove}
             title={text.remove}
-            onClick={() => props.onRemove(item.kind, item.id)}
+            onClick={() => remove(item)}
           >
             <Icon name="close" />
           </button>
+            </>
+          )}
         </li>
       ))}
     </ul>
@@ -261,8 +292,12 @@ function Stepper({ name, label, show }: { name: keyof typeof limits; label: stri
   );
 }
 
+/** Looks at the chapters on the page, because the language in the file is often wrong. A cover has no text. */
+const isChinese = () => document.querySelector('.book-text:is([data-script="han"], :lang(zh))') !== null;
+
 export function LayoutPanel() {
   const text = useText(texts);
+  const [chinese] = useState(isChinese);
   const settings = useSettings();
   const theme = useTheme();
   return (
@@ -279,7 +314,13 @@ export function LayoutPanel() {
           setTheme(value === "sepia" ? "light" : value);
         }}
       />
-      <Choice label={text.font} value={settings.font} options={text.fonts} onSelect={(font) => changeSettings({ font })} />
+      <Choice<Typesetting["font"]>
+        label={text.font}
+        // Latin text has no Kai, so it shows the serif font then.
+        value={!chinese && settings.font === "kai" ? "serif" : settings.font}
+        options={(chinese ? text.fonts : text.otherFonts) as typeof text.fonts}
+        onSelect={(font) => changeSettings({ font })}
+      />
       <Choice label={text.mode} value={settings.mode} options={text.modes} onSelect={(mode) => changeSettings({ mode })} />
       <label className="reader-check">
         <input

@@ -37,3 +37,35 @@ test("the back button of Android closes a dialog, then goes to the shelf, then l
   expect(await back()).toBe(true);
   await current("书架");
 });
+
+test("the back button of Android goes from the notes and the book search to the shelf first", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.goto(url);
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  const view = (name: string) => page.getByRole("button", { name, exact: true });
+  const isShown = (name: string) => expect(view(name)).toHaveAttribute("aria-pressed", "true");
+  const visit = async () => {
+    for (const name of ["笔记", "找书"]) {
+      await view(name).click();
+      await isShown(name);
+      expect(await back()).toBe(false);
+      await isShown("我的书");
+    }
+    // An open dialog closes first, and the page behind it stays.
+    await view("找书").click();
+    await page.getByRole("button", { name: "添加书库" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await back()).toBe(false);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await isShown("找书");
+    expect(await back()).toBe(false);
+    await isShown("我的书");
+    expect(await back()).toBe(true);
+    await isShown("我的书");
+  };
+  await visit();
+  // After a visit to another page, the listeners are there in another order.
+  await view("设置").click();
+  await view("书架").click();
+  await visit();
+});

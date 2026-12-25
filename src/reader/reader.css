@@ -994,6 +994,11 @@
     max-height: 78%;
   }
 
+  /* The book stays visible above the recap and the exercises. */
+  .reader[data-panel="chapter"] .reader-panel {
+    height: max(50%, min(300px, 78%));
+  }
+
   .reader-panel > header {
     padding-top: var(--gap-2);
   }
@@ -1008,6 +1013,7 @@
 
   /* The text stays visible while the user changes it. */
   .reader[data-panel="layout"] .reader-shade,
+  .reader[data-panel="chapter"] .reader-shade,
   :root[data-theme="eink"] .reader-shade {
     background: none;
   }

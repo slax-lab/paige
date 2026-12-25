@@ -55,6 +55,7 @@ function Appearance() {
         <h2>{text.appearance}</h2>
         <Choice label={text.appearance} value={theme} options={text.themes} onChange={setTheme} />
         {theme === "eink" && <p className="small muted">{text.themeNote.eink}</p>}
+        <p className="small muted">{text.sepiaNote}</p>
       </section>
       <section>
         <h2>{text.language}</h2>

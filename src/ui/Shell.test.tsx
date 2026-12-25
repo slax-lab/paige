@@ -36,3 +36,10 @@ test("a ring after a pause of a week has a thicker ridge", () => {
   const { container } = render(<Shell rings={rings} total={5} label="壳" />);
   expect(container.querySelectorAll("[data-pause]")).toHaveLength(1);
 });
+
+test("the first ring brings the spiral and the color", () => {
+  const picture = (rings: number[]) => render(<Shell rings={rings} total={60} label="壳" />).container.innerHTML;
+  expect(picture([])).not.toContain("--shell");
+  expect(picture([DAY])).toContain("var(--shell)");
+  expect(shellShapes(1, 60).spiral.length).toBeGreaterThan(2 * shellShapes(0, 60).spiral.length);
+});
