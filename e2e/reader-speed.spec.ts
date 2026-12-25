@@ -23,12 +23,17 @@ test("a large book opens and turns quickly", async ({ page, device }, info) => {
     const look = () => done() ? requestAnimationFrame(() => setTimeout(() => resolve(performance.now() - start))) : requestAnimationFrame(look);
     look();
   })`;
-  const opened = await page.evaluate(`(async () => {
+  const open = () => page.evaluate(`(async () => {
     const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "T");
     const start = performance.now();
     button.click();
     return (${drawn})(start, () => document.querySelector(".reader-foot")?.textContent.includes("/"));
   })()`);
+  // The first text of a new browser process costs extra time that has nothing to do with the book.
+  const opened = await open();
+  await page.goto(one.url);
+  await title.waitFor();
+  const again = await open();
   const turns = (await page.evaluate(`(async () => {
     const times = [];
     const unit = () => [...document.querySelectorAll(".reader-unit")].filter((item) => item.style.visibility !== "hidden").map((item) => item.style.transform).join();
@@ -49,7 +54,7 @@ test("a large book opens and turns quickly", async ({ page, device }, info) => {
   })()`);
   const round = (value: unknown) => `${Number(value).toFixed(0)} ms`;
   console.log(
-    `${info.project.name}: import ${round(imported)}, open ${round(opened)}, search ${round(searched)}, ` +
+    `${info.project.name}: import ${round(imported)}, open ${round(opened)}, open again ${round(again)}, search ${round(searched)}, ` +
       `turn median ${round(turns[30])}, 95% ${round(turns[57])}, slowest ${round(turns[59])}`,
   );
   expect(Number(opened)).toBeLessThan(300);

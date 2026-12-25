@@ -98,7 +98,7 @@ async fn a_large_book_is_fast() {
     let app = App::new(config).unwrap();
     paige_core::open_for_test(&app).unwrap();
     // One million characters and pictures: together more than 5 MB.
-    let bytes = book(100, 10_000, 3_500_000);
+    let bytes = book(100, 10_000, 4_300_000);
     println!("the book has {:.1} MB", bytes.len() as f64 / 1e6);
     if let Some(path) = std::env::var_os("PAIGE_BOOK") {
         std::fs::write(path, &bytes).unwrap();
