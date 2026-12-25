@@ -37,12 +37,23 @@ export async function call<Name extends keyof Commands>(
   }
 }
 
+/** Tauri cannot send binary data on Android. Text needs much less memory than its list of numbers. */
+async function toBody(file: File): Promise<ArrayBuffer | { base64: string }> {
+  if (!navigator.userAgent.includes("Android")) return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ base64: String(reader.result).split(",")[1] ?? "" });
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
 /** Imports an EPUB file from a file input, a drop or a share. */
 export async function importBook(file: File): Promise<Book> {
   try {
     const name = encodeURIComponent(file.name);
     const reply = isTauri()
-      ? await invoke("import", await file.arrayBuffer(), { headers: { "x-file-name": name } })
+      ? await invoke("import", await toBody(file), { headers: { "x-file-name": name } })
       : await request(`import/${name}`, file, "application/octet-stream");
     return reply as Book;
   } catch (error) {

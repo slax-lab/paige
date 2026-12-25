@@ -9,6 +9,7 @@ mod files;
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use paige_core::{App, Config, Error};
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
@@ -48,8 +49,15 @@ async fn import(app: State<'_, App>, request: Request<'_>) -> Result<Value, Erro
         .unwrap_or_default();
     let bytes = match request.body() {
         InvokeBody::Raw(bytes) => bytes.clone(),
-        // Android cannot send binary data, so the bytes arrive as a list of numbers.
-        InvokeBody::Json(list) => serde_json::from_value(list.clone())?,
+        // Android cannot send binary data.
+        InvokeBody::Json(body) => {
+            let text = body["base64"].as_str().unwrap_or_default().to_owned();
+            tauri::async_runtime::spawn_blocking(move || BASE64_STANDARD.decode(text))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .ok_or_else(|| Error::new("badRequest", "the file is not base64 text"))?
+        }
     };
     app.import(&name, bytes).await
 }
@@ -170,7 +178,6 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     let (navigation, new_window) = (handle.clone(), handle.clone());
     let window = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
         .initialization_script(include_str!("shell.js"))
-        .incognito(test_data().is_some())
         .on_navigation(move |url| {
             let own = is_own_page(url);
             if !own {
@@ -182,6 +189,12 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
             open_link(&new_window, &url);
             NewWindowResponse::Deny
         });
+    // A test keeps nothing outside its directory. The driver of WebKitGTK cannot use a private window.
+    let window = match test_data() {
+        None => window,
+        Some(_) if cfg!(target_os = "macos") => window.incognito(true),
+        Some(data) => window.data_directory(data.join("webview")),
+    };
     #[cfg(desktop)]
     desktop::open_window(window)?;
     #[cfg(mobile)]

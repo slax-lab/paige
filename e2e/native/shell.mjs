@@ -21,8 +21,10 @@ export async function checkShell(app) {
   });
   await step("the core gets a file and its name", async () => {
     const error = await app.run(`
-      const bytes = new Uint8Array(300000).fill(65).buffer;
-      return ${invoke}("import", bytes, { headers: { "x-file-name": encodeURIComponent("书 100%.epub") } }).then(() => "imported", (error) => error)`);
+      const headers = { "x-file-name": encodeURIComponent("书 100%.epub") };
+      // The same choice as in src/api.ts.
+      const body = navigator.userAgent.includes("Android") ? { base64: btoa("A".repeat(30000)) } : new Uint8Array(300000).fill(65).buffer;
+      return ${invoke}("import", body, { headers }).then(() => "imported", (error) => error)`);
     assert.ok(error.code && error.code !== "unknown", JSON.stringify(error));
   });
   await step("the scheme of the books answers", async () => {

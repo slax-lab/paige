@@ -20,6 +20,7 @@ e2e = ["dep:block2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-web
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+base64 = "0.22"
 paige-core.workspace = true
 percent-encoding = "2"
 serde.workspace = true
