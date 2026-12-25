@@ -106,6 +106,7 @@ test("searches, sorts and groups books", async ({ page, device }) => {
   await page.getByRole("button", { name: "移到分组" }).click();
   await page.getByLabel("新分组").fill("小说");
   await page.getByRole("button", { name: "新建并移入" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "小说", exact: true }).click();
   await expect(books(page)).toHaveText(["边城", "呐喊"]);
   await page.getByRole("button", { name: "未分组" }).click();
@@ -114,6 +115,7 @@ test("searches, sorts and groups books", async ({ page, device }) => {
   await page.getByRole("button", { name: "小说", exact: true }).click();
   await page.getByRole("button", { name: "删除分组" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "删除分组" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(books(page)).toHaveCount(3);
 });
 

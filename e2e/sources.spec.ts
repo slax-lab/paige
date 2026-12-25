@@ -159,6 +159,7 @@ test("looks up a book and replaces only the selected parts", async ({ page, devi
   await expect(page.getByLabel("书名", { exact: true })).toHaveValue("呐喊");
   await expect(page.getByLabel("简介", { exact: true })).toHaveValue("");
   await page.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".library-book-title")).toHaveText(["呐喊"]);
   const cover = page.locator("img.library-cover");
   await expect(cover).toHaveJSProperty("naturalWidth", 1);
