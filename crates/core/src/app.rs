@@ -21,6 +21,8 @@ pub struct Config {
     pub computer: bool,
     /// `true` keeps secrets in the key store of the system. Tests use `false`, which keeps them in a file.
     pub key_store: bool,
+    /// Replaces Project Gutenberg and Open Library. Only for tests with a local server.
+    pub online: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -80,6 +82,9 @@ impl App {
 
     /// Reads an image or a font of a book. Returns the media type and the content.
     pub async fn resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
+        if path.starts_with(library::ONLINE_COVER) {
+            return library::online_cover(self, book_id);
+        }
         book::resource(self, book_id, path).await
     }
 
@@ -160,10 +165,12 @@ impl App {
         if !kinds.is_empty() {
             self.changed(&kinds, true);
         }
+        library::after_merge(self, &changed)?;
         Ok(changed)
     }
 
-    fn changed(&self, kinds: &[&str], remote: bool) {
+    /// Tells the interface and the sync module about writes that did not use `put` or `delete`.
+    pub fn changed(&self, kinds: &[&str], remote: bool) {
         self.emit(
             "records.changed",
             serde_json::json!({ "kinds": kinds, "remote": remote }),
@@ -176,7 +183,6 @@ pub fn unknown(name: &str) -> Error {
 }
 
 /// Reads the arguments of a command.
-#[allow(dead_code)] // The first module with arguments removes this line.
 pub fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
     Ok(serde_json::from_value(value)?)
 }
