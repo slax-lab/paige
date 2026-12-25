@@ -139,6 +139,119 @@ fn hostile_html_leaves_nothing_that_can_run() {
 }
 
 #[test]
+fn a_drawing_cannot_name_a_file_outside_the_book() {
+    let hidden = [
+        r"\75rl(https://a.example/x.svg#a)",
+        r"\000075 rl(https://a.example/x.svg#a)",
+        r"u\72l('https://a.example/x.svg#a')",
+        "url(https://a.example/x.svg#a)",
+        "URL( 'https://a.example/x.svg#a' )",
+        "url(//a.example/x.svg#a)",
+        "url(#a) url(https://a.example/x.svg#a)",
+        "url(#a),url(//a.example/x.svg#a)",
+        "url(#a/**/)url(//a.example/x.svg)",
+        "/**/url(https://a.example/x.svg#a)",
+        "image-set('https://a.example/x.png' 1x)",
+        "-webkit-image-set(url(https://a.example/x.png) 1x)",
+        "image('https://a.example/x.png')",
+        "src('https://a.example/x.png')",
+        "cross-fade(url(//a.example/x.png), red)",
+        "element(#a)",
+        "var(--x, url(https://a.example/x.png))",
+        "paint(x)",
+        "path('M0 0')",
+        "'https://a.example/x.png'",
+        "https://a.example/x.png",
+        "translate(url(//a.example/x))",
+        "rgb(url(//a.example/x))",
+    ];
+    for key in super::html::FOREIGN_ATTRIBUTES {
+        for value in hidden {
+            let html = body(&format!("<svg><rect {key}=\"{value}\"/></svg>"));
+            assert!(!html.contains("a.example"), "{key}={value}\n{html}");
+            if !matches!(*key, "open" | "close" | "separators") {
+                assert_eq!(html, "<svg><rect></rect></svg>", "{key}={value}");
+            }
+        }
+    }
+    for value in hidden {
+        for name in ["mask", "fill", "clip-path", "background", "marker-end"] {
+            let html = body(&format!("<svg><rect style=\"{name}:{value}\"/></svg>"));
+            assert!(!html.contains("a.example"), "{html}");
+        }
+    }
+    let style = r"<svg><style>rect{fill:\75rl(https://a.example/x.svg#a)}</style><rect/></svg>";
+    assert_eq!(body(style), "<svg><rect></rect></svg>");
+}
+
+#[test]
+fn normal_drawings_and_formulas_do_not_change() {
+    let normal = [
+        ("viewBox", "0 0 100.5 -20"),
+        ("preserveAspectRatio", "xMidYMid meet"),
+        ("width", "100%"),
+        ("height", "1.5em"),
+        ("d", "M10-20.5L.5,3e-2\n A1 1 0 0 1 5+5z"),
+        ("points", "0,0 10,5.5 -3,4"),
+        (
+            "transform",
+            "translate(10, -5.5) rotate(45 5 5),scale(.5)\n matrix(1 0 0 1 2 3) skewX(3)",
+        ),
+        ("gradientTransform", "matrix(1,0,0,-1,0,5e2)"),
+        ("fill", "none"),
+        ("fill", "currentColor"),
+        ("fill", "#1A2b3c"),
+        ("stroke", "rgb(10, 20%, 30.5)"),
+        ("stroke", "hsla(120deg 50% 50% / 0.5)"),
+        ("stop-color", "red"),
+        ("stroke-dasharray", "4 2,1"),
+        ("stroke-linejoin", "round"),
+        ("font-family", "'Songti SC', 宋体, Times-Roman, serif"),
+        ("text-anchor", "middle"),
+        ("orient", "auto-start-reverse"),
+        ("offset", "50%"),
+        ("display", "none"),
+        ("clip-path", "none"),
+        ("open", "("),
+        ("close", "⟩"),
+        ("separators", ";,"),
+        ("mathvariant", "bold-italic"),
+        ("notation", "updiagonalstrike box"),
+        ("columnalign", "left center"),
+        ("lspace", "0.278em"),
+    ];
+    for (key, value) in normal {
+        let source = format!("<svg><rect {key}=\"{value}\"/></svg>");
+        assert_eq!(body(&source), format!("<svg><rect {key}=\"{value}\"></rect></svg>"));
+    }
+    let references = [
+        ("url(#a)", "url(#b-a)"),
+        ("url( '#a.1' )", "url(#b-a.1)"),
+        ("URL(&quot;#图&quot;)", "url(#b-图)"),
+    ];
+    for key in [
+        "fill",
+        "stroke",
+        "mask",
+        "clip-path",
+        "marker-start",
+        "marker-mid",
+        "marker-end",
+    ] {
+        for (value, clean) in references {
+            assert_eq!(
+                body(&format!("<svg><rect {key}=\"{value}\"/></svg>")),
+                format!("<svg><rect {key}=\"{clean}\"></rect></svg>")
+            );
+        }
+    }
+    assert_eq!(
+        body("<svg><rect fill='url(#a) #fff'/></svg>"),
+        "<svg><rect fill=\"url(#b-a) #fff\"></rect></svg>"
+    );
+}
+
+#[test]
 fn web_links_stay_as_data() {
     assert_eq!(
         body("<a href='https://a.example/?a=1&amp;b=2' target=_blank>x</a>"),

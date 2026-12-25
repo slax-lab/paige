@@ -111,23 +111,35 @@ export function SelectionMenu(props: {
 
 export function NoteEditor(props: {
   anchor: Anchor;
+  /** The saved text. */
   note: string;
+  /** The text of the last try, which was not saved. */
+  draft?: string;
   color: HighlightColor;
   onSave: (note: string, color: HighlightColor) => void;
-  onCancel: () => void;
+  onClose: () => void;
 }) {
   const text = useText(texts);
-  const [note, setNote] = useState(props.note);
+  const [note, setNote] = useState(props.draft ?? props.note);
   const [color, setColor] = useState(props.color);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
+  const finished = useRef(false);
+  const leave = useRef(() => {});
+  leave.current = () => {
+    if (!finished.current && note.trim() && note !== props.note) props.onSave(note, color);
+  };
+  // A click next to the editor, a key or the end of the book can close it. Only "Cancel" discards the text.
+  useEffect(() => () => leave.current(), []);
   return (
     <Popover anchor={props.anchor} label={text.writeNote}>
       <form
         className="reader-note-editor"
         onSubmit={(event) => {
           event.preventDefault();
+          finished.current = true;
           props.onSave(note, color);
+          props.onClose();
         }}
       >
         <textarea
@@ -141,7 +153,14 @@ export function NoteEditor(props: {
         />
         <Colors value={color} onSelect={setColor} />
         <div className="reader-actions">
-          <button type="button" className="plain" onClick={props.onCancel}>
+          <button
+            type="button"
+            className="plain"
+            onClick={() => {
+              finished.current = true;
+              props.onClose();
+            }}
+          >
             {text.cancel}
           </button>
           <button type="submit" className="primary">

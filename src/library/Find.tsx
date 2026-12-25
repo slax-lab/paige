@@ -1,12 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { type CallError, call, on } from "../api";
-import type { Book, OnlineBook, Source } from "../commands";
+import { type CallError, call } from "../api";
+import type { OnlineBook, Source } from "../commands";
 import { ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
 import { CatalogDialog } from "./CatalogDialog";
-import { CatalogCover, Cover } from "./Cover";
+import { OnlineCover } from "./Cover";
+import { forgetDownloads, isSame, startDownload, useDownloads } from "./downloads";
 import { errorText, texts } from "./text";
 
 const gutenberg = "gutenberg";
@@ -30,6 +31,12 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
   const [dialog, setDialog] = useState<{ source?: Source }>();
   // A new address or password starts the catalog again.
   const [saves, setSaves] = useState(0);
+
+  // A download can end during a visit to another page. The shelf shows a new book, and this page shows a failure.
+  useEffect(() => {
+    forgetDownloads(({ book }) => !!book);
+    return () => forgetDownloads(({ received }) => !received);
+  }, []);
 
   const list = sources.data ?? [];
   const source = list.find(({ id }) => id === sourceId);
@@ -109,6 +116,7 @@ function Catalog({ sourceId, onOpen, onEdit }: { sourceId: string; onOpen: OpenB
   };
 
   const items = result?.items ?? [];
+  const elsewhere = useDownloads().filter(({ item, book }) => !book && !items.some((other) => isSame(item, other)));
   const home = steps.length === 1;
   const title = step.title ?? (step.query ? text.results : sourceId === gutenberg ? text.popular : undefined);
   return (
@@ -131,6 +139,13 @@ function Catalog({ sourceId, onOpen, onEdit }: { sourceId: string; onOpen: OpenB
         )}
       </form>
       {sourceId === gutenberg && <p className="small muted library-source-note">{text.gutenbergNote}</p>}
+      {elsewhere.length > 0 && (
+        <ul className="library-online" aria-label={text.downloads}>
+          {elsewhere.map(({ item }) => (
+            <OnlineItem key={`${item.sourceId} ${item.downloadUrl}`} item={item} onOpen={onOpen} />
+          ))}
+        </ul>
+      )}
       {(title || !home) && (
         <div className="library-step">
           {!home && (
@@ -184,11 +199,9 @@ function Catalog({ sourceId, onOpen, onEdit }: { sourceId: string; onOpen: OpenB
   );
 }
 
-function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: OpenBook; onFolder: () => void }) {
+function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: OpenBook; onFolder?: () => void }) {
   const text = useText(texts);
-  const [book, setBook] = useState<Book>();
-  const [received, setReceived] = useState<{ received: number; total?: number }>();
-  const [error, setError] = useState<CallError>();
+  const { received, error, book } = useDownloads().find((download) => isSame(download.item, item)) ?? {};
   const { sourceId, title, author, description, coverUrl, downloadUrl, catalogUrl } = item;
 
   if (catalogUrl && !downloadUrl && !author && !coverUrl) {
@@ -205,29 +218,9 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
     );
   }
 
-  const download = async () => {
-    setError(undefined);
-    setReceived({ received: 0 });
-    const stop = on("sources.progress", (event) => {
-      if (event.downloadUrl === downloadUrl) setReceived(event);
-    });
-    try {
-      setBook(await call("sources.download", { book: item }));
-    } catch (reason) {
-      if ((reason as CallError).code !== "cancelled") setError(reason as CallError);
-    } finally {
-      stop();
-      setReceived(undefined);
-    }
-  };
-
   return (
     <li className="library-result">
-      {sourceId === gutenberg ? (
-        <Cover title={title} author={author} src={coverUrl} />
-      ) : (
-        <CatalogCover sourceId={sourceId} title={title} author={author} url={coverUrl} />
-      )}
+      <OnlineCover sourceId={sourceId} title={title} author={author} url={coverUrl} />
       <div>
         <strong>{title}</strong>
         {author && <span className="muted">{author}</span>}
@@ -259,7 +252,7 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
             {text.read}
           </button>
         ) : downloadUrl ? (
-          <button type="button" onClick={download}>
+          <button type="button" onClick={() => startDownload(item)}>
             {text.download}
           </button>
         ) : catalogUrl ? (

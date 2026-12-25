@@ -8,6 +8,8 @@ interface Online {
   requests: string[];
   /** The password that the catalog wants now. */
   password: string;
+  /** Ends the download that waits. */
+  finish: () => void;
 }
 
 const png = Buffer.from(
@@ -25,7 +27,7 @@ const entry = (title: string, href: string) =>
 /** A local stand-in for Project Gutenberg, Open Library and a catalog with a password at `/opds`. */
 const test = base.extend<{ online: Online }>({
   online: async ({}, use) => {
-    const online: Online = { url: "", requests: [], password: "secret" };
+    const online: Online = { url: "", requests: [], password: "secret", finish: () => {} };
     const server = createServer((request, response) => {
       const path = decodeURIComponent(request.url ?? "");
       online.requests.push(path);
@@ -39,6 +41,7 @@ const test = base.extend<{ online: Online }>({
         "/ebooks/search.opds/?query=alice&start_index=26": () => atom(found(12, "Looking-Glass", "Lewis Carroll")),
         "/ebooks/search.opds/?query=nothing": () => atom(""),
         "/ebooks/11.epub3.images": () => makeEpub({ title: "Alice", author: "Lewis Carroll", language: "en" }),
+        "/cache/epub/1342/pg1342.cover.medium.jpg": () => png,
         "/plain": () => "<html></html>",
         "/b/id/7-L.jpg": () => png,
       };
@@ -54,7 +57,9 @@ const test = base.extend<{ online: Online }>({
       if (path in locked && request.headers.authorization !== login) return response.writeHead(401).end();
       if (path === "/ebooks/1342.epub3.images") {
         response.writeHead(200, { "content-length": 1000 });
-        return response.write("PK");
+        response.write("PK");
+        online.finish = () => response.destroy();
+        return;
       }
       const page = locked[path] ?? pages[path];
       if (!page) return response.writeHead(404).end();
@@ -96,6 +101,83 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   await search.fill("nothing");
   await search.press("Enter");
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
+});
+
+test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
+  const { url } = await device({ signedIn: true, online: online.url });
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const result = page.locator(".library-result", { hasText: "Pride and Prejudice" });
+  await result.getByRole("button", { name: "下载", exact: true }).click();
+  await expect(result.getByRole("status")).toContainText("正在下载");
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("button", { name: "书架" }).click();
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(result).toHaveCount(1);
+  await expect(result.getByRole("status")).toContainText("正在下载");
+
+  // It also stays when the list shows other books.
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.locator(".library-result")).toHaveCount(2);
+  const cancel = result.getByRole("button", { name: "取消下载“Pride and Prejudice”" });
+  await expect(cancel).toBeVisible();
+
+  // A failure during a visit to another page is not lost.
+  await page.getByRole("button", { name: "我的书" }).click();
+  online.finish();
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(result).toHaveCount(1);
+  await expect(result.getByRole("alert")).toBeVisible();
+  await result.getByRole("button", { name: "下载", exact: true }).click();
+  await cancel.click();
+  await expect(result).toHaveCount(0);
+});
+
+test("the page loads nothing from an outside address", async ({ page, device, online }) => {
+  const outside: string[] = [];
+  const { url, call } = await device({ signedIn: true, online: online.url });
+  page.on("request", (request) => {
+    if (/^(https?|wss?):/.test(request.url()) && !request.url().startsWith(`${url}/`)) outside.push(request.url());
+  });
+  // The security rule stops a request before it starts, so the page must report it.
+  await page.exposeFunction("blocked", (address: string) => outside.push(address));
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      void (window as unknown as { blocked: (address: string) => void }).blocked(event.blockedURI);
+    });
+  });
+  await call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "me", password: "secret" });
+  await fetch(`${url}/core/import/a.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: "吶喊" })) });
+  await page.goto(url);
+
+  // Each step waits for a real picture, so the test cannot pass without covers.
+  const cover = page.locator("img.library-cover");
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(cover).toHaveAttribute("src", /^data:image\/png/);
+  await page.getByRole("button", { name: "家里的书" }).click();
+  await page.getByRole("button", { name: "中国小说" }).click();
+  await expect(page.locator(".library-result")).toContainText("边城");
+  await expect(cover).toHaveAttribute("src", /^data:image\/png/);
+
+  await page.getByRole("button", { name: "我的书" }).click();
+  await page.getByRole("button", { name: "“吶喊”的详细信息" }).click();
+  await page.getByRole("button", { name: "联网查找信息" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("img.library-cover")).toHaveAttribute("src", /^data:image\/png/);
+  await dialog.getByRole("button", { name: /呐喊/ }).click();
+  await expect(dialog.locator("img.library-cover")).toHaveAttribute("src", /^data:image\/png/);
+  await dialog.getByRole("button", { name: "替换" }).click();
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".library-book img.library-cover")).toHaveJSProperty("naturalWidth", 1);
+  expect(outside).toEqual([]);
+
+  // The policy itself is the second barrier.
+  await page.evaluate(() => {
+    new Image().src = "https://outside.example/a.png";
+  });
+  await expect.poll(() => outside).toEqual(["https://outside.example/a.png"]);
 });
 
 test("cancels a running download", async ({ page, device, online }) => {
