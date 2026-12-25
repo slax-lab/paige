@@ -8,6 +8,7 @@ mod files;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use base64::prelude::{BASE64_STANDARD, Engine};
 use paige_core::{App, Config, Error};
@@ -253,6 +254,13 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => desktop::show(handle),
+            RunEvent::Exit => {
+                if let Some(app) = handle.try_state::<App>() {
+                    // A phone then sees immediately that this computer is gone. A slow network must not hold the app.
+                    let goodbye = async { tokio::time::timeout(Duration::from_secs(1), app.disconnect()).await };
+                    let _ = tauri::async_runtime::block_on(goodbye);
+                }
+            }
             _ => {
                 let _: (&AppHandle, RunEvent) = (handle, event);
             }
