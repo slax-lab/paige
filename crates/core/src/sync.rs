@@ -315,6 +315,8 @@ impl Engine {
         }
         // Both devices can connect at the same time. Both connections then work until one device closes them.
         *lock(&peer.connection) = Some(connection.clone());
+        // A download can still wait for the old connection of a device that stopped. It then tries again at once.
+        self.books.notify_one();
         let (engine, peer) = (self.clone(), peer.clone());
         self.spawn(async move { engine.serve(peer, connection).await });
         Ok(())
