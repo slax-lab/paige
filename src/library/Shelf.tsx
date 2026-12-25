@@ -284,7 +284,8 @@ function BookCard(props: { book: Book; selected?: boolean; onActivate: () => voi
 function ImportPanel() {
   const text = useText(texts);
   const state = useImports();
-  const { total, finished, current, failed } = state;
+  const { total, finished, current, known, failed } = state;
+  const added = total - known - failed.length;
   const done = total > 0 && finished === total;
 
   useEffect(() => {
@@ -302,7 +303,8 @@ function ImportPanel() {
           <progress max={total} value={finished} />
         </>
       )}
-      {done && total > failed.length && <p>{text.imported(total - failed.length)}</p>}
+      {done && added > 0 && <p>{text.imported(added)}</p>}
+      {done && known > 0 && <p>{text.alreadyThere(known)}</p>}
       {failed.length > 0 && (
         <>
           <p className="error">{text.importFailed(failed.length)}</p>
