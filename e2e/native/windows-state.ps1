@@ -11,6 +11,11 @@ foreach ($key in "HKLM:\SOFTWARE\WOW6432Node\$client", "HKLM:\SOFTWARE\$client",
 }
 Get-Item 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' -ErrorAction SilentlyContinue | ForEach-Object { "Edge $($_.VersionInfo.ProductVersion)" }
 
+'-- Rights and policies'
+$principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+"this check has administrator rights: $($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+reg query 'HKLM\SOFTWARE\Policies\Microsoft\Edge' /s 2>&1 | ForEach-Object { "$_" }
+
 '-- Process'
 $process = Get-Process -Id $Id -ErrorAction SilentlyContinue
 if ($process) {
