@@ -12,7 +12,7 @@ rm -rf "$out"
 mkdir -p "$out"
 
 # The containers get a copy of the source files, so they do not touch node_modules and target of this computer.
-git ls-files -z --cached --others --exclude-standard | tar -cf - --null -T - |
+git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs -cf - --null -T - |
   docker run --rm -i -e PAIGE_SERVER -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
     -v paige-linux-work:/work -v paige-linux-cargo:/root/.cargo/registry paige-linux-compile bash -euc '
       find . -mindepth 1 -maxdepth 1 ! -name target ! -name node_modules -exec rm -rf {} +

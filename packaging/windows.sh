@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 for directory in /opt/homebrew/opt/llvm/bin /opt/homebrew/opt/lld/bin; do
   if [ -d "$directory" ]; then PATH=$PATH:$directory; fi
 done
+# makensis stops with "bad_alloc" when the language of the shell is not a UTF-8 language.
+export LC_ALL=en_US.UTF-8
 target=x86_64-pc-windows-msvc
 out=dist-packages/windows
 npx tauri build --ci --runner cargo-xwin --target $target --bundles nsis
