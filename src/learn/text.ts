@@ -23,8 +23,8 @@ const zh = {
     none: "现在没有电脑在线。问题会先排队，电脑上线后回答。",
     noneOnComputer: "这台电脑还没有选择 AI。可以在“设置”里选择，问题会先排队。",
   },
-  sent: "发送的内容：选中的文字、前后文、书名、作者、章节名和问题。",
-  sentBook: "发送的内容：书名、作者、章节名和问题。",
+  sent: "发送的内容：选中的文字、前后文、书名、作者、章节名、读到的位置和问题。",
+  sentBook: "发送的内容：书名、作者、章节名、读到的位置和问题。",
 
   // Chapters
   recap: "前情提要",
@@ -171,8 +171,8 @@ const en: typeof zh = {
     none: "No computer is online now. Your question will wait until one is.",
     noneOnComputer: "This computer has no AI yet. Choose one in Settings. Until then, questions wait.",
   },
-  sent: "Paige sends the selected text, the text around it, the title, the author, the chapter and your question.",
-  sentBook: "Paige sends the title, the author, the chapter and your question.",
+  sent: "Paige sends the selected text, the text around it, the title, the author, the chapter, how far you have read and your question.",
+  sentBook: "Paige sends the title, the author, the chapter, how far you have read and your question.",
 
   recap: "The story so far",
   chapterEnd: "Ideas and exercises",

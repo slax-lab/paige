@@ -59,7 +59,8 @@ test("the answer grows while it arrives, and the record ends it", async () => {
 });
 
 test("Enter sends the question, but not during the composition of a word", async () => {
-  render(<AskPanel bookId="ime" place={place} onGoTo={() => {}} />);
+  const here = { unit: "u", start: 7, progress: 0.3 };
+  render(<AskPanel bookId="ime" place={place} here={here} onGoTo={() => {}} />);
   await screen.findByText("问题发给 Claude");
   fireEvent.change(field(), { target: { value: "wei shen me" } });
   fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
@@ -68,7 +69,7 @@ test("Enter sends the question, but not during the composition of a word", async
   expect(asked()).toEqual([]);
   fireEvent.change(field(), { target: { value: " 为什么？ " } });
   fireEvent.keyDown(field(), { key: "Enter" });
-  await waitFor(() => expect(asked()).toEqual([{ bookId: "ime", place, question: "为什么？" }]));
+  await waitFor(() => expect(asked()).toEqual([{ bookId: "ime", place, here, question: "为什么？" }]));
   await waitFor(() => expect(field().value).toBe(""));
 });
 

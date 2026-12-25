@@ -297,6 +297,75 @@ async fn one_computer_of_two_answers_a_question_from_a_phone() {
 }
 
 #[tokio::test]
+async fn a_question_keeps_how_far_the_user_has_read() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let (phone, mac) = (start(dir.path(), "phone"), start(dir.path(), "mac"));
+    let point = |progress: f64| json!({ "unit": "u", "start": 5, "progress": progress });
+    let save = |progress: f64| {
+        let place = json!({ "unit": "u", "start": 5, "end": 9, "quote": "secret" });
+        phone
+            .put("progress", "b", &json!({ "place": place, "progress": progress }))
+            .unwrap();
+    };
+    let ask = async |here: Value| {
+        let args = json!({ "bookId": "b", "question": "Why?", "here": here });
+        call(&phone, "ai.ask", args).await
+    };
+
+    // The current place wins when nothing or an earlier place is saved, and the saved place wins when it is later.
+    assert_eq!(ask(point(0.2)).await["readTo"], point(0.2));
+    save(0.1);
+    assert_eq!(ask(point(0.2)).await["readTo"], point(0.2));
+    save(0.6);
+    let back = ask(point(0.2)).await;
+    assert_eq!((&back["here"], &back["readTo"]), (&point(0.2), &point(0.6)));
+    assert!(!back.to_string().contains("secret"));
+    for old in call(&phone, "ai.questions", json!({})).await.as_array().unwrap() {
+        if old["id"] != back["id"] {
+            call(&phone, "ai.deleteQuestion", json!({ "id": old["id"] })).await;
+        }
+    }
+
+    // The user reads on while the question waits. It keeps its limit, also after "ask again" on another device.
+    wait(&phone, "queued").await;
+    save(0.9);
+    use_model(&mac, &model).await;
+    sync(&[&phone, &mac]);
+    wait_text(&mac).await;
+    call(&mac, "ai.stop", json!({ "id": back["id"] })).await;
+    call(&mac, "ai.retry", json!({ "id": back["id"] })).await;
+    wait_text(&mac).await;
+    model.release.add_permits(1);
+    wait(&mac, "done").await;
+    let prompts = model.questions.lock().unwrap().clone();
+    assert_eq!(prompts.len(), 2);
+    for prompt in prompts {
+        assert!(prompt.contains("Read up to: 60% of the book"), "{prompt}");
+        assert!(!prompt.contains("secret"));
+    }
+}
+
+#[tokio::test]
+async fn a_question_of_an_older_app_uses_the_saved_place() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let place = json!({ "unit": "u", "start": 5, "end": 9, "quote": "secret" });
+    app.put("progress", "b", &json!({ "place": place, "progress": 0.4 }))
+        .unwrap();
+    let old =
+        json!({ "id": "old", "bookId": "b", "question": "Why?", "answer": "", "status": "failed", "createdAt": 1 });
+    app.put("qa", "old", &old).unwrap();
+    call(&app, "ai.retry", json!({ "id": "old" })).await;
+    wait_text(&app).await;
+    let prompt = model.questions.lock().unwrap()[0].clone();
+    assert!(
+        prompt.contains("Read up to: 40% of the book") && !prompt.contains("secret"),
+        "{prompt}"
+    );
+}
+
+#[tokio::test]
 async fn a_phone_stops_the_answer_on_the_computer() {
     let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
     let (phone, mac) = (start(dir.path(), "phone"), start(dir.path(), "mac"));

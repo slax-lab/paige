@@ -102,8 +102,11 @@
   font-family: var(--book-font-latin);
 }
 
+/* Never use a height that depends on the box around it. When the grid of the page finds its size, that height is 0 for a
+   moment, and Chromium never ends the layout of a table in a column without a height. A very low window has the same effect,
+   so there is always space for some lines. */
 [data-mode="paged"] .book-text {
-  height: 100%;
+  height: max(var(--page-height, 100vh), calc(var(--reader-top) + var(--reader-bottom) + 6em));
   padding-block: var(--reader-top) var(--reader-bottom);
   column-width: calc(var(--page-width) - 2 * var(--page-margin));
   column-gap: calc(2 * var(--page-margin));

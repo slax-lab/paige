@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { AiRoute, Events, Place, Question } from "../commands";
+import type { AiRoute, Events, Place, Question, ReadingPoint } from "../commands";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { Markdown } from "./Markdown";
@@ -22,8 +22,13 @@ function keepDraft(bookId: string, draft: string) {
   drafts.set(bookId, draft);
 }
 
-/** The panel for questions in the reader. `place` is the selected text. */
-export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place: Place) => void }) {
+/** The panel for questions in the reader. `place` is the selected text, and `here` is the page. */
+export function AskPanel(props: {
+  bookId: string;
+  place?: Place;
+  here?: ReadingPoint;
+  onGoTo: (place: Place) => void;
+}) {
   const text = useText(texts);
   const { bookId, place } = props;
   const [draft, setDraft] = useState(drafts.get(bookId) ?? "");
@@ -50,7 +55,7 @@ export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place:
     setSending(true);
     setError(undefined);
     try {
-      await call("ai.ask", { bookId, place, question });
+      await call("ai.ask", { bookId, place, here: props.here, question });
       change("");
       await questions.reload();
     } catch (reason) {

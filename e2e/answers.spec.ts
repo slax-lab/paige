@@ -119,6 +119,8 @@ test("a question waits until the computer comes back", async ({ page, device, se
   await expect(answer).toContainText("因为它很小心。", { timeout: 50_000 });
   await expect(answer).toContainText("Test computer · 127.0.0.1");
   expect(model.prompts).toHaveLength(1);
+  // The user turned no page before the question.
+  expect(model.prompts[0]).toContain("Read up to: 一 (");
 });
 
 test.describe("with a trial", () => {

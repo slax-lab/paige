@@ -126,7 +126,7 @@ test("a question without selected text says that it is about the whole book", as
   await page.keyboard.press("Enter");
   await expect(page.locator(".learn-question")).toContainText("线弯，但没有断。");
   const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
-  for (const text of ["这本书讲什么？", "蜗牛过桥"]) expect(prompt).toContain(text);
+  for (const text of ["这本书讲什么？", "蜗牛过桥", "Chapter: 二 上桥", "Read up to: 二 上桥 ("]) expect(prompt).toContain(text);
   expect(prompt).not.toContain("蜗牛缩进壳里");
 });
 
