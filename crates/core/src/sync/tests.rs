@@ -393,6 +393,22 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
     until("the book", || content(&a, &file).as_ref() == Some(&bytes)).await;
 }
 
+#[tokio::test]
+async fn only_old_downloads_are_removed() {
+    let world = World::new().await;
+    let a = world.device("a", true);
+    world.sign_in(&a, EMAIL).await;
+    let (file, _) = add_book(&a, 10);
+    let path = file_path(&a.app, &file).unwrap();
+    // The library writes a new file under this name first.
+    let import = path.with_extension("ThreadId(1).part");
+    let download = path.with_file_name("0".repeat(64)).with_extension(books::PART);
+    std::fs::write(&import, "x").unwrap();
+    std::fs::write(&download, "x").unwrap();
+    assert!(books::missing(&a.app).unwrap().is_empty());
+    assert!(import.exists() && !download.exists());
+}
+
 /// The titles of the books on the shelf, in a fixed order.
 fn shelf(device: &Device) -> Vec<String> {
     let books = device.app.store().unwrap().list::<BookRecord>("book").unwrap();

@@ -12,7 +12,8 @@ use crate::library::{BookRecord, file_path};
 use crate::{App, Error, Result};
 
 const MAX_BOOK: u64 = 1024 * 1024 * 1024;
-const PART: &str = "part";
+/// Not `part`, because the library uses it for its own temporary files.
+pub const PART: &str = "download";
 
 /// The files that this device needs. Removes parts of downloads that nobody needs any more.
 pub fn missing(app: &App) -> Result<Vec<String>> {
@@ -58,13 +59,20 @@ pub async fn download(app: &App, connection: &Connection, file: &str) -> Result<
         tokio::fs::remove_file(&part).await?;
         return Err(bad());
     }
-    while done < size {
-        let limit = (size - done).min(256 * 1024) as usize;
-        let chunk = quiet(REPLY_LIMIT, input.read_chunk(limit)).await?.map_err(gone)?;
-        let chunk = chunk.ok_or_else(|| gone(()))?;
-        output.write_all(&chunk).await?;
-        done += chunk.len() as u64;
-    }
+    let copy = async {
+        while done < size {
+            let limit = (size - done).min(256 * 1024) as usize;
+            let chunk = quiet(REPLY_LIMIT, input.read_chunk(limit)).await?.map_err(gone)?;
+            let chunk = chunk.ok_or_else(|| gone(()))?;
+            output.write_all(&chunk).await?;
+            done += chunk.len() as u64;
+        }
+        Ok(())
+    };
+    let copied: Result<()> = copy.await;
+    // A write of this file continues in the background. The next try reads the length, so it must not start before.
+    output.flush().await?;
+    copied?;
     output.sync_all().await?;
     drop(output);
 
