@@ -672,6 +672,10 @@
   max-width: 760px;
 }
 
+.library-online + :is(.library-step, .library-online) {
+  margin-top: var(--gap-4);
+}
+
 .library-result {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
