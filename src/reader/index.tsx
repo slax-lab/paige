@@ -49,6 +49,15 @@ const fonts = {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
 
+/** The box can still move in the direction of the wheel. */
+function canScroll(box: Element, { deltaX, deltaY }: WheelEvent): boolean {
+  const more = (delta: number, position: number, size: number, visible: number) =>
+    delta < 0 ? position > 1 : delta > 0 && position + visible < size - 1;
+  return Math.abs(deltaX) > Math.abs(deltaY)
+    ? more(deltaX, box.scrollLeft, box.scrollWidth, box.clientWidth)
+    : more(deltaY, box.scrollTop, box.scrollHeight, box.clientHeight);
+}
+
 /**
  * `place` changes when the user opens a note or a question from another page.
  * `recap` opens the panel of the chapter, so a new user sees the recap first.
@@ -604,8 +613,15 @@ function OpenBook(props: {
     };
     // A trackpad sends many events for one movement. Only the first one turns the page.
     let quiet = 0;
+    let inBox = Number.NEGATIVE_INFINITY;
     const wheel = (event: WheelEvent) => {
       if (event.ctrlKey) return;
+      // A table that is wider than the page scrolls first. At its end, the wheel turns the page after a short pause.
+      const box = event.target instanceof Element && event.target.closest(".reader-wide");
+      if (box && (canScroll(box, event) || event.timeStamp - inBox < 180)) {
+        inBox = event.timeStamp;
+        return;
+      }
       event.preventDefault();
       const distance = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
       const next = event.timeStamp - quiet > 180;

@@ -9,7 +9,15 @@ export default defineConfig({
   reporter: "line",
   use: { locale: "zh-CN" },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "desktop",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Chromium lays out in the real pixels of the screen. `deviceScaleFactor` does not change that, but this option does.
+        // Without it, the tests do not see faults that only a fine screen has, such as a table that never ends.
+        launchOptions: { args: ["--force-device-scale-factor=2"] },
+      },
+    },
     // WebKit is the engine of macOS, iOS and Linux.
     { name: "phone", use: { ...devices["iPhone 15"] } },
   ],
