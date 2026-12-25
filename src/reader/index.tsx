@@ -124,7 +124,8 @@ function OpenBook(props: {
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine>(null);
   const [position, setPosition] = useState<Position>();
-  const [bars, setBars] = useState(false);
+  // A new user sees the toolbar first, and with it the way back to the shelf.
+  const [bars, setBars] = useState(props.recap === true);
   const [panel, setPanel] = useState<PanelName | undefined>(props.recap ? "chapter" : undefined);
   const [popup, setPopup] = useState<Popup>();
   const [asked, setAsked] = useState<Place>();
@@ -264,7 +265,7 @@ function OpenBook(props: {
 
   const remember = useCallback(() => {
     const { position } = latest.current;
-    const here = position && engine.current?.place(position.start);
+    const here = position && (engine.current?.held() ?? engine.current?.place(position.start));
     if (!here) return;
     setHistory((old) => [...old.slice(-19), here]);
     setTurnsAfterJump(0);
@@ -673,7 +674,10 @@ function OpenBook(props: {
       if (mark.style === "question") return ask(mark.place);
       return setPopup({ type: "highlight", id: mark.id, anchor: { left: x, right: x, top: y - 12, bottom: y + 12 } });
     }
-    if (image && image.naturalWidth > 80 && !image.classList.contains("reader-broken")) {
+    // A cover fills the page, so a click on it is a click on the page. While the toolbar is open, a click opens the picture.
+    const isPage = !bars && image?.closest(".reader-picture");
+    if (image && !isPage && image.naturalWidth > 80 && !image.classList.contains("reader-broken")) {
+      setBars(false);
       return setPopup({ type: "image", src: image.src, alt: image.alt });
     }
 
@@ -873,6 +877,7 @@ function OpenBook(props: {
             draft={popup.draft}
             failed={popup.failed}
             color={popup.color ?? popup.highlight?.color ?? lastColor.current}
+            savedColor={popup.highlight?.color}
             onDraft={(note, color) => drafts.keep({ id: popup.highlight?.id, place: popup.place, color, note })}
             onSave={(note, color) => saveNote(popup, note, color)}
             onClose={() => setPopup(undefined)}
@@ -986,7 +991,8 @@ function ProgressBar(props: {
   const shown = dragged ?? value;
 
   const titleAt = (progress: number) => {
-    const target = Math.min(total - 1, progress * total);
+    // A part of 1 is not exact, so without rounding the start of a chapter can belong to the chapter before it.
+    const target = Math.min(total - 1, Math.round(progress * total));
     let found = detail.units[0];
     for (const unit of detail.units) if ((starts.get(unit.unit) ?? 0) <= target) found = unit;
     if (!found) return "";
