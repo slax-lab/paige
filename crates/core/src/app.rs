@@ -4,11 +4,11 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::runtime::Handle;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 use crate::account::AccountState;
+use crate::store::now_ms;
 use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
@@ -55,6 +55,8 @@ struct Opening {
     number: u64,
     state: AccountState,
     store: Option<Arc<Store>>,
+    /// `true` after the start of the background work.
+    working: bool,
 }
 
 struct Inner {
@@ -66,6 +68,7 @@ struct Inner {
     openings: watch::Sender<u64>,
     accounts: account::Accounts,
     ai: ai::State,
+    learn: learn::State,
     stand_ins: RwLock<Arc<StandIns>>,
 }
 
@@ -85,6 +88,7 @@ impl App {
                 openings: watch::channel(0).0,
                 accounts: account::Accounts::default(),
                 ai: ai::State::default(),
+                learn: learn::State::default(),
                 stand_ins: RwLock::default(),
             }),
             opening: None,
@@ -140,6 +144,15 @@ impl App {
 
     pub(crate) fn accounts(&self) -> &account::Accounts {
         &self.inner.accounts
+    }
+
+    pub(crate) fn learn(&self) -> &learn::State {
+        &self.inner.learn
+    }
+
+    /// The time in milliseconds for the review schedule. Tests can move it.
+    pub(crate) fn now(&self) -> u64 {
+        now_ms() + self.stand_ins().clock_ahead.as_millis() as u64
     }
 
     /// The replacements for outside services in tests.
@@ -244,7 +257,6 @@ impl App {
             // No command can reach this account yet. A storage problem shows again at the next command.
             let _ = ai::recover(store, device_id);
         }
-        let is_open = store.is_some();
         let mut opening = self.opening_mut();
         let number = opening.number + 1;
         let old = std::mem::replace(
@@ -253,6 +265,7 @@ impl App {
                 number,
                 state: state.clone(),
                 store,
+                working: false,
             },
         );
         // The lock stays until here, so this cannot stop a question of the new account.
@@ -267,10 +280,30 @@ impl App {
             opening: Some(number),
         };
         app.emit("account.changed", state);
-        if is_open && Handle::try_current().is_ok() {
-            app.spawn(ai::watch(app.clone()));
+        if self.accounts().is_started() {
+            app.start_work();
         }
         app
+    }
+
+    /// Starts the work that runs while an account is open. A second call does nothing.
+    pub(crate) fn start_work(&self) {
+        let mut opening = self.opening_mut();
+        let Some(store) = opening
+            .store
+            .clone()
+            .filter(|_| self.owns(&opening) && !opening.working)
+        else {
+            return;
+        };
+        opening.working = true;
+        let app = Self {
+            inner: self.inner.clone(),
+            opening: Some(opening.number),
+        };
+        drop(opening);
+        app.spawn(ai::watch(app.clone()));
+        app.spawn(learn::install(app.clone(), store));
     }
 
     pub fn account(&self) -> AccountState {

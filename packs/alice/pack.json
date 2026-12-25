@@ -1,0 +1,1105 @@
+{
+  "id": "alice",
+  "title": "Alice’s Adventures in Wonderland",
+  "author": "Lewis Carroll",
+  "language": "en",
+  "version": 1,
+  "source": "The text follows the Macmillan edition of 1866 in the proofread transcription of Wikisource, compared with Project Gutenberg eBook 11 and the edition of 1907 with pictures by Charles Robinson. Lewis Carroll died in 1898, and the text is in the public domain. The recaps, ideas and exercises were written for Paige.",
+  "startChapter": "ch01",
+  "chapters": [
+    {
+      "id": "ch01",
+      "title": "Down the Rabbit-Hole",
+      "units": [
+        "text/ch01.xhtml"
+      ],
+      "recap": "",
+      "ideas": [
+        {
+          "title": "Curiosity is faster than caution",
+          "text": "Alice sees something she has never seen before, and she runs. The question of how to get back comes only after the fall. The whole book starts from this one quick choice, and Carroll tells it without scolding her.",
+          "quote": "never once considering how in the world she was to get out again"
+        },
+        {
+          "title": "In a dream, strange things feel normal",
+          "text": "A rabbit talks, and Alice thinks nothing of it. The narrator says that she wondered about it only later. Watch for this in every chapter: the reader sees that something is odd before Alice does.",
+          "quote": "at the time it all seemed quite natural"
+        },
+        {
+          "title": "A good rule can be used badly",
+          "text": "Alice looks for the word “poison” before she drinks. That is careful. But she then treats a bottle without the word as a safe bottle, and the rule never said that. Carroll likes people who follow a rule exactly and still miss its point.",
+          "quote": "it is almost certain to disagree with you, sooner or later"
+        },
+        {
+          "title": "Alice is her own company",
+          "text": "She gives herself advice, scolds herself and plays against herself. When she is alone, these two voices let us hear her think. They also prepare a question that will grow: which of the two is really Alice?",
+          "quote": "this curious child was very fond of pretending to be two people"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch01-1",
+          "type": "choice",
+          "question": "The Rabbit speaks, and Alice stays where she is. What makes her jump to her feet?",
+          "options": [
+            "It calls her by her own name",
+            "It takes a watch out of its pocket",
+            "It drops a glove beside her",
+            "It says that she is too late"
+          ],
+          "answer": 1,
+          "explanation": "Hearing a rabbit talk “seemed quite natural” to her. The watch and the waistcoat-pocket are what she has never seen before. Carroll makes us smile by letting her be surprised at the smaller wonder.",
+          "quote": "she had never before seen a rabbit with either a waistcoat-pocket, or a watch to take out of it"
+        },
+        {
+          "id": "alice-ch01-2",
+          "type": "choice",
+          "question": "Alice decides that the bottle is safe to taste. What is the weak point in her thinking?",
+          "options": [
+            "She trusts the bottle because the Rabbit left it",
+            "She has never heard that poison is dangerous",
+            "She reads the word “poison” and ignores it",
+            "She takes a missing warning as proof of safety"
+          ],
+          "answer": 3,
+          "explanation": "Her rule says that a bottle marked “poison” is dangerous. It says nothing about bottles without a mark. She moves from “no warning” to “no danger”, and that step is not safe.",
+          "quote": "However, this bottle was not marked “poison,” so Alice ventured to taste it"
+        },
+        {
+          "id": "alice-ch01-3",
+          "type": "choice",
+          "question": "Alice says that she would not say anything even if she fell off the top of the house. The narrator adds: “Which was very likely true.” What is the joke?",
+          "options": [
+            "After such a fall she could not say anything at all",
+            "Nobody at home would listen to such a story",
+            "The house is so low that a fall would not hurt",
+            "She is so proud that she always hides her pain"
+          ],
+          "answer": 0,
+          "explanation": "Alice means that she would be too brave to complain. The narrator agrees with her words for a darker reason: a person who falls from a roof may never speak again.",
+          "quote": "Why, I wouldn’t say anything about it, even if I fell off the top of the house!"
+        },
+        {
+          "id": "alice-ch01-4",
+          "type": "open",
+          "question": "While she falls, Alice talks about “Latitude” and “Longitude”. What does this moment show about the way she has learned things at school?",
+          "answer": "She remembers impressive words and likes to say them, but she does not know what they mean. She even practises them with no one there to listen. Carroll is laughing gently at lessons that teach children to repeat words instead of understanding them.",
+          "explanation": "A good answer uses both facts from the text: she has “not the slightest idea” what the words mean, and she likes their sound. The step from Alice to schools in general is an interpretation, but the later chapters support it.",
+          "quote": "she thought they were nice grand words to say"
+        }
+      ]
+    },
+    {
+      "id": "ch02",
+      "title": "The Pool of Tears",
+      "units": [
+        "text/ch02.xhtml"
+      ],
+      "recap": "Alice followed a white rabbit down a deep hole and landed in a long hall with locked doors. A small golden key opens a door to a beautiful garden, but the door is only fifteen inches high. A drink made her too small to reach the key, which she had left on the glass table. Then she found a little cake with the words “EAT ME” and ate all of it.",
+      "ideas": [
+        {
+          "title": "If I change, am I still me?",
+          "text": "Alice has already changed size twice today. She asks the question seriously, and she tries to answer it like a scientist: she compares herself with other children and tests her memory. The question will follow her through the book.",
+          "quote": "Who in the world am I? Ah, that’s the great puzzle!"
+        },
+        {
+          "title": "A lesson turned upside down",
+          "text": "Children in Carroll’s time learned a poem by Isaac Watts about a busy bee that uses every hour well. In Alice’s mouth the good bee becomes a crocodile that smiles and waits for its dinner. Readers of the time heard the well-known poem behind the wrong one.",
+          "quote": "With gently smiling jaws!"
+        },
+        {
+          "title": "Seeing from the other side",
+          "text": "Alice loves her cat, so she offers the Mouse the nicest thing she can think of. She means well, and she still frightens it. The Mouse asks the question that she forgot to ask herself.",
+          "quote": "Would you like cats if you were me?"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch02-1",
+          "type": "choice",
+          "question": "Alice tries multiplication, capital cities and a poem. Why does she do this?",
+          "options": [
+            "She is afraid of a lesson that waits for her at home",
+            "She wants the Rabbit to hear her and to come back",
+            "She thinks that her knowledge will show who she is",
+            "She hopes that the right answer will make her small"
+          ],
+          "answer": 2,
+          "explanation": "She has just asked whether she was “changed for Mabel”, who “knows such a very little”. If she still knows her lessons, she must still be Alice. When every answer comes out wrong, she concludes that she is Mabel.",
+          "quote": "I’ll try if I know all the things I used to know."
+        },
+        {
+          "id": "alice-ch02-2",
+          "type": "choice",
+          "question": "In the poem, the crocodile “welcomes little fishes in”. What makes this line both funny and dark?",
+          "options": [
+            "Friendly words describe an animal that is eating",
+            "The fishes are guests who live in its mouth",
+            "The crocodile is too lazy to look for any food",
+            "Alice is sorry for the fishes and starts to cry"
+          ],
+          "answer": 0,
+          "explanation": "“Cheerfully”, “neatly”, “welcomes” and “gently smiling” are words for a good host. The fishes, however, swim into a pair of jaws. The poem never says this openly, and the gap between the words and the facts is the joke.",
+          "quote": "And welcomes little fishes in"
+        },
+        {
+          "id": "alice-ch02-3",
+          "type": "choice",
+          "question": "Alice offends the Mouse with her cat, and then again with a dog. What is the cause?",
+          "options": [
+            "She wants to scare it, so that it shows the way",
+            "She does not believe that a mouse can be hurt",
+            "She speaks French, which the Mouse dislikes",
+            "She praises them and forgets what a mouse feels"
+          ],
+          "answer": 3,
+          "explanation": "To Alice, a cat that is “a capital one for catching mice” and a dog that “kills all the rats” are good and useful animals. She sees her mistake each time only after she has spoken. She begs its pardon, so she does not mean to hurt it.",
+          "quote": "she’s such a capital one for catching mice"
+        },
+        {
+          "id": "alice-ch02-4",
+          "type": "open",
+          "question": "Alice calls herself “a great girl like you”, and the narrator adds that “she might well say this”. Explain the two meanings of “great” here.",
+          "answer": "Alice repeats what adults say to a child: a big girl, old enough to know better, should not cry. The narrator thinks of the other meaning. At this moment she is more than nine feet high, so she is great in size.",
+          "explanation": "Carroll often puts his joke in brackets, where the narrator speaks to the reader over Alice’s head. The sentence is an ordinary scolding, and it is also exactly true.",
+          "quote": "“You ought to be ashamed of yourself,” said Alice, “a great girl like you,” (she might well say this,)"
+        }
+      ]
+    },
+    {
+      "id": "ch03",
+      "title": "A Caucus-Race and a Long Tale",
+      "units": [
+        "text/ch03.xhtml"
+      ],
+      "recap": "Alice grew to more than nine feet and cried until her tears made a pool. The White Rabbit ran away from her and dropped his gloves and fan. The fan made her shrink, and she fell into her own tears. There she met a mouse, and she upset it twice with stories about a cat and a dog. The Mouse promised to tell her why it hates them, and a crowd of wet animals swam to the shore.",
+      "ideas": [
+        {
+          "title": "One word, two worlds",
+          "text": "The Mouse promises to make everyone dry, and then recites the dullest history it knows. “Dry” means “not wet”, and it also means “boring”. Many jokes in this book work this way: one speaker uses the first meaning, and the world answers with the second.",
+          "quote": "This is the driest thing I know."
+        },
+        {
+          "title": "A race that nobody can lose",
+          "text": "There is no start, no finish and no order, and still everyone runs hard and wants a prize. A caucus is a meeting of a political party. Many readers therefore see a joke about politics here, but the story itself does not explain the word.",
+          "quote": "Everybody has won, and all must have prizes."
+        },
+        {
+          "title": "Listening with your own thoughts",
+          "text": "The Mouse says “tale”, and Alice looks at its tail. It says “not”, and she hears “knot”. She is not stupid. She is following her own picture while someone else is talking, and the Mouse feels it at once.",
+          "quote": "You are not attending!"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch03-1",
+          "type": "choice",
+          "question": "The Mouse reads “the driest thing” it knows, and Alice stays as wet as before. Why was the plan bound to fail?",
+          "options": [
+            "It stops before it reaches the driest part",
+            "The birds make too much noise to hear it",
+            "Its words are dry only because they are dull",
+            "The story is so sad that everybody cries"
+          ],
+          "answer": 2,
+          "explanation": "A dry speech is a boring one. The Mouse treats the word as if a boring speech could dry feathers and fur. Alice reports the result plainly: it does not dry her at all.",
+          "quote": "“As wet as ever,” said Alice in a melancholy tone"
+        },
+        {
+          "id": "alice-ch03-2",
+          "type": "choice",
+          "question": "After the race everyone asks: “But who has won?” Why can nobody give a normal answer?",
+          "options": [
+            "The runners are too tired to remember the order",
+            "They all started and stopped when they liked",
+            "The Dodo forgot to watch the end of the race",
+            "The course was too long for most of the birds"
+          ],
+          "answer": 1,
+          "explanation": "To name a winner, you need a common start and a finish. This race has neither. The Dodo thinks for a long time, and then gives the only answer that fits such a race.",
+          "quote": "they began running when they liked, and left off when they liked"
+        },
+        {
+          "id": "alice-ch03-3",
+          "type": "choice",
+          "question": "What is strange about the prize that Alice receives?",
+          "options": [
+            "It is worth more than all the comfits",
+            "It was meant for the Dodo, who had won",
+            "It is too small for her to pick up",
+            "It was her own thimble a moment before"
+          ],
+          "answer": 3,
+          "explanation": "The Dodo asks what else is in her pocket, takes the thimble, and solemnly gives it back to her. Nothing has changed except the ceremony. Alice finds it absurd, but the others look so serious that she does not laugh.",
+          "quote": "We beg your acceptance of this elegant thimble"
+        },
+        {
+          "id": "alice-ch03-4",
+          "type": "choice",
+          "question": "The Mouse cries “I had not!” and Alice offers to undo a knot. What has happened in her mind?",
+          "options": [
+            "She is still thinking of the Mouse’s bent tail",
+            "She can see that the tail is tied to a branch",
+            "She wants to laugh at the way the Mouse speaks",
+            "She has understood it, but wants to change the subject"
+          ],
+          "answer": 0,
+          "explanation": "Alice has been following the bends of the tail, not the story. She has just said that the Mouse “had got to the fifth bend”. In that picture, “knot” makes sense. She offers help, so she is not mocking the Mouse.",
+          "quote": "you had got to the fifth bend, I think?"
+        },
+        {
+          "id": "alice-ch03-5",
+          "type": "open",
+          "question": "The Dodo says: “I move that the meeting adjourn, for the immediate adoption of more energetic remedies.” Say this in simple words. What is the Eaglet’s complaint?",
+          "answer": "In simple words: “Let us stop talking and do something more active at once.” The Eaglet complains that it cannot understand the long words, and it suspects that the Dodo does not understand them either. It uses them to sound important.",
+          "explanation": "Compare the Dodo’s second try: the best thing to get them dry would be a race. One short sentence does the work. Carroll shows that difficult language can hide a simple idea, or no idea.",
+          "quote": "I don’t know the meaning of half those long words, and, what’s more, I don’t believe you do either!"
+        }
+      ]
+    },
+    {
+      "id": "ch04",
+      "title": "The Rabbit Sends in a Little Bill",
+      "units": [
+        "text/ch04.xhtml"
+      ],
+      "recap": "The Mouse tried to dry the wet animals with a dull history lesson, and then the Dodo held a race that everyone won. Alice gave out her sweets as prizes and got her own thimble as hers. The Mouse began its sad story, but Alice misunderstood it and it walked away. When she spoke about her cat Dinah, the birds left too. Alone again, she heard small footsteps.",
+      "ideas": [
+        {
+          "title": "Fear can outlive its reason",
+          "text": "Alice shakes when the Rabbit comes up the stairs, although she now fills the whole room. She is used to being the small one who obeys. The habit is stronger than the fact, and only the narrator notices.",
+          "quote": "quite forgetting that she was now about a thousand times as large as the Rabbit, and had no reason to be afraid of it"
+        },
+        {
+          "title": "Two ways to grow up",
+          "text": "Alice is “grown up” because she touches the ceiling. She has not become an adult. She enjoys the thought of never being old, and then sees the price: she would have lessons for ever.",
+          "quote": "at least there’s no room to grow up any more here"
+        },
+        {
+          "title": "There is always a Bill",
+          "text": "Everybody gives orders, and one small lizard has to do the dangerous job. Alice sees the unfairness clearly. Then she kicks him up the chimney herself.",
+          "quote": "Why, they seem to put everything upon Bill!"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch04-1",
+          "type": "choice",
+          "question": "The Rabbit takes Alice for his housemaid. Why does she run to his house instead of correcting him?",
+          "options": [
+            "She wants to see how a rabbit lives indoors",
+            "She hopes to find the key to the garden there",
+            "She thinks for a moment that she is Mary Ann",
+            "His angry order frightens her into obeying"
+          ],
+          "answer": 3,
+          "explanation": "The text gives the reason: she is “so much frightened” that she runs off without explaining. Only while she runs does she think about his mistake. She still knows quite well that she is not Mary Ann.",
+          "quote": "Alice was so much frightened that she ran off at once in the direction it pointed to"
+        },
+        {
+          "id": "alice-ch04-2",
+          "type": "choice",
+          "question": "Alice trembles when she hears the Rabbit on the stairs. Why is this funny?",
+          "options": [
+            "The Rabbit is coming to thank her politely",
+            "She is far bigger than the animal she fears",
+            "The Rabbit is afraid too, and shakes the stairs",
+            "She has locked the door and forgotten about it"
+          ],
+          "answer": 1,
+          "explanation": "She trembles “till she shook the house”, which only a giant can do. The proof of her size and the proof of her fear are the same movement.",
+          "quote": "she trembled till she shook the house"
+        },
+        {
+          "id": "alice-ch04-3",
+          "type": "choice",
+          "question": "Alice says “but I’m grown up now” in a sorrowful tone. What does she really mean?",
+          "options": [
+            "She has decided to live alone and to write books",
+            "She has spent many years inside the little house",
+            "Her body is big, but her life has not moved on",
+            "She knows enough now and needs no more lessons"
+          ],
+          "answer": 2,
+          "explanation": "She had planned to write a book “when I grow up”. Now she has grown as far as the room allows, and nothing else has changed. She even worries that she may stay a child with lessons to learn.",
+          "quote": "And when I grow up, I’ll write one—but I’m grown up now"
+        },
+        {
+          "id": "alice-ch04-4",
+          "type": "choice",
+          "question": "The pebbles turn into cakes. How does Alice decide that she should eat one?",
+          "options": [
+            "It must change her size, and she cannot get larger",
+            "The pebbles were small, so the cakes make you small",
+            "She has eaten the same cakes before and knows them",
+            "The Rabbit wants her to leave, so he must have sent help"
+          ],
+          "answer": 0,
+          "explanation": "She reasons in two steps. Food here always changes her size. A larger size is impossible in this room, so the change must go the other way. The first step comes from experience, and the second from logic.",
+          "quote": "as it can’t possibly make me larger, it must make me smaller, I suppose"
+        },
+        {
+          "id": "alice-ch04-5",
+          "type": "open",
+          "question": "Alice meets a puppy and calls it “Poor little thing!” What is odd about these words, and what does the scene show about size?",
+          "answer": "The puppy is enormous compared with Alice, who is now very small. It could trample her or eat her. She uses the words that a girl normally uses to a puppy, although their sizes have changed places. What is harmless play for a big creature can be dangerous for a small one.",
+          "explanation": "Look at the comparison in the text: she feels as if she is playing with a cart-horse. When she is safe again, she calls it “a dear little puppy”. Her feelings about puppies did not change, only her size did.",
+          "quote": "thinking it was very like having a game of play with a cart-horse"
+        }
+      ]
+    },
+    {
+      "id": "ch05",
+      "title": "Advice from a Caterpillar",
+      "units": [
+        "text/ch05.xhtml"
+      ],
+      "recap": "The Rabbit took Alice for his maid and sent her to his house. There she drank from a bottle and grew until she filled the room. The Rabbit and his helpers tried to get her out, and she kicked Bill the Lizard up the chimney. Cakes made her small again, and she ran into a wood. She now wants to reach her right size and then the garden. On a mushroom sits a large blue caterpillar.",
+      "ideas": [
+        {
+          "title": "The shortest question is the hardest",
+          "text": "“Who are you?” is a normal thing to ask a stranger. Today Alice cannot answer it. She knows who she was this morning, but she is no longer sure that this is enough.",
+          "quote": "I know who I was when I got up this morning, but I think I must have been changed several times since then."
+        },
+        {
+          "title": "Your normal is not my normal",
+          "text": "Alice calls three inches a wretched height. The Caterpillar is three inches high and finds it perfect. Neither of them is wrong about the number. They measure from different places.",
+          "quote": "It is a very good height indeed!"
+        },
+        {
+          "title": "A wise old man who stands on his head",
+          "text": "The poem that Alice should recite is by Robert Southey. In it a calm old man explains that he lived a careful life. Alice’s old man does somersaults and loses his patience. The shape of the lesson stays, and the lesson has disappeared.",
+          "quote": "And yet you incessantly stand on your head"
+        },
+        {
+          "title": "How to prove anything",
+          "text": "The Pigeon knows that serpents eat eggs. Alice eats eggs, so she must be a serpent. The argument sounds neat, and that is why it is worth a slow second look.",
+          "quote": "if they do, why then they’re a kind of serpent"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch05-1",
+          "type": "choice",
+          "question": "Alice calls three inches “such a wretched height”. What does she overlook?",
+          "options": [
+            "The mushroom has two different sides",
+            "Her listener is exactly as tall as that",
+            "She chose this height for herself earlier",
+            "She is really much taller than she thinks"
+          ],
+          "answer": 1,
+          "explanation": "Alice judges by the size that she is used to. The Caterpillar rears itself up, exactly three inches high, and is offended. She then wishes that the creatures “wouldn’t be so easily offended”, so she has not quite seen her part in it.",
+          "quote": "(it was exactly three inches high)"
+        },
+        {
+          "id": "alice-ch05-2",
+          "type": "choice",
+          "question": "The Pigeon says that little girls are serpents if they eat eggs. Which argument makes the same mistake?",
+          "options": [
+            "All cats are animals. Tom is a cat. So Tom is an animal.",
+            "No cat can fly. Tom can fly. So Tom is not a cat.",
+            "Every cat likes fish. Tom is a cat. So Tom likes fish.",
+            "Cats drink milk. Tom drinks milk. So Tom is a cat."
+          ],
+          "answer": 3,
+          "explanation": "The Pigeon finds one thing that serpents and girls share, and concludes that they are the same. Tom may drink milk and be a boy. In the other three arguments the conclusion really follows from the first two sentences.",
+          "quote": "but little girls eat eggs quite as much as serpents do, you know"
+        },
+        {
+          "id": "alice-ch05-3",
+          "type": "choice",
+          "question": "In the poem the young man asks his father one question after another. What troubles him?",
+          "options": [
+            "His father’s tricks do not fit his age",
+            "His father has become weak and ill",
+            "His father refuses to say how old he is",
+            "His father wants him to study the law"
+          ],
+          "answer": 0,
+          "explanation": "Each question names something surprising for an old man: he stands on his head, turns somersaults, eats a goose with its bones, and balances an eel. The son repeats “You are old” because he expects a quiet father.",
+          "quote": "Do you think, at your age, it is right?"
+        },
+        {
+          "id": "alice-ch05-4",
+          "type": "choice",
+          "question": "Alice tells the Pigeon that she is a little girl, and she says it “rather doubtfully”. Why?",
+          "options": [
+            "She is telling a lie and fears the Pigeon",
+            "She thinks that the Pigeon cannot hear her",
+            "So many changes have made her unsure of it",
+            "She has just seen that she has a serpent’s skin"
+          ],
+          "answer": 2,
+          "explanation": "The narrator says that she remembers the number of changes of that day. The Caterpillar’s question is still working in her. This time she does give an answer, although a weak one.",
+          "quote": "as she remembered the number of changes she had gone through that day"
+        },
+        {
+          "id": "alice-ch05-5",
+          "type": "open",
+          "question": "Alice reminds the Caterpillar that it will become a chrysalis and then a butterfly. Why is this a good argument? Why does it fail?",
+          "answer": "She wants the Caterpillar to understand her confusion, so she looks for something similar in its own life. It will also change its whole body. The argument fails because the Caterpillar does not find such a change strange. It answers: “Not a bit.”",
+          "explanation": "Alice does here what she failed to do with the Mouse: she tries to see the matter from the other side. Her last reply is wise too. She admits that its feelings may be different, and speaks only for herself.",
+          "quote": "but when you have to turn into a chrysalis—you will some day, you know—and then after that into a butterfly"
+        }
+      ]
+    },
+    {
+      "id": "ch06",
+      "title": "Pig and Pepper",
+      "units": [
+        "text/ch06.xhtml"
+      ],
+      "recap": "A caterpillar asked Alice who she was, and she could not give a clear answer. It told her that one side of the mushroom makes her taller and the other side makes her shorter. A bite gave her a very long neck, and a pigeon took her for a serpent. With small bites she returned to her usual height. Then she made herself nine inches high, because she had come to a very small house.",
+      "ideas": [
+        {
+          "title": "First decide where you want to go",
+          "text": "Alice asks for the way without naming a place. The Cat does not tease her. It shows her that the question is incomplete. No one can give you directions if you have no destination.",
+          "quote": "That depends a good deal on where you want to get to"
+        },
+        {
+          "title": "A lullaby that teaches cruelty",
+          "text": "A popular poem of the time told parents to speak gently to their children. The Duchess sings the opposite and shakes the baby at every line. Sweet advice about children sounds different in a kitchen full of flying plates.",
+          "quote": "Speak roughly to your little boy,"
+        },
+        {
+          "title": "Mad compared with what?",
+          "text": "The Cat proves that it is mad by comparing itself with a dog. The proof looks complete. But it works only if you accept that dogs are the measure of a healthy mind.",
+          "quote": "we’re all mad here"
+        },
+        {
+          "title": "A grin with nobody behind it",
+          "text": "We can think of a grin alone, because language gives it its own noun. In life a grin always needs a face. Carroll taught mathematics and logic, and he enjoyed taking words exactly as they are.",
+          "quote": "but a grin without a cat!"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch06-1",
+          "type": "choice",
+          "question": "The Footman says that there is no use in knocking, because he is on the same side of the door as Alice. What is his point?",
+          "options": [
+            "A knock is a signal to somebody inside",
+            "The door has been open the whole time",
+            "The Duchess has told him to stay silent",
+            "It is rude to knock at such a small house"
+          ],
+          "answer": 0,
+          "explanation": "You knock so that a person on the other side opens the door. The Footman, who could open it, is outside too. His logic is correct, and it does not help Alice at all.",
+          "quote": "if you were inside, you might knock, and I could let you out, you know"
+        },
+        {
+          "id": "alice-ch06-2",
+          "type": "choice",
+          "question": "Alice does not much care where she goes. “Then it doesn’t matter which way you go,” says the Cat. What does its answer teach?",
+          "options": [
+            "All the paths in the wood lead to one place",
+            "It is safer to stay than to keep walking",
+            "Advice about the way needs a goal first",
+            "The Cat is lost and does not want to say so"
+          ],
+          "answer": 2,
+          "explanation": "The Cat takes her words exactly. If every place is equally good, every way is equally good. When she adds that she wants to get “somewhere”, it promises that she will, if she only walks long enough.",
+          "quote": "so long as I get somewhere"
+        },
+        {
+          "id": "alice-ch06-3",
+          "type": "choice",
+          "question": "The Cat proves that it is mad by comparing itself with a dog. Which hidden idea does the proof need?",
+          "options": [
+            "Dogs understand very well what they feel",
+            "Whoever acts differently from a dog is mad",
+            "A cat’s purr is the same sound as a growl",
+            "Alice has never yet seen a dog that was mad"
+          ],
+          "answer": 1,
+          "explanation": "From “a dog’s not mad” and “I do the opposite” the Cat jumps to “I’m mad”. That step needs the idea that a dog’s way is the only sane way. Alice questions a smaller point, the word “growling”, and leaves the big gap alone.",
+          "quote": "Now I growl when I’m pleased, and wag my tail when I’m angry. Therefore I’m mad."
+        },
+        {
+          "id": "alice-ch06-4",
+          "type": "choice",
+          "question": "Alice says that the creature is “a dreadfully ugly child” but “rather a handsome pig”. What is Carroll playing with?",
+          "options": [
+            "Alice has always liked pigs better than children",
+            "The fresh air has made the creature look prettier",
+            "Alice feels guilty and tries to say something nice",
+            "We judge the same face by what we expect it to be"
+          ],
+          "answer": 3,
+          "explanation": "The snout and the tiny eyes have not improved. Only the name has changed, from child to pig, and with it the standard. Alice then applies the idea to children she knows, which is less kind.",
+          "quote": "it would have made a dreadfully ugly child: but it makes rather a handsome pig, I think"
+        },
+        {
+          "id": "alice-ch06-5",
+          "type": "open",
+          "question": "The Cat’s grin stays after the Cat has gone. Why can this happen in a story but not in life?",
+          "answer": "A grin is not a thing. It is the shape of a face, so it cannot exist without the face. Language can separate them, because “grin” is a noun and can stand alone in a sentence. In a story, what can be said can also happen.",
+          "explanation": "Alice puts the puzzle well: a cat without a grin is ordinary, but a grin without a cat is not. Changing the order of the words changes an everyday fact into an impossible one. The next chapter plays with this kind of change again.",
+          "quote": "ending with the grin, which remained some time after the rest of it had gone"
+        }
+      ]
+    },
+    {
+      "id": "ch07",
+      "title": "A Mad Tea-Party",
+      "units": [
+        "text/ch07.xhtml"
+      ],
+      "recap": "At a small house Alice met a duchess, a cook who threw plates, and a baby that turned into a pig. She also met the Cheshire Cat, who can vanish and leave only its grin behind. The Cat told her that a Hatter and a March Hare live near by, and that both are mad. Alice chose the March Hare, and she made herself about two feet high before she went up to his house.",
+      "ideas": [
+        {
+          "title": "Word order carries meaning",
+          "text": "Alice thinks that “I mean what I say” and “I say what I mean” are the same. The others answer with examples that use the same words in a new order. Their manners are bad, but their logic is good.",
+          "quote": "‘I see what I eat’ is the same thing as ‘I eat what I see’!"
+        },
+        {
+          "title": "Time becomes a person",
+          "text": "We say that we waste time, beat time or kill time, and we do not think about the picture in these words. The Hatter does. For him Time is somebody who can be offended, and now he has to live with the result.",
+          "quote": "If you knew Time as well as I do"
+        },
+        {
+          "title": "A riddle without an answer",
+          "text": "When someone asks a riddle, we trust that there is an answer. The Hatter breaks this silent promise and does not feel guilty. Alice is annoyed because she played fairly.",
+          "quote": "I think you might do something better with the time"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch07-1",
+          "type": "choice",
+          "question": "The Hatter shows that a new word order can change the meaning. In which pair do the two sentences say different things?",
+          "options": [
+            "“No cat is a dog.” / “No dog is a cat.”",
+            "“I am older than you.” / “You are younger than I.”",
+            "“I read what I buy.” / “I buy what I read.”",
+            "“Alice met the Hare.” / “The Hare was met by Alice.”"
+          ],
+          "answer": 2,
+          "explanation": "You may read everything you buy and still borrow many other books. So the first sentence can be true while the second is false. In the other pairs, both sentences are always true together. The Hatter’s own examples work like the first pair.",
+          "quote": "you might just as well say that ‘I see what I eat’ is the same thing as ‘I eat what I see’!"
+        },
+        {
+          "id": "alice-ch07-2",
+          "type": "choice",
+          "question": "Why is it always six o’clock for the Hatter?",
+          "options": [
+            "Time is offended and does nothing he asks",
+            "The butter in his watch has stopped the works",
+            "The Queen has ordered that tea must never end",
+            "The March Hare has hidden the only other clock"
+          ],
+          "answer": 0,
+          "explanation": "The Queen said that his song was “murdering the time”. Since then Time refuses to help him, so it is always tea-time and nobody can wash the cups. The watch is a different joke: it shows the day of the month, and it is wrong for another reason.",
+          "quote": "he won’t do a thing I ask! It’s always six o’clock now."
+        },
+        {
+          "id": "alice-ch07-3",
+          "type": "choice",
+          "question": "Alice says that she cannot take “more” tea, because she has had none. The Hatter disagrees. Which two meanings do they use?",
+          "options": [
+            "“another cup” and “a stronger drink”",
+            "“a little later” and “a longer time”",
+            "“too much” and “just the right amount”",
+            "“some again” and “a larger amount”"
+          ],
+          "answer": 3,
+          "explanation": "For Alice, you can take more only after you have had some. For the Hatter, more is simply a larger amount than before, and before was nothing. In his sense, what is impossible is to take less.",
+          "quote": "it’s very easy to take more than nothing"
+        },
+        {
+          "id": "alice-ch07-4",
+          "type": "choice",
+          "question": "The three sisters lived in a well and “were learning to draw”. Why does this confuse Alice?",
+          "options": [
+            "The Dormouse has forgotten who they were",
+            "The Dormouse uses one word in two senses",
+            "She does not believe that sisters can draw",
+            "She thinks that treacle is a kind of paint"
+          ],
+          "answer": 1,
+          "explanation": "To draw is to make a picture, and also to pull something up, as you draw water. The Dormouse moves from treacle to mouse-traps and the moon as if there were no difference. Alice asks from where they drew the treacle, so she tries to use the second sense.",
+          "quote": "You can draw water out of a water-well"
+        },
+        {
+          "id": "alice-ch07-5",
+          "type": "open",
+          "question": "Alice tells the Hatter that personal remarks are rude. Is she always polite herself? Give one example from this chapter.",
+          "answer": "No. She sits down without being invited. Later she says “Nobody asked your opinion” to the Hatter, and he quickly points out that she is now making a personal remark. Both sides expect good manners from the other side first.",
+          "explanation": "Other examples also work, such as her angry “There’s no such thing!” to the Dormouse. The hosts are ruder: they offer wine that does not exist. But Carroll does not let Alice win every argument.",
+          "quote": "“Who’s making personal remarks now?” the Hatter asked triumphantly."
+        }
+      ]
+    },
+    {
+      "id": "ch08",
+      "title": "The Queen’s Croquet-Ground",
+      "units": [
+        "text/ch08.xhtml"
+      ],
+      "recap": "Alice sat down at an endless tea-party with the Hatter, the March Hare and a sleepy Dormouse. They asked a riddle that has no answer, and they turned her words around until she left. In a tree she found a door, and behind it was the long hall from the beginning. This time she took the golden key first and used the mushroom second. So at last she entered the beautiful garden.",
+      "ideas": [
+        {
+          "title": "Fear produces lies",
+          "text": "The first thing Alice sees in the garden is a repair with paint. A white rose is no crime, but every mistake here can cost a head. So people hide their mistakes instead of admitting them.",
+          "quote": "we should all have our heads cut off, you know"
+        },
+        {
+          "title": "Courage begins with a clear look",
+          "text": "The Queen seems terrible until Alice sees what she is: a playing card. Alice speaks politely to her and thinks something quite different. Remember this thought, because it will come back.",
+          "quote": "Why, they’re only a pack of cards, after all. I needn’t be afraid of them!"
+        },
+        {
+          "title": "A game needs rules",
+          "text": "Everyone plays at once, and the balls walk away. Alice does not complain that the game is hard. She complains that it is not fair. If nobody follows the rules, even winning has no meaning.",
+          "quote": "they don’t seem to have any rules in particular"
+        },
+        {
+          "title": "Three arguments about one head",
+          "text": "Can you behead a head? The executioner looks at the meaning of the word. The King looks at a simple rule. The Queen threatens everybody. Only two of these are arguments at all.",
+          "quote": "you couldn’t cut off a head unless there was a body to cut it off from"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch08-1",
+          "type": "choice",
+          "question": "Three gardeners paint white roses red. What does this show about life under the Queen?",
+          "options": [
+            "Hard work in the garden is well paid",
+            "An honest mistake is dangerous to admit",
+            "Red is the only colour that cards can see",
+            "The gardeners want to play a trick on her"
+          ],
+          "answer": 1,
+          "explanation": "They planted the wrong tree by mistake. They do not say so, because the Queen might have their heads cut off. In a place like this, hiding the truth looks safer than telling it.",
+          "quote": "if the Queen was to find it out, we should all have our heads cut off, you know"
+        },
+        {
+          "id": "alice-ch08-2",
+          "type": "choice",
+          "question": "The soldiers have not found the gardeners. They shout: “Their heads are gone, if it please your Majesty!” Why is this answer clever?",
+          "options": [
+            "The Queen learns that Alice has hidden them",
+            "It puts the blame on the King without naming him",
+            "It tells her openly that the search has failed",
+            "The Queen hears a yes, and no word is false"
+          ],
+          "answer": 3,
+          "explanation": "The Queen asks whether their heads are off. The gardeners have disappeared, so their heads are certainly gone. She understands it as she wishes and is content. The soldiers avoid both a lie and her anger.",
+          "quote": "“That’s right!” shouted the Queen."
+        },
+        {
+          "id": "alice-ch08-3",
+          "type": "choice",
+          "question": "What do the executioner and the King really disagree about?",
+          "options": [
+            "Whether a head without a body can be cut off",
+            "Whether the Cat was rude enough to deserve it",
+            "Whether the Queen may give an order like this",
+            "Whether the Duchess must pay for her own cat"
+          ],
+          "answer": 0,
+          "explanation": "For the executioner, to cut off a head means to cut it from something. For the King, anything with a head can be beheaded. Neither of them asks whether the Cat should be punished. They argue only about whether it is possible.",
+          "quote": "The King’s argument was, that anything that had a head could be beheaded"
+        },
+        {
+          "id": "alice-ch08-4",
+          "type": "choice",
+          "question": "Alice begins: “she’s so extremely—” and ends: “—likely to win”. What happens at the dash?",
+          "options": [
+            "She remembers a good point about the Queen",
+            "She forgets the word and picks a simpler one",
+            "She sees the Queen and changes her sentence",
+            "She sees that the game is nearly finished"
+          ],
+          "answer": 2,
+          "explanation": "She has just said that she does not like the Queen at all, so something unkind was coming. Then she notices the Queen behind her. She keeps the first half of the sentence and adds a compliment. The garden is teaching Alice to hide things too.",
+          "quote": "Just then she noticed that the Queen was close behind her, listening"
+        },
+        {
+          "id": "alice-ch08-5",
+          "type": "open",
+          "question": "“Nonsense!” says Alice, and the Queen is silent. What gives Alice the courage to say this?",
+          "answer": "A moment earlier she has told herself that the King and Queen are only a pack of cards and that she need not be afraid. She sees that the Queen’s power depends on the fear of others. When someone answers loudly and firmly, the Queen has nothing to say.",
+          "explanation": "The text does not state the link, but the order of events supports it: first the thought about the cards, then the bold answer. Note that her courage is not constant. Soon after, during the game, she feels “very uneasy”.",
+          "quote": "“Nonsense!” said Alice, very loudly and decidedly, and the Queen was silent."
+        }
+      ]
+    },
+    {
+      "id": "ch09",
+      "title": "The Mock Turtle’s Story",
+      "units": [
+        "text/ch09.xhtml"
+      ],
+      "recap": "In the garden Alice found living playing cards and a Queen who wants to cut off everyone’s head. Croquet was played with hedgehogs, flamingoes and soldiers, and without real rules. The Cheshire Cat’s head appeared in the air, and the court argued about how to behead it. The Duchess, its owner, was brought from prison, but by then the Cat had gone.",
+      "ideas": [
+        {
+          "title": "Not every remark needs a moral",
+          "text": "Many children’s books of Carroll’s time ended with a lesson. The Duchess finds one in everything, even in mustard. Her morals are often true, but they have nothing to do with the matter.",
+          "quote": "Everything’s got a moral, if only you can find it."
+        },
+        {
+          "title": "A proverb in new clothes",
+          "text": "The English proverb says: take care of the pence, and the pounds will take care of themselves. The Duchess changes a few letters and gets good advice for writers. In a book full of word games, this is a joke, and it may also be meant.",
+          "quote": "Take care of the sense, and the sounds will take care of themselves."
+        },
+        {
+          "title": "School seen through a wave",
+          "text": "The Mock Turtle’s subjects sound almost like real ones. If you say “Reeling and Writhing” aloud, you hear reading and writing. The wrong words also say something about how lessons can feel.",
+          "quote": "Ambition, Distraction, Uglification, and Derision"
+        },
+        {
+          "title": "Threats that nobody carries out",
+          "text": "The Gryphon laughs when the Queen has gone. He says that the executions never happen. If he is right, the whole garden obeys an empty threat.",
+          "quote": "It’s all her fancy, that: they never executes nobody, you know."
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch09-1",
+          "type": "choice",
+          "question": "Alice calls mustard a mineral and then a vegetable. The Duchess agrees both times. What does this tell us about her morals?",
+          "options": [
+            "She has studied plants and stones for years",
+            "She tests whether Alice is telling the truth",
+            "She chooses them to make the Queen laugh",
+            "She adds them to anything, true or not"
+          ],
+          "answer": 3,
+          "explanation": "A moral should grow out of what was said. The Duchess agrees with two statements that cannot both be true, and has a moral ready for each. For her, the moral matters more than the facts.",
+          "quote": "who seemed ready to agree to everything that Alice said"
+        },
+        {
+          "id": "alice-ch09-2",
+          "type": "choice",
+          "question": "Which school subjects hide behind “Ambition, Distraction, Uglification, and Derision”?",
+          "options": [
+            "Four subjects about history and countries",
+            "The four basic operations of arithmetic",
+            "Four lessons in music, dance and drawing",
+            "The grammar of Latin and three other languages"
+          ],
+          "answer": 1,
+          "explanation": "The Mock Turtle calls them “the different branches of Arithmetic”. Say them aloud and you hear addition, subtraction, multiplication and division. The Gryphon explains only one of them, and he explains it as the opposite of “beautify”.",
+          "quote": "and then the different branches of Arithmetic"
+        },
+        {
+          "id": "alice-ch09-3",
+          "type": "choice",
+          "question": "The Queen says that a Mock Turtle is “the thing Mock Turtle Soup is made from”. What is the joke?",
+          "options": [
+            "The name describes a false soup, not an animal",
+            "The soup is so dear that only a queen has it",
+            "The animal is slow, so the others mock it",
+            "The cook has used the wrong animal for years"
+          ],
+          "answer": 0,
+          "explanation": "Mock turtle soup was a cheaper copy of turtle soup, usually made with meat from a calf. “Mock” belongs to “soup”. The Queen divides the name in the wrong place, and an animal appears that never existed.",
+          "quote": "“I never saw one, or heard of one,” said Alice."
+        },
+        {
+          "id": "alice-ch09-4",
+          "type": "choice",
+          "question": "The pupils had ten hours of lessons on the first day, nine on the next, and so on. Why is Alice’s question about the twelfth day a problem?",
+          "options": [
+            "The Mock Turtle was too poor to stay so long",
+            "The Gryphon went to another master at that time",
+            "The number of hours has already come to nothing",
+            "The old Turtle never taught two days in a row"
+          ],
+          "answer": 2,
+          "explanation": "On the tenth day one hour remains, and on the eleventh there is none. If the rule continued, the twelfth day would need less than no lessons. The Gryphon changes the subject at once, which suggests that he has no answer.",
+          "quote": "Then the eleventh day must have been a holiday?"
+        },
+        {
+          "id": "alice-ch09-5",
+          "type": "open",
+          "question": "The Gryphon says about the Queen: “It’s all her fancy.” He says nearly the same about the Mock Turtle. What do the two cases have in common?",
+          "answer": "In his opinion both show something that is not real. The Queen orders executions that do not happen, and the Mock Turtle cries over a sorrow that he does not have. Both still affect the people around them: the players are afraid, and Alice feels pity.",
+          "explanation": "Be careful with the source. These are the Gryphon’s opinions, and he may be wrong about his friend’s feelings. The text supports him in one point: the King quietly pardons everybody.",
+          "quote": "It’s all his fancy, that: he hasn’t got no sorrow, you know."
+        }
+      ]
+    },
+    {
+      "id": "ch10",
+      "title": "The Lobster Quadrille",
+      "units": [
+        "text/ch10.xhtml"
+      ],
+      "recap": "The Duchess walked with Alice and found a moral in every remark, until the Queen sent her away. The Queen had nearly all the players arrested, but the King quietly pardoned them. Then a Gryphon took Alice to the Mock Turtle, who weeps all the time. He told her about his school under the sea, where the lessons became shorter each day. Now he is asked to speak about the games.",
+      "ideas": [
+        {
+          "title": "Yesterday belongs to somebody else",
+          "text": "The Caterpillar’s question has found an answer, though not a complete one. Alice cannot say who she is, but she can say that she is not the same as yesterday. She no longer sounds unhappy about it.",
+          "quote": "it’s no use going back to yesterday, because I was a different person then"
+        },
+        {
+          "title": "Alice learns to stop in time",
+          "text": "Early in the book she spoke of her cat to a mouse. Now she almost tells sea creatures that she has eaten their friends, and she stops herself in the middle of a word. She learns manners by seeing whom she is talking to.",
+          "quote": "I’ve often seen them at dinn—"
+        },
+        {
+          "title": "First the story, then the meaning",
+          "text": "The Mock Turtle wants everything explained, and the Gryphon wants to hear what happened. Readers of this book feel both wishes. Carroll seems to side with the Gryphon, but he leaves the choice to you.",
+          "quote": "explanations take such a dreadful time"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch10-1",
+          "type": "choice",
+          "question": "Alice stops herself twice, at “I once tasted—” and at “dinn—”. Why?",
+          "options": [
+            "Her words could hurt the creatures beside her",
+            "She has forgotten how the two words should end",
+            "The Gryphon has told her to speak only when asked",
+            "She is hungry and does not want them to notice it"
+          ],
+          "answer": 0,
+          "explanation": "The Mock Turtle and the Gryphon speak of lobsters and whiting as dancing partners. Alice knows them from the dinner table. She sees the danger in the middle of the sentence and hides the rest.",
+          "quote": "(Alice began to say “I once tasted—” but checked herself hastily, and said, “No, never”)"
+        },
+        {
+          "id": "alice-ch10-2",
+          "type": "choice",
+          "question": "In the song, the snail thanks the whiting but will not dance. What is his reason?",
+          "options": [
+            "He moves too slowly for the lobsters",
+            "He is angry with the porpoise behind him",
+            "He would be thrown too far out to sea",
+            "He has promised to stay near the shingle"
+          ],
+          "answer": 2,
+          "explanation": "The whiting has just described how the dancers are thrown out to sea. The snail’s only words are “Too far, too far!” In the third verse the whiting tries to answer exactly this fear.",
+          "quote": "But the snail replied, “Too far, too far!” and gave a look askance—"
+        },
+        {
+          "id": "alice-ch10-3",
+          "type": "choice",
+          "question": "The whiting says: “The further off from England the nearer is to France.” How is this meant to comfort the snail?",
+          "options": [
+            "Snails live a safer life on the French side",
+            "The lobsters will carry him the whole way",
+            "The distance is shorter than the song says",
+            "Far from one shore means close to another"
+          ],
+          "answer": 3,
+          "explanation": "The whiting does not deny that it is far. It changes the point from which the distance is measured. Where one shore ends for you, another begins. Whether a snail should believe this is another matter.",
+          "quote": "There is another shore, you know, upon the other side."
+        },
+        {
+          "id": "alice-ch10-4",
+          "type": "choice",
+          "question": "The Gryphon says that shoes under the sea are “done with whiting”. Why does this answer work?",
+          "options": [
+            "“Whiting” is the sea people’s word for black",
+            "“Whiting” is a fish and also a white polish",
+            "“Whiting” is a dance that rubs the soles clean",
+            "“Whiting” is a fish with a skin like leather"
+          ],
+          "answer": 1,
+          "explanation": "On land, black shoes are cleaned with blacking. A white powder called whiting was used to clean and whiten things. So the name of the fish gives the sea its own shoe polish. The “soles and eels” that follow are the same kind of joke.",
+          "quote": "They’re done with blacking, I believe."
+        },
+        {
+          "id": "alice-ch10-5",
+          "type": "open",
+          "question": "Alice wants to begin her story with this morning. She says that yesterday is of no use, because she was “a different person then”. What does she mean?",
+          "answer": "Since this morning everything has changed, and she has changed too. Even poems that she knew well now come out wrong. The Alice of yesterday lived in an ordinary world, so a story about her would not explain anything that is happening now.",
+          "explanation": "The chapter itself gives the best example. She stands up to repeat a poem that she once knew, and the words come “very queer indeed”. Afterwards she wonders whether anything will ever happen in a natural way again. Whether she is really another person is a question that the book leaves open.",
+          "quote": "I could tell you my adventures—beginning from this morning"
+        }
+      ]
+    },
+    {
+      "id": "ch11",
+      "title": "Who Stole the Tarts?",
+      "units": [
+        "text/ch11.xhtml"
+      ],
+      "recap": "The Mock Turtle and the Gryphon showed Alice a dance in which lobsters are thrown into the sea. Alice told them about her day, and once more a poem that she knew came out wrong. The Mock Turtle was singing about soup when a distant voice called that the trial was beginning. The Gryphon took her hand and ran.",
+      "ideas": [
+        {
+          "title": "A trial that starts at the end",
+          "text": "The King asks for the verdict directly after the accusation. No witness has spoken. He knows the words of a court, but he does not know what they are for.",
+          "quote": "“Consider your verdict,” the King said to the jury."
+        },
+        {
+          "title": "Writing is not thinking",
+          "text": "The jurors write all the time. They write their own names, an insult and three dates, which they add up. They are busy, and they understand nothing.",
+          "quote": "for fear they should forget them before the end of the trial"
+        },
+        {
+          "title": "A nursery rhyme becomes evidence",
+          "text": "English children knew the rhyme about the Queen of Hearts long before this book. Carroll asks a funny question: what if a court took it seriously? The rhyme says who did it, and nobody asks how it knows.",
+          "quote": "The Knave of Hearts, he stole those tarts,"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch11-1",
+          "type": "choice",
+          "question": "The witnesses name three different dates. The jurors add them up and change the sum into shillings and pence. What is Carroll laughing at?",
+          "options": [
+            "People who know the right date and keep it secret",
+            "People who want to help the Hatter with his debts",
+            "People who work with facts and never ask what they mean",
+            "People who are too lazy to write down what they hear"
+          ],
+          "answer": 2,
+          "explanation": "Three dates that contradict each other should lead to a question: who is right? The jurors calculate instead. The sum is correct arithmetic and complete nonsense, because nobody can add dates and get money.",
+          "quote": "and then added them up, and reduced the answer to shillings and pence"
+        },
+        {
+          "id": "alice-ch11-2",
+          "type": "choice",
+          "question": "The Hatter says that the hat is not his, and the King cries “Stolen!” What possibility has the King missed?",
+          "options": [
+            "A person can hold things that he wants to sell",
+            "A person can wear a hat without knowing it",
+            "The hat may belong to the King’s own family",
+            "The March Hare may have lent it for the trial"
+          ],
+          "answer": 0,
+          "explanation": "“Not mine” does not mean “stolen”. The Hatter explains that he keeps hats to sell. The King runs from one fact straight to a crime, and the jury writes the crime down as a fact.",
+          "quote": "“I keep them to sell,” the Hatter added as an explanation"
+        },
+        {
+          "id": "alice-ch11-3",
+          "type": "choice",
+          "question": "“Don’t be nervous, or I’ll have you executed on the spot,” says the King. Why can this order not work?",
+          "options": [
+            "The King has no power over a simple hatter",
+            "The Hatter is calm until the Queen comes in",
+            "The order is really meant for the Dormouse",
+            "The threat causes the very thing it forbids"
+          ],
+          "answer": 3,
+          "explanation": "Nobody becomes calm because of a death threat. The Hatter gets so confused that he bites his teacup. The second time, the King removes even the condition: he will execute him “whether you’re nervous or not”.",
+          "quote": "This did not seem to encourage the witness at all"
+        },
+        {
+          "id": "alice-ch11-4",
+          "type": "choice",
+          "question": "The Hatter says that he is a poor man. The King answers that he is a very poor speaker. What does the King do with the word?",
+          "options": [
+            "He moves from “unlucky” to “without money”",
+            "He moves from “without money” to “not good”",
+            "He moves from “honest” to “without friends”",
+            "He moves from “not good” to “very quiet”"
+          ],
+          "answer": 1,
+          "explanation": "The Hatter asks for pity. The King takes the same word in another sense and makes a joke out of it. The guinea-pig cheers, so in this court a joke counts for more than evidence.",
+          "quote": "“You’re a very poor speaker,” said the King."
+        },
+        {
+          "id": "alice-ch11-5",
+          "type": "open",
+          "question": "What does a fair trial need that is missing here? Name two things and use the text.",
+          "answer": "Possible points: the verdict must come after the evidence, but the King asks for it at once. Witnesses must be able to speak without fear, but the Hatter is threatened with execution. The jury must judge for itself, but it writes down whatever it hears. The evidence must concern the case, but nobody asks the Hatter about the tarts.",
+          "explanation": "Any two of these are enough if you can point to the place in the text. The White Rabbit is the only one who knows the correct order, and he knows only the order.",
+          "quote": "“Not yet, not yet!” the Rabbit hastily interrupted. “There’s a great deal to come before that!”"
+        }
+      ]
+    },
+    {
+      "id": "ch12",
+      "title": "Alice’s Evidence",
+      "units": [
+        "text/ch12.xhtml"
+      ],
+      "recap": "The Knave of Hearts is on trial because he is said to have stolen the Queen’s tarts. The King is the judge, and he wants the verdict before the evidence. The Hatter and the Duchess’s cook were called, but they told the court nothing useful. During the trial Alice began to grow again, this time without eating anything. Then the White Rabbit read out the name of the next witness: Alice.",
+      "ideas": [
+        {
+          "title": "If you want a meaning, you will find one",
+          "text": "The King first says that verses without meaning save trouble. Then he studies them and finds what he needs. The verses do not name the tarts. The meaning comes from the reader, and this reader has already decided.",
+          "quote": "I seem to see some meaning in them, after all"
+        },
+        {
+          "title": "The wrong order is the injustice",
+          "text": "The Queen says openly what the King only did. If the sentence comes first, the verdict is decoration. Alice does not argue about a detail here. She rejects the whole idea.",
+          "quote": "Sentence first—verdict afterwards."
+        },
+        {
+          "title": "Naming a thing breaks its power",
+          "text": "In the garden Alice only thought that they were a pack of cards. Now she says it aloud, and the dream ends. Her size helps her, but the sentence does the work.",
+          "quote": "You’re nothing but a pack of cards!"
+        },
+        {
+          "title": "What stays after a dream",
+          "text": "Alice runs in to tea, and the book stays with her sister. She hears the sounds of the farm behind the noises of Wonderland. She hopes that Alice will keep a child’s heart as an adult. The last page is for grown-up readers too.",
+          "quote": "the simple and loving heart of her childhood"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "alice-ch12-1",
+          "type": "choice",
+          "question": "The King says that Rule Forty-two is the oldest rule in the book. How does Alice show that this cannot be true?",
+          "options": [
+            "The rule is not in the book that she has read",
+            "The oldest rule should have the first number",
+            "A king cannot make rules without his queen",
+            "Her height is just below the limit in the rule"
+          ],
+          "answer": 1,
+          "explanation": "Alice suspects that he has just invented the rule. She does not need to read his book. She uses his own claim: if the rule is the oldest, its number does not fit. The King turns pale and shuts the book.",
+          "quote": "“Then it ought to be Number One,” said Alice."
+        },
+        {
+          "id": "alice-ch12-2",
+          "type": "choice",
+          "question": "The verses have no signature. The King says that this makes the matter worse for the Knave. What is wrong with his argument?",
+          "options": [
+            "He forgets that the Knave has already confessed",
+            "He has not noticed the name on the other side",
+            "He does not know that the Knave cannot write",
+            "He takes it for granted that the Knave wrote them"
+          ],
+          "answer": 3,
+          "explanation": "The missing name was meant to show that nobody can prove the author. The King answers as if the author were known, and asks only why he hid his name. If you begin with guilt, everything becomes a sign of guilt.",
+          "quote": "I didn’t write it, and they can’t prove I did: there’s no name signed at the end"
+        },
+        {
+          "id": "alice-ch12-3",
+          "type": "choice",
+          "question": "How does the King make the verses speak against the Knave?",
+          "options": [
+            "He compares the handwriting with the Knave’s own",
+            "He asks the Knave to explain each verse in turn",
+            "He takes single lines and fits them to his story",
+            "He shows that the verses describe the Queen’s kitchen"
+          ],
+          "answer": 2,
+          "explanation": "“I gave her one, they gave him two” must be about the tarts, he says, and “we” must be the jury. When Alice quotes a line that does not fit, he makes that fit as well. With this method any text could prove anything.",
+          "quote": "why, that must be what he did with the tarts, you know—"
+        },
+        {
+          "id": "alice-ch12-4",
+          "type": "choice",
+          "question": "Alice’s sister sits with closed eyes and half believes in Wonderland. What does she know at the same time?",
+          "options": [
+            "The sounds around her come from the farm and the field",
+            "Alice made up the dream so that she could stay outside",
+            "She herself had this same dream when she was a child",
+            "The creatures will come back if she keeps her eyes shut"
+          ],
+          "answer": 0,
+          "explanation": "She knows that if she opens her eyes, the teacups will be sheep-bells and the Queen’s cries will be a shepherd boy’s voice. This gives a possible origin for the dream, and it does not make the dream less dear to her.",
+          "quote": "though she knew she had but to open them again and all would change to dull reality"
+        },
+        {
+          "id": "alice-ch12-5",
+          "type": "open",
+          "question": "At the end Alice tells the whole court: “You’re nothing but a pack of cards!” What makes her brave enough to say this?",
+          "answer": "Several things have come together. She has grown to her full size, so she is no longer afraid to interrupt the King. She has also seen how unjust the trial is. When the Queen wants the sentence before the verdict, she answers loudly, and a few lines later she tells them what they are.",
+          "explanation": "The text supports the point about size directly: “she wasn’t a bit afraid of interrupting him”. That her anger at injustice matters too is an interpretation, supported by the order of her replies: “Stuff and nonsense!”, “I won’t!” and “Who cares for you?”",
+          "quote": "“Who cares for you?” said Alice, (she had grown to her full size by this time.)"
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,8 @@ export interface Device {
   /** The address of the interface of this device. */
   url: string;
   call<T = unknown>(name: string, args?: object): Promise<T>;
+  /** Moves the clock of the review schedule. */
+  advance(ms: number): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -20,6 +22,12 @@ interface Options {
   server?: string;
   /** The address of a stand-in for Project Gutenberg and Open Library. */
   online?: string;
+  /** A directory of content packs. */
+  packs?: string;
+  /** A directory of stand-ins for `claude` and `codex`. */
+  programs?: string;
+  /** The address of a stand-in for the Anthropic API. */
+  anthropic?: string;
 }
 
 function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
@@ -35,9 +43,16 @@ function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
 async function startDevice(options: Options): Promise<Device> {
   const data = await mkdtemp(path.join(tmpdir(), "paige-e2e-"));
   const flags = [options.phone && "phone", options.signedIn && "signed-in"].filter((flag) => typeof flag === "string");
-  const child = spawn("target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
+  // PAIGE_DEV is the path of a release build, for measurements.
+  const child = spawn(process.env.PAIGE_DEV ?? "target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
     stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9" },
+    env: {
+      ...process.env,
+      PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9",
+      ...(options.packs && { PAIGE_PACKS: options.packs }),
+      ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
+      ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
+    },
   });
   const url = `http://${await waitForLine(child, "ready ")}`;
   return {
@@ -51,6 +66,9 @@ async function startDevice(options: Options): Promise<Device> {
       const reply = await response.json();
       if (!response.ok) throw new Error(`${name}: ${JSON.stringify(reply)}`);
       return reply;
+    },
+    async advance(ms) {
+      await fetch(`${url}/core/advance/${ms}`, { method: "POST" });
     },
     async stop() {
       if (child.exitCode === null) {

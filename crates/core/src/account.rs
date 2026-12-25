@@ -21,7 +21,7 @@ use tokio::task::JoinHandle;
 use crate::ai::Prompt;
 use crate::app::{args, reply, unknown};
 use crate::store::now_ms;
-use crate::{App, Error, Result, Store, sync};
+use crate::{App, Error, Result, StandIns, Store, sync};
 use client::{Client, server_address};
 pub(crate) use saved::lock;
 use saved::{Saved, SavedAccount, is_account_id, remove_directories, save};
@@ -68,6 +68,12 @@ pub struct Accounts {
     session: Mutex<Option<Arc<Session>>>,
     saved: Mutex<Saved>,
     started: AtomicBool,
+}
+
+impl Accounts {
+    pub fn is_started(&self) -> bool {
+        self.started.load(Ordering::Acquire)
+    }
 }
 
 /// The connection of the open account to the server and to the other devices.
@@ -212,12 +218,13 @@ pub fn restore(app: &App) -> Result<()> {
     Ok(())
 }
 
-/// Starts the work that needs the network. The first command calls this, because then a runtime exists.
+/// Starts the background work. The first command calls this, because then a runtime and the stand-ins of a test exist.
 pub fn start(app: &App) {
-    if app.accounts().started.swap(true, Ordering::Relaxed) {
+    if app.accounts().started.swap(true, Ordering::AcqRel) {
         return;
     }
     let app = app.unbound();
+    app.start_work();
     tokio::spawn(async move {
         send_sign_outs(&app).await;
         loop {
@@ -635,19 +642,18 @@ async fn devices(app: &App) -> Result<Vec<Device>> {
             }]);
         }
     };
-    let fresh = match refresh(&session).await {
-        Err(error) if error.code == "signedOut" => return Err(error),
-        result => result.is_ok(),
-    };
+    // `watch_state` keeps the list current, so this answers at once, also without a network.
+    session.retry();
     let known = session.devices.borrow().clone();
     let connected = lock(&session.engine).clone();
     let devices = known.devices.into_iter().map(|device| {
         let current = device.id == session.device_id;
         let connected = connected.as_ref().is_some_and(|engine| engine.is_connected(&device.id));
+        let last_seen_at = known.at.saturating_sub(device.seen_ago_ms);
         Device {
             current,
-            online: current || connected || (fresh && device.seen_ago_ms < ONLINE_MS),
-            last_seen_at: Some(known.at.saturating_sub(device.seen_ago_ms)),
+            online: current || connected || last_seen_at + ONLINE_MS > now_ms(),
+            last_seen_at: Some(last_seen_at),
             id: device.id,
             name: device.name,
             computer: device.computer,
@@ -779,6 +785,12 @@ async fn refresh(session: &Arc<Session>) -> Result<()> {
     }
 }
 
+/// Compares what the user sees. The time of the last contact changes with each answer of the server.
+fn is_same_list(old: &[DeviceInfo], new: &[DeviceInfo]) -> bool {
+    let seen = |device: &DeviceInfo| (device.id.clone(), device.name.clone(), device.approved);
+    old.iter().map(seen).eq(new.iter().map(seen))
+}
+
 fn set_offline(session: &Session, value: bool) {
     session.app.update_account(|state| {
         if let AccountState::SignedIn { offline, .. } = state {
@@ -796,11 +808,13 @@ async fn apply(session: &Session, info: AccountInfo) -> Result<u64> {
         ));
     }
     let new = Known::new(&info);
+    let mut is_other_list = false;
     let is_newer = session.devices.send_if_modified(|known| {
         // Two requests can overtake each other.
         if new.version < known.version && known.at + 60_000 > new.at {
             return false;
         }
+        is_other_list = !is_same_list(&known.devices, &new.devices);
         *known = new.clone();
         true
     });
@@ -818,6 +832,9 @@ async fn apply(session: &Session, info: AccountInfo) -> Result<u64> {
             (*approved, *trial_left, *offline) = (info.approved, info.trial_left, false);
         }
     });
+    if is_other_list {
+        session.app.emit("devices.changed", ());
+    }
     let store = session.app.store()?;
     let good_clock = now_ms().abs_diff(info.now) < GOOD_CLOCK_MS;
     let stored = tokio::task::spawn_blocking(move || {
@@ -867,6 +884,12 @@ fn hex(bytes: &[u8]) -> String {
 pub fn open_for_test(app: &App) -> Result<()> {
     let directory = directory(app, "test");
     std::fs::create_dir_all(&directory)?;
+    // The books of the official packs would be in the way of other tests.
+    let stand_ins = app.stand_ins();
+    app.use_stand_ins(StandIns {
+        packs: stand_ins.packs.clone().or(Some(PathBuf::new())),
+        ..(*stand_ins).clone()
+    });
     let state = AccountState::SignedIn {
         account_id: "test".into(),
         email: "test@example.com".into(),

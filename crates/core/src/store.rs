@@ -112,6 +112,11 @@ fn write(db: &Connection, record: &Record) -> rusqlite::Result<()> {
     Ok(())
 }
 
+fn is_known(db: &Connection, kind: &str, id: &str) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT 1 FROM records WHERE kind = ?1 AND id = ?2)";
+    Ok(db.query_row(query, [kind, id], |row| row.get(0))?)
+}
+
 impl Store {
     pub fn open(path: &Path, device: &str) -> Result<Self> {
         let db = Connection::open(path)?;
@@ -172,6 +177,32 @@ impl Store {
 
     pub fn delete(&self, kind: &str, id: &str) -> Result<()> {
         self.save(kind, id, Value::Null, true)
+    }
+
+    /// `true` if there is a record, a deleted one included.
+    pub fn is_known(&self, kind: &str, id: &str) -> Result<bool> {
+        is_known(&self.db(), kind, id)
+    }
+
+    /// Writes a record with the oldest possible clock, if there is no record, a deleted one included.
+    /// Each decision of the user on another device wins over it. Returns `false` if there is a record.
+    pub fn put_default(&self, kind: &str, id: &str, data: &impl Serialize) -> Result<bool> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        if is_known(&transaction, kind, id)? {
+            return Ok(false);
+        }
+        let record = Record {
+            kind: kind.into(),
+            id: id.into(),
+            clock: format_clock(1, 0, &self.device),
+            deleted: false,
+            data: serde_json::to_value(data)?,
+            seq: 0,
+        };
+        write(&transaction, &record)?;
+        transaction.commit()?;
+        Ok(true)
     }
 
     fn save(&self, kind: &str, id: &str, data: Value, deleted: bool) -> Result<()> {
@@ -431,6 +462,21 @@ mod tests {
         pull(&b, &a);
         pull(&a, &b);
         assert!(a.list::<Value>("note").unwrap().is_empty() && b.list::<Value>("note").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_default_record_loses_to_each_decision_of_the_user() {
+        let (_dir, a, b) = stores();
+        assert!(a.put_default("book", "1", &json!("default")).unwrap());
+        assert!(!a.put_default("book", "1", &json!("again")).unwrap());
+        a.delete("book", "1").unwrap();
+        assert!(!a.put_default("book", "1", &json!("again")).unwrap());
+
+        assert!(b.put_default("book", "1", &json!("default")).unwrap());
+        pull(&b, &a);
+        assert_eq!(a.get::<Value>("book", "1").unwrap(), None);
+        pull(&a, &b);
+        assert_eq!(b.get::<Value>("book", "1").unwrap(), None);
     }
 
     #[test]

@@ -90,6 +90,7 @@ impl World {
         .unwrap();
         app.use_stand_ins(StandIns {
             network: Some(self.directory.path().join("network")),
+            packs: Some(PathBuf::new()),
             ..StandIns::default()
         });
         app

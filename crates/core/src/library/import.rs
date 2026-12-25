@@ -8,10 +8,23 @@ use sha2::{Digest, Sha256};
 use super::{BookRecord, book, file_path};
 use crate::app::reply;
 use crate::store::now_ms;
-use crate::{App, Error, Result};
+use crate::{App, Error, Result, learn};
 
 /// Checks the file, stores it, and saves the `book` record. The same file is always the same book.
 pub async fn import(app: &App, file_name: &str, bytes: Vec<u8>) -> Result<Value> {
+    add(app, file_name, bytes, false).await
+}
+
+/// Adds the book of a content pack. Does nothing if the user knows the book, also if the user deleted it.
+pub async fn import_default(app: &App, file_name: &str, bytes: Vec<u8>) -> Result<()> {
+    match add(app, file_name, bytes, true).await {
+        Err(error) if error.code == "notFound" => Ok(()),
+        result => result.map(drop),
+    }
+}
+
+async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Result<Value> {
+    let packs = learn::packs(app).await?;
     let work = app.clone();
     let title = title_from(file_name);
     tokio::task::spawn_blocking(move || {
@@ -22,11 +35,15 @@ pub async fn import(app: &App, file_name: &str, bytes: Vec<u8>) -> Result<Value>
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let id = &file[..32];
+        let store = app.store()?;
+        if default && store.is_known("book", id)? {
+            return reply(book(app, id)?);
+        }
         let path = file_path(app, &file)?;
         if !path.exists() {
             save(&path, &bytes)?;
         }
-        if app.store()?.get::<BookRecord>("book", id)?.is_none() {
+        if store.get::<BookRecord>("book", id)?.is_none() {
             let record = BookRecord {
                 title: if metadata.title.is_empty() {
                     title
@@ -39,9 +56,17 @@ pub async fn import(app: &App, file_name: &str, bytes: Vec<u8>) -> Result<Value>
                 cover: metadata.cover,
                 added_at: now_ms(),
                 file: file.clone(),
+                pack_id: packs
+                    .iter()
+                    .find(|bundle| bundle.book_id == id)
+                    .map(|bundle| bundle.pack.id.clone()),
                 ..BookRecord::default()
             };
-            app.put("book", id, &record)?;
+            if !default {
+                app.put("book", id, &record)?;
+            } else if store.put_default("book", id, &record)? {
+                app.changed(&["book"], false);
+            }
         }
         reply(book(app, id)?)
     })

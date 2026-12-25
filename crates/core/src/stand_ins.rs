@@ -15,4 +15,8 @@ pub struct StandIns {
     /// Devices find each other through this directory and connect only on this computer. Without it, sync uses the
     /// public network.
     pub network: Option<PathBuf>,
+    /// Replaces the official content packs. An empty path means no packs.
+    pub packs: Option<PathBuf>,
+    /// How far the clock of the review schedule is ahead.
+    pub clock_ahead: Duration,
 }

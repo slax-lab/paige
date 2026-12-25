@@ -347,7 +347,9 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
 
     // The other device sends a part and breaks, then sends wrong bytes, and then sends the rest correctly.
     let (offsets, mut received) = mpsc::unbounded_channel();
-    let sent = bytes.clone();
+    // The device can ask again at any time, so each answer waits until the test looked at the state.
+    let answers = Arc::new(Semaphore::new(0));
+    let (sent, gate) = (bytes.clone(), answers.clone());
     tokio::spawn(async move {
         let mut step = 0;
         while let Ok((mut send, mut receive)) = connection.accept_bi().await {
@@ -362,6 +364,7 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
                 continue;
             };
             offsets.send(offset).unwrap();
+            gate.acquire().await.unwrap().forget();
             let size = sent.len() as u64;
             write(&mut send, &Reply::Book { size }).await.unwrap();
             let rest = &sent[offset as usize..];
@@ -376,21 +379,75 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
     });
     put_book(&a, &file);
     for expected in [0, 400_000, 0] {
-        assert!(content(&a, &file).is_none());
         engine(&a.app).unwrap().books.notify_one();
         assert_eq!(timeout(REPLY_LIMIT, received.recv()).await.unwrap(), Some(expected));
+        assert!(content(&a, &file).is_none());
+        answers.add_permits(1);
         if expected == 400_000 {
             until("the refusal", || {
                 engine(&a.app).unwrap().progress.lock().unwrap().book_error == Some("badBook")
             })
             .await;
         }
-        until("the end of the download", || {
-            engine(&a.app).unwrap().progress.lock().unwrap().busy == 0
-        })
-        .await;
     }
     until("the book", || content(&a, &file).as_ref() == Some(&bytes)).await;
+}
+
+/// The titles of the books on the shelf, in a fixed order.
+fn shelf(device: &Device) -> Vec<String> {
+    let books = device.app.store().unwrap().list::<BookRecord>("book").unwrap();
+    let mut titles: Vec<String> = books.into_iter().map(|(_, book)| book.title).collect();
+    titles.sort();
+    titles
+}
+
+fn use_packs(device: &Device) {
+    device.app.use_stand_ins(crate::StandIns {
+        packs: Some(crate::learn::TEST_PACKS.into()),
+        ..(*device.app.stand_ins()).clone()
+    });
+}
+
+#[tokio::test]
+async fn a_default_book_stays_one_book_and_a_decision_of_the_user_wins() {
+    let world = World::new().await;
+    let (a, b) = (world.device("a", true), world.device("b", false));
+    use_packs(&a);
+    use_packs(&b);
+    world.sign_in(&a, EMAIL).await;
+    world.sign_in(&b, EMAIL).await;
+    until("the books of the packs", || {
+        shelf(&a).len() > 1 && shelf(&a) == shelf(&b)
+    })
+    .await;
+    let books = a.app.store().unwrap().list::<BookRecord>("book").unwrap();
+    let (deleted, renamed) = (&books[0], &books[1]);
+
+    // The user decides on the first device, before the second one can sync.
+    let args = json!({ "ids": [deleted.0] });
+    a.call("library.delete", args).await.unwrap();
+    let args = json!({ "id": renamed.0, "title": "My title" });
+    a.call("library.update", args).await.unwrap();
+    let expected = shelf(&a);
+    assert!(expected.len() == books.len() - 1 && expected.contains(&"My title".into()));
+
+    let args = json!({ "deviceId": b.id() });
+    a.call("account.approve", args).await.unwrap();
+    until("the decisions on the second device", || shelf(&b) == expected).await;
+    assert_eq!(content(&b, &deleted.1.file), None);
+    sync(&b).await;
+    assert_eq!(shelf(&a), expected);
+
+    // A new device gets the decisions, also if it adds the books itself.
+    let mut c = world.device("c", true);
+    use_packs(&c);
+    world.join(&c, &a).await;
+    until("the decisions on the third device", || shelf(&c) == expected).await;
+    world.restart(&mut c).await;
+    use_packs(&c);
+    sync(&c).await;
+    assert_eq!(shelf(&c), expected);
+    assert_eq!(shelf(&a), expected);
 }
 
 #[tokio::test]

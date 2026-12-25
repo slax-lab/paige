@@ -187,7 +187,16 @@ export interface Pack {
 
 export interface BookLearning {
   bookId: string;
-  chapters: { id: string; title: string; read: boolean; exercises: number; answered: number; ringDone: boolean }[];
+  chapters: {
+    id: string;
+    title: string;
+    read: boolean;
+    exercises: number;
+    answered: number;
+    ringDone: boolean;
+    /** The time when the ring was complete. */
+    ringAt?: number;
+  }[];
   questions: number;
   correct: number;
   /** Exercises that wait for a review now. */
@@ -282,8 +291,11 @@ export interface Commands {
   /** The exercises that wait now, for one book or for all books. */
   "learn.due": { args: { bookId?: string; limit?: number }; result: Exercise[] };
   "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number } };
+  /** Call this at the end of each unit. `chapterId` is the ID of a pack chapter or a unit. The core ignores the middle of a chapter. */
   "learn.readChapter": { args: { bookId: string; chapterId: string }; result: null };
   "learn.overview": { args: None; result: BookLearning[] };
+  /** What a new user reads first. `null` if the user already reads something. */
+  "learn.start": { args: { language: string }; result: { bookId: string; place?: Place } | null };
 
   "account.state": { args: None; result: AccountState };
   "account.requestCode": { args: { email: string }; result: null };
