@@ -9,8 +9,8 @@ use tokio::sync::broadcast;
 use crate::account::AccountState;
 use crate::{Error, Record, Result, Store, account, ai, book, learn, library, notes, sources, sync};
 
-/// A neutral name without a contact. Project Gutenberg wants a contact here; Luca selects it.
-const USER_AGENT: &str = "epub-reader/0.1";
+/// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
+const USER_AGENT: &str = concat!("Paige/", env!("CARGO_PKG_VERSION"), " (+https://github.com/slax-lab/paige)");
 
 #[derive(Clone, Debug)]
 pub struct Config {
