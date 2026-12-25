@@ -80,6 +80,8 @@ test("the user selects text in the book and asks about it", async ({ page, devic
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await expect(page.locator(".reader-head")).toHaveText("二 上桥");
+  // The first start shows the recap. On a phone it covers a part of the page.
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await page.evaluate(() => {
     const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
