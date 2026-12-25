@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the .deb and the AppImage for Linux x86_64 in Docker.
+# Builds the .deb, the .rpm and the AppImage for Linux x86_64 in Docker.
 # Usage: packaging/linux.sh. PAIGE_SERVER sets the address of the account server.
 # The Docker volumes paige-linux-* keep the build cache.
 set -euo pipefail
@@ -25,13 +25,13 @@ docker run --rm -v paige-linux-work:/work -v paige-linux-tools:/root/.cache \
   -v paige-linux-node:/work/node_modules -v "$out:/out" paige-linux-bundle bash -euc '
     npm ci --no-audit --no-fund
     rm -rf "target/$1/release/bundle"
-    npx tauri bundle --bundles deb --target "$1"
+    npx tauri bundle --bundles deb,rpm --target "$1"
     # An emulator does not start a program with the three marker bytes of an AppImage. The first run downloads the tool.
     plugin=/root/.cache/tauri/linuxdeploy-plugin-appimage-x86_64/linuxdeploy-plugin-appimage.AppImage
     npx tauri bundle --bundles appimage --target "$1" || {
       dd if=/dev/zero of="$plugin" bs=1 seek=8 count=3 conv=notrunc status=none
       npx tauri bundle --bundles appimage --target "$1"
     }
-    cp target/$1/release/bundle/deb/*.deb target/$1/release/bundle/appimage/*.AppImage /out/
+    cp target/$1/release/bundle/deb/*.deb target/$1/release/bundle/rpm/*.rpm target/$1/release/bundle/appimage/*.AppImage /out/
   ' _ $target
 ls -lh "$out"

@@ -11,7 +11,9 @@ export async function launch(driver, capabilities, environment) {
   process.on("exit", () => running.kill());
 
   async function send(method, path, body) {
-    const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, body: body && JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
+    // WebKitWebDriver 2.54 refuses the default type of fetch, text/plain.
+    const headers = { "Content-Type": "application/json" };
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(60_000) });
     const { value } = await response.json();
     if (value?.error) throw new Error(`${value.error}: ${value.message}`);
     return value;
