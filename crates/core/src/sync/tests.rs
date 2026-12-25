@@ -472,7 +472,7 @@ async fn a_deleted_book_leaves_no_files() {
     let (a, b) = pair(&world).await;
     let (file, _) = add_book(&a, 50_000);
     until("the book", || content(&b, &file).is_some()).await;
-    let part = file_path(&b.app, &"c".repeat(64)).unwrap().with_extension("part");
+    let part = file_path(&b.app, &"c".repeat(64)).unwrap().with_extension(books::PART);
     std::fs::write(&part, "old").unwrap();
     a.app.delete("book", &file[..32]).unwrap();
     until("the deletion", || content(&b, &file).is_none() && !part.exists()).await;
