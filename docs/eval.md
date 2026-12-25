@@ -15,7 +15,7 @@
 | iOS、安卓、Windows、macOS、Linux | 待平台检查 | `packaging/`、`e2e/native/` |
 | 墨水屏：无动画、高对比 | 已测 | the settings change the language and the appearance |
 | 墨水屏：音量键翻页 | 待平台检查 | 页面已处理事件，需要在安卓上按键 |
-| 大书的性能 | 待平台检查 | 5.2 MB、102 万字的书：打开 267 毫秒，导入 36 毫秒，搜索 13 毫秒，翻页中位数 5 毫秒。电脑很忙时，最慢的一次翻页是 52 毫秒，要在空闲时重测 |
+| 大书的性能 | 已测 | 5.2 MB、102 万字的书，发布版，空闲的 Mac，测 3 轮，取最慢值。Chromium：打开 146 毫秒，导入 28 毫秒，搜索 11 毫秒。WebKit：打开 68 毫秒，导入 34 毫秒，搜索 12 毫秒。两种引擎一共翻页 2400 次，其中一半在 600 行的长表格里：中位数 2 到 5 毫秒，最慢 19 毫秒，没有一次超过 50 毫秒。测量方法：`e2e/reader-speed.spec.ts` |
 | 界面中文、英文 | 已测 | the settings change the language and the appearance |
 | 导入：文件、拖拽 | 已测 | imports many files；takes files from a drop and from the system |
 | 导入：系统分享、打开方式 | 待平台检查 | 安卓和 iOS 已声明文件类型 |
@@ -65,7 +65,7 @@
 | 6. 手机的问题由电脑回答，电脑离线时排队 | 已测 | `e2e/answers.spec.ts` |
 | 7. 切换账号后看不到上一个账号的内容 | 已测 | `e2e/account.spec.ts`、`e2e/reader-sync.spec.ts` |
 | 8. 恶意 EPUB 不能运行脚本、读取包外文件或联网 | 已测 | `crates/core/src/book/tests.rs`、`e2e/reader.spec.ts` |
-| 9. 第 10 节的性能目标 | 待平台检查 | 交付前在空闲的 Mac 上再测一次 |
+| 9. 第 10 节的性能目标 | 已测 | 四项都达到，2026-12-25 在 Mac 上测量，数字见“大书的性能”。手机、Windows 和 Linux 上没有测量 |
 
 ## 3. 内容包
 
