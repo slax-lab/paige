@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | macOS | `packaging/macos.sh` | `.app` 和 `.dmg`，支持 Apple 芯片和 Intel | macOS 12 |
 | Windows | `packaging/windows.sh` | x64 安装程序 | Windows 10 |
-| Linux | `packaging/linux.sh` | x86_64 的 `.deb` 和 AppImage | glibc 2.35，例如 Ubuntu 22.04 |
+| Linux | `packaging/linux.sh` | x86_64 的 `.deb`、`.rpm` 和 AppImage | glibc 2.35，例如 Ubuntu 22.04 |
 | NixOS | `nix run .` | Nix flake | nixos-unstable |
 | 安卓 | `packaging/android.sh` | arm64 和 armv7 通用的 APK | 安卓 7，WebView 105 |
 | iOS | `packaging/ios.sh` | 模拟器用的 `.app` | iOS 16 |
@@ -33,6 +33,16 @@
 安装程序没有签名。SmartScreen 提示时，点击“更多信息 → 仍要运行”。没有 WebView2 的系统会联网下载它。
 
 小舒不需要管理员权限，安装在当前用户的目录里。
+
+## Fedora
+
+安装 `.rpm`，依赖由系统安装：
+
+    sudo dnf install ./Paige-0.1.0-1.x86_64.rpm
+
+窗口空白时，先用 `WEBKIT_DISABLE_DMABUF_RENDERER=1 paige` 启动。
+
+不要在 Fedora 上使用 AppImage。在容器里的 Fedora 45 上，它能启动，但两次都没有正常退出，原因没有找到。
 
 ## NixOS
 

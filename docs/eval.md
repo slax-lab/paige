@@ -40,7 +40,7 @@
 | 新设备由电脑批准 | 已测 | a computer approves a new device without the settings |
 | 多设备同步 | 已测 | books and notes go in both directions；a removed device signs out and cannot sync again |
 | 电脑提供 AI 和同步 | 已测 | the computer answers a question from the phone |
-| 在外面连接家里的电脑 | 部分 | 一台 Mac 上的两个进程经过公共中继同步成功，见[账号服务](server.md#设备同步使用的外部服务器)。中继限速，大文件很慢。两个不同网络之间还没有测试 |
+| 在外面连接家里的电脑 | 部分 | 一台 Mac 上的两个进程经过公共中继同步成功，见[账号服务](server.md#设备同步使用的外部服务器)。中继限速，大文件很慢。手测：一台 Fedora 电脑和一部安卓手机在另一个网络，都和这台 Mac 同步成功。当时三台设备都开着 Tailscale，同步可能走了这条线路，所以没有 Tailscale 的情况还没有测试 |
 | 没有网络也能读书 | 已测 | the app opens without the account server；edits without a connection meet later |
 | 注销账号 | 已测 | a deleted account leaves nothing on this device；断网注销失败后，本机数据保留 |
 | 选中文字提问 | 已测 | the user selects text in the book and asks about it；`claude` 和 `codex` 各用真实账号核对过 |
@@ -73,18 +73,31 @@
 
 13 本真实的公版 EPUB 在手机和电脑大小下检查过，正文和原文件一致。
 
-## 4. 没有验证的部分
+## 4. 手工测试
+
+2026-12-25，在真实设备上测试 `ed78f2a` 的安装包。Mac 运行账号服务，另外两台设备在别的网络。
+
+| 设备 | 结果 |
+| --- | --- |
+| Fedora 45 电脑，`.rpm` | 测试者报告：除阅读观感和练习要以后微调，其他项目正常。Mac 上的同步数据可以核对：登录、批准、导入两本书、阅读进度，以及一个由 Mac 上的 AI 回答的问题 |
+| 安卓手机，APK | 同步数据可以核对：登录、批准、打开书、阅读进度。没有收到手机的逐项测试结果 |
+| Mac，Apple 芯片 | 同步数据可以核对：登录、批准另外两台设备、阅读进度、一条划线 |
+
+同步数据里没有批注，所以断网写批注再合并这一项，只有自动测试的证据。
+
+## 5. 没有验证的部分
 
 - 真实的邮件服务、试用额度背后的真实模型服务。
 - 普通账号下的 Windows 应用。GitHub 的检查使用管理员权限，也不会遇到 SmartScreen 的提示。
 - macOS 的 Intel 部分和安卓的 armv7 部分。
 - Linux 应用曾有一次在页面关闭后没有退出，只在测试工具关闭页面后出现，没有找到触发条件。应用自己的退出命令 54 次都有效。
-- 两个不同网络之间的同步。
-- 真实的手机和墨水屏设备。
+- 两个不同网络之间、没有 Tailscale 的同步。
+- 安卓手机的触摸、键盘、音量键和分享。真实的 iPhone 和墨水屏设备。
+- Fedora 上的 AppImage。在容器里，它两次都没有正常退出，原因没有找到。
 - Standard Ebooks 的真实文件。该站的 robots.txt 不允许自动下载，需要人工下载后测试。
 - 发布前待确认：Project Gutenberg 的 robots.txt 不允许自动程序访问搜索地址。应用只在读者主动搜索时访问，但还没有向对方确认。
 
-## 5. 意外和改进
+## 6. 意外和改进
 
 - 没有窗口的浏览器测试看不到表格让页面停止响应的问题。真实窗口的手工检查先发现了它。以后每个阶段都要在真实窗口里走一遍手测步骤。
 - 修复会带来新问题。重新连接的修复引起了一个没有停顿的循环，由最后一轮评审发现。以后每次修改同步，都要测试“一直失败”的情况。

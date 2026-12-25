@@ -6,7 +6,7 @@
 ## 目标
 
 - 用 Tauri 2 做一个外壳，在 macOS、Windows、Linux、iOS 和安卓上运行同一个界面和内核。
-- 每个平台有一个打包脚本，产物放在 `dist-packages/`。
+- 每个平台有一个打包脚本，产物放在 `dist-packages/`。Linux 有 `.deb`、`.rpm` 和 AppImage 三种包。
 - 每个平台有一个原生检查，真实启动应用。
 
 ## 非目标
@@ -42,7 +42,7 @@
 
 ## 验证
 
-以下结果来自 2026-12-25 的真实界面，除 Nix 外，应用的提交是 `ed78f2a`。每个检查都连接一个真实的 `paige-server`，依次做这些事：登录、打开书、翻页、划线、重新启动、回到原处、翻过一张 30 行的表格。
+以下结果来自 2026-12-25 的真实界面，除 Nix 外，应用的提交是 `ed78f2a`。每个自动检查都连接一个真实的 `paige-server`，依次做这些事：登录、打开书、翻页、划线、重新启动、回到原处、翻过一张 30 行的表格。
 
 | 平台 | 命令 | 结果 |
 | --- | --- | --- |
@@ -51,6 +51,7 @@
 | iOS 模拟器 | `node e2e/native/ios.mjs` | 通过，包括钥匙串和安全区域 |
 | Linux deb | `e2e/native/linux.sh deb` | 通过，包括 GNOME 密钥环 |
 | Linux AppImage | `e2e/native/linux.sh appimage` | 通过，包括 GNOME 密钥环 |
+| Fedora 45，`.rpm` | 在真实电脑上手工测试 | 通过，见[验收](../../docs/eval.md#4-手工测试)。没有自动检查 |
 | Nix（aarch64） | `nix build` | 骨架界面：构建成功，应用启动 |
 | Windows Server 2025 x64 | GitHub Actions 的 `Packages` | 通过，包括凭据管理器。应用由安装程序安装 |
 
