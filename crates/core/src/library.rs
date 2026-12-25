@@ -308,6 +308,7 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
 
 /// Deletes the books and everything that belongs to them. The other devices receive the deleted records.
 fn delete(app: &App, ids: &[String]) -> Result<()> {
+    let _books = app.lock_books();
     let store = app.store()?;
     let books: Vec<&String> = ids
         .iter()
@@ -349,7 +350,7 @@ fn remove_file(app: &App, file: &str) -> Result<()> {
 /// Removes the files of books that another device deleted. The deleted record has only the ID,
 /// and the ID is the start of the file name.
 pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
-    let deleted: Vec<&str> = changed
+    let mut deleted: Vec<&str> = changed
         .iter()
         .filter(|record| record.kind == "book" && record.deleted && record.id.len() == 32)
         .map(|record| record.id.as_str())
@@ -357,6 +358,10 @@ pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     if deleted.is_empty() {
         return Ok(());
     }
+    let _books = app.lock_books();
+    // The user can import the book again after the merge.
+    let store = app.store()?;
+    deleted.retain(|id| !matches!(store.get::<Value>("book", id), Ok(Some(_))));
     let Ok(files) = std::fs::read_dir(app.account_directory()?.join("books")) else {
         return Ok(());
     };

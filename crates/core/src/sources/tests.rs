@@ -193,6 +193,28 @@ async fn the_password_goes_only_to_the_catalog() {
 }
 
 #[tokio::test]
+async fn a_new_user_name_keeps_the_password_of_the_same_catalog() {
+    let server = server(catalog).await;
+    let other = self::server(catalog).await;
+    let device = device(None);
+    let id = device.add(&format!("{}/opds", server.url)).await["id"].clone();
+    let login = async |server: &Server, args: Value| {
+        let mut save = json!({ "id": id, "name": "Home", "url": format!("{}/opds", server.url) });
+        save.as_object_mut().unwrap().extend(args.as_object().unwrap().clone());
+        device.call("sources.save", save).await.unwrap();
+        server.requests();
+        device.call("sources.search", json!({ "sourceId": id })).await.unwrap();
+        server.requests().remove(0).1
+    };
+    let basic = |text: &str| Some(format!("Basic {}", BASE64_STANDARD.encode(text)));
+    assert_eq!(login(&server, json!({ "username": "new" })).await, basic("new:secret"));
+    assert_eq!(login(&server, json!({ "password": "other" })).await, basic("new:other"));
+    // The old password must not go to another server.
+    assert_eq!(login(&other, json!({ "username": "me" })).await, basic("me:"));
+    assert_eq!(login(&other, json!({ "username": "", "password": "" })).await, None);
+}
+
+#[tokio::test]
 async fn the_password_is_not_in_the_records() {
     let device = device(None);
     let source = device.add("https://books.example.org/opds").await;
