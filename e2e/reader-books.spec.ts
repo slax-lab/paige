@@ -61,3 +61,67 @@ test("a line feed between Chinese characters has no width", async ({ page, devic
   // The book can ask for the lines of the file.
   expect(lines?.height).toBeGreaterThan((plain?.height ?? 0) * 1.5);
 });
+
+test("the page color of a book does not make a box behind the text", async ({ page, device }) => {
+  await openPage(page, await device({ signedIn: true }), {
+    css: "body { background: #fff; color: #000 }",
+    body: "<p>Text</p>",
+  });
+  const colors = () =>
+    page.locator(".book-body").evaluate((body) => {
+      const { backgroundColor, color } = getComputedStyle(body);
+      return { background: backgroundColor, same: color === getComputedStyle(document.querySelector(".reader") as Element).color };
+    });
+  const themes = [{}, { paper: "sepia" }, { theme: "dark" }, { theme: "eink" }];
+  for (const { theme, paper } of themes as { theme?: string; paper?: string }[]) {
+    await page.evaluate(
+      ([theme, paper]) => {
+        const reader = document.querySelector(".reader") as HTMLElement;
+        if (theme) document.documentElement.dataset.theme = theme;
+        else delete document.documentElement.dataset.theme;
+        if (paper) reader.dataset.paper = paper;
+        else delete reader.dataset.paper;
+      },
+      [theme, paper],
+    );
+    expect({ theme, paper, ...(await colors()) }).toEqual({ theme, paper, background: "rgba(0, 0, 0, 0)", same: true });
+  }
+});
+
+test("a short word in a table cell does not break, and a wide table does not make the page wider", async ({ page, device }) => {
+  const rows = ["xxv", "xxvii", "1"].map((number) => `<tr><td>${"The history of a very long chapter title. ".repeat(4)}</td><td class="page">${number}</td></tr>`);
+  await openPage(page, await device({ signedIn: true }), {
+    css: "",
+    body:
+      `<table class="toc"><tr><th>CHAPTER</th><th class="page">PAGE</th></tr>${rows.join("")}</table>` +
+      `<table class="wide"><tr><td>${"Verylongword".repeat(20)}</td><td>${"b".repeat(60)}</td></tr></table><p>After</p>`,
+  });
+  const lines = await page.locator(".b-toc .b-page").evaluateAll((cells) =>
+    cells.map((cell) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+    }),
+  );
+  expect(lines).toEqual([1, 1, 1, 1]);
+  const [toc, wide, line] = await page.locator(".book-body").evaluate((body) =>
+    [body.querySelector(".b-toc"), body.querySelector(".b-wide"), body].map((item) => item?.getClientRects()[0]?.width ?? 0),
+  );
+  expect(toc).toBeLessThanOrEqual((line ?? 0) + 1);
+  expect(wide).toBeLessThanOrEqual((line ?? 0) + 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("a place before hidden text opens the page before it, and not the first page", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const lines = Array.from({ length: 200 }, (_, index) => `<p>Line ${index}. ${"Some words. ".repeat(12)}</p>`).join("");
+  const hidden = `<div class="hidden">${"<p>Page list.</p>".repeat(100)}</div>`;
+  const chapters = { "a.xhtml": { title: "a", body: lines + hidden } };
+  const id = await importBook(one, epub({ title: "Real book", language: "en", css: ".hidden { display: none }", chapters }));
+  const { length } = (await one.call<{ units: { length: number }[] }>("book.open", { id })).units[0] as { length: number };
+  await one.call("book.savePlace", { id, place: { unit: "a.xhtml", start: length - 5, end: length - 5, quote: "" }, progress: 0.99, seconds: 0 });
+  await page.goto(one.url);
+  await page.getByText("Real book").first().click();
+  await expect(page.locator(".reader-foot")).toContainText(/第 (\d+) \/ \1 页/);
+  await expect(page.locator(".reader-foot")).not.toContainText("第 1 /");
+});
