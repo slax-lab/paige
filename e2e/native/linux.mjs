@@ -56,3 +56,5 @@ await Promise.race([new Promise((resolve) => second.once("exit", resolve)), slee
 assert.equal(second.exitCode, 0, "the second process ends");
 assert.equal(first.exitCode, null);
 console.log("ok one process");
+// Node waits for a process that still runs.
+first.kill();
