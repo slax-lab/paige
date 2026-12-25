@@ -13,8 +13,11 @@ export interface Position {
   progress: number;
   /** The end of the unit is visible. */
   atEnd: boolean;
-  /** `turn`: the reader read on. `jump`: a link, the contents or a search. `layout`: the window or the text size changed. */
-  reason: "turn" | "jump" | "layout";
+  /**
+   * `turn`: the reader read on. `jump`: a link, the contents or a search. `layout`: the window or the text size changed.
+   * `open`: the app shows the place where the book opens, and the user did not move.
+   */
+  reason: "turn" | "jump" | "layout" | "open";
 }
 
 interface Options {

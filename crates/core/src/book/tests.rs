@@ -673,6 +673,39 @@ async fn saves_the_place_and_finds_it_again() {
 }
 
 #[tokio::test]
+async fn an_opening_changes_the_shelf_and_no_synced_record() {
+    let (_dir, app) = app();
+    let id = import(&app, normal()).await;
+    let store = app.store().unwrap();
+    let place = json!({ "unit": "text/c.xhtml", "start": 3, "end": 3, "quote": "" });
+    store
+        .put(
+            "progress",
+            &id,
+            &json!({ "place": place, "progress": 0.5, "openedAt": 7 }),
+        )
+        .unwrap();
+    let before = store.changes(0, 100).unwrap();
+    let opened = |detail: &Value| detail["book"]["openedAt"].as_u64().unwrap();
+
+    // The reader needs the time of the last reading, also when it asks two times.
+    for _ in 0..2 {
+        let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
+        assert_eq!(opened(&detail), 7);
+    }
+    assert_eq!(store.changes(0, 100).unwrap(), before);
+    let books = app.call("library.list", Value::Null).await.unwrap();
+    assert!(books[0]["openedAt"].as_u64().unwrap() > 7);
+    assert_eq!(books[0]["progress"], 0.5);
+
+    // A later reading on another device counts too.
+    let later = super::now_ms() + 60_000;
+    store.put("progress", &id, &json!({ "openedAt": later })).unwrap();
+    let books = app.call("library.list", Value::Null).await.unwrap();
+    assert_eq!(books[0]["openedAt"], later);
+}
+
+#[tokio::test]
 async fn searches_all_chapters() {
     let (_dir, app) = app();
     let id = import(&app, normal()).await;
