@@ -19,7 +19,7 @@ export function App() {
   const text = useText(texts);
   const [account, setAccount] = useState<AccountState>();
   const [tab, setTab] = useState<(typeof tabs)[number]>("library");
-  const [reading, setReading] = useState<{ bookId: string; place?: Place }>();
+  const [reading, setReading] = useState<{ bookId: string; place?: Place; recap?: boolean }>();
 
   useEffect(() => {
     void call("account.state").then(setAccount);
@@ -51,7 +51,7 @@ export function App() {
     if (!firstRun || started.current === firstRun) return;
     started.current = firstRun;
     call("learn.start", { language }).then(
-      (start) => start && setReading((current) => current ?? start),
+      (start) => start && setReading((current) => current ?? { ...start, recap: true }),
       () => {},
     );
   }, [firstRun, language]);
