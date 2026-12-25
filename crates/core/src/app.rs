@@ -9,7 +9,9 @@ use tokio::task::JoinHandle;
 
 use crate::account::AccountState;
 use crate::store::now_ms;
-use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
+use crate::{
+    Error, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, notes, sources, sync,
+};
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
 pub const USER_AGENT: &str = concat!(
@@ -112,6 +114,7 @@ impl App {
         match module {
             "ai" => ai::call(app, action, args).await,
             "book" => book::call(app, action, args).await,
+            "dictionary" => dictionary::call(app, action, args).await,
             "learn" => learn::call(app, action, args).await,
             "library" => library::call(app, action, args).await,
             "notes" => notes::call(app, action, args).await,

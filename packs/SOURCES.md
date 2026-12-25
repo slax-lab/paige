@@ -154,3 +154,23 @@ Lewis Carroll（Charles Lutwidge Dodgson）于 1898 年 1 月 14 日去世。这
 | 10 | 凡地形有通者；是故进不求名 | 地形有通者；故进不求名 |
 | 11 | 凡用兵之法；故兵之情主速；泪交颐 | 用兵之法；兵之情主速；涕交颐 |
 | 11 | 佯顺敌之意；豫交 | 顺详敌之意；预交 |
+
+## 词典
+
+选词释义的数据在 `crates/core/data/dictionary.tsv`。它不属于内容包。
+
+| 来源 | 用途 | 许可证 | 取用日期 |
+| --- | --- | --- | --- |
+| [ECDICT](https://github.com/skywind3000/ECDICT)，提交 `39cfb9672c0906b63569e0453c2e6abfb9ab182a` | 中文释义、变化形式、词频 | MIT | 2026-12-25 |
+| [WordNet 3.0](https://wordnetcode.princeton.edu/3.0/WNdb-3.0.tar.gz) | 英文释义、义项的常用程度 | WordNet License | 2026-12-25 |
+
+输入文件的 SHA-256：
+
+- `ecdict.csv`：`d1ecbdf9ee2b920afb6f430ca6b6bb9f559588cf0dff86e04bd255f9390843cc`
+- `WNdb-3.0.tar.gz`：`658b1ba191f5f98c2e9bae3e25c186013158f30ef779f191d2a44e5d25046dc8`
+
+重新生成：
+
+    node scripts/dictionary.mjs <ecdict.csv> <WordNet 的 dict 目录>
+
+脚本每个词最多保留 3 行中文和 2 条英文释义，删除例句和括号里的说明，不改写其他文字。

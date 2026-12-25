@@ -3,6 +3,7 @@ import type { Pack, TocItem } from "../commands";
 import type { Position } from "./engine";
 import { footnote, isNoteLink } from "./footnotes";
 import { currentEntry, flatten } from "./panels";
+import { singleWord } from "./popups";
 import { ChapterEnds, ReadingTime } from "./progress";
 import { readSettings } from "./settings";
 import { locate, TextMap } from "./textMap";
@@ -28,6 +29,17 @@ test("offsets and text nodes agree in both directions", () => {
   expect(map.offsetOf(root, 0)).toBe(0);
   expect(map.offsetOf(root, 2)).toBe(3);
   expect(map.offsetOf(root, 3)).toBe(map.text.length);
+});
+
+test("only one English word goes to the dictionary", () => {
+  expect(["doubtfully", "“Alice’s,", " looking-glass!”", "doubt\u00adful", "don't"].map(singleWord)).toEqual([
+    "doubtfully",
+    "Alice’s",
+    "looking-glass",
+    "doubtful",
+    "don't",
+  ]);
+  for (const text of ["two words", "one—two", "月光", "月light", "1st", "café", "...", ""]) expect(singleWord(text), text).toBeUndefined();
 });
 
 test("a range ends in the paragraph of its last character", () => {

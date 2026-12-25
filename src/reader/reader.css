@@ -863,6 +863,33 @@
   overflow-wrap: anywhere;
 }
 
+.reader-meaning {
+  display: grid;
+  gap: var(--gap-1);
+  max-width: 280px;
+  max-height: 30vh;
+  overflow-y: auto;
+  margin-top: var(--gap-1);
+  padding: var(--gap-2) var(--gap-3);
+  border-top: var(--border) solid var(--line);
+  font-size: var(--text-small);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* The meaning can be wider than the buttons. */
+.reader-actions:has(+ .reader-meaning) {
+  justify-content: center;
+}
+
+.reader-meaning p {
+  margin: 0;
+}
+
+.reader-meaning [lang="en"]:not(strong) {
+  color: var(--muted);
+}
+
 .reader-note-editor {
   display: grid;
   gap: var(--gap-2);

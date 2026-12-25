@@ -1,0 +1,64 @@
+/** The meaning of one selected English word, below the menu. */
+import type { Page } from "@playwright/test";
+import { type Device, expect, test } from "./device";
+import { epub, importBook } from "./epub";
+import { select } from "./select";
+
+const menu = (page: Page) => page.locator(".reader-popover");
+const meaning = (page: Page) => page.locator(".reader-meaning");
+
+async function openWords(page: Page, device: Device) {
+  const body = `${"<p>Some other words are here.</p>".repeat(6)}<p>She said doubtfully that the pigeon went to 月光 and hjckrrh.</p>`;
+  await importBook(device, epub({ title: "Words", language: "en", chapters: { "a.xhtml": { title: "a", body } } }));
+  await page.goto(device.url);
+  await page.getByText("Words").first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+}
+
+test("one selected word shows its Chinese and English meaning", async ({ page, device }) => {
+  await openWords(page, await device({ signedIn: true }));
+  await select(page, "doubtfully");
+  await expect(meaning(page)).toContainText("怀疑地");
+  await expect(meaning(page)).toContainText("in a doubtful manner");
+  // The menu stays next to the word and does not cover it.
+  const gap = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".reader-popover")?.getBoundingClientRect() as DOMRect;
+      const word = document.getSelection()?.getRangeAt(0).getBoundingClientRect() as DOMRect;
+      return Math.round(Math.max(word.top - box.bottom, box.top - word.bottom));
+    });
+  await expect.poll(gap).toBe(10);
+  await expect(page.getByRole("button", { name: "写批注" })).toBeVisible();
+
+  // Another selection replaces the meaning, and a form shows its basic form.
+  await select(page, "went");
+  await expect(meaning(page).locator("strong")).toHaveText("go");
+  await expect(meaning(page)).not.toContainText("怀疑地");
+});
+
+test("other selections show only the menu", async ({ page, device }) => {
+  await openWords(page, await device({ signedIn: true }));
+  for (const [text, lookups] of [["hjckrrh", 1], ["said doubtfully", 0], ["月光", 0]] as const) {
+    let calls = 0;
+    const answered = lookups ? page.waitForResponse(/dictionary\.lookup/) : undefined;
+    const count = (request: { url(): string }) => void (request.url().includes("dictionary.lookup") && calls++);
+    page.on("request", count);
+    await select(page, text);
+    await answered;
+    await expect(menu(page)).toBeVisible();
+    await expect(meaning(page)).toHaveCount(0);
+    page.off("request", count);
+    expect(calls, text).toBe(lookups);
+    await page.evaluate(() => document.getSelection()?.removeAllRanges());
+    await expect(menu(page)).toHaveCount(0);
+  }
+});
+
+test("the menu works when the dictionary fails", async ({ page, device }) => {
+  await openWords(page, await device({ signedIn: true }));
+  await page.route(/dictionary\.lookup/, (route) => route.fulfill({ status: 500, json: { code: "unknown", message: "" } }));
+  await select(page, "doubtfully");
+  await page.getByRole("button", { name: "划线 · 绿色" }).click();
+  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
