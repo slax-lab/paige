@@ -64,11 +64,11 @@ impl Test {
         Ok(serde_json::from_value(value).unwrap())
     }
 
-    /// Makes a code without the mail and without the pause.
-    fn code(&self, email: &str, purpose: Purpose) -> String {
+    /// Makes a code without the mail and without the pause. `device` is a public key or a device ID.
+    fn code(&self, email: &str, device: &str) -> String {
         let mut codes = lock(&self.server.0.codes);
-        codes.forget(email);
-        codes.create(email, purpose, CODE_PAUSE_MS, now_ms()).unwrap()
+        codes.forget(email, device);
+        codes.create(email, device, 0, now_ms()).unwrap()
     }
 
     async fn request(&self, email: &str, code: &str, computer: bool, key: &SecretKey) -> SignInRequest {
@@ -98,8 +98,9 @@ impl Test {
     }
 
     async fn sign_in(&self, email: &str, computer: bool) -> Signed {
-        let code = self.code(email, Purpose::SignIn);
-        let request = self.request(email, &code, computer, &SecretKey::generate()).await;
+        let key = SecretKey::generate();
+        let code = self.code(email, &public(&key));
+        let request = self.request(email, &code, computer, &key).await;
         self.send(&request).await.unwrap()
     }
 
@@ -116,6 +117,10 @@ impl Test {
         let text = response.text().await.unwrap();
         Ok(text.lines().map(|line| serde_json::from_str(line).unwrap()).collect())
     }
+}
+
+fn public(key: &SecretKey) -> String {
+    key.public().to_string()
 }
 
 async fn read(response: reqwest::Response) -> Result<Value, String> {
@@ -215,12 +220,13 @@ async fn two_first_computers_at_the_same_time_give_one_approved_computer() {
 }
 
 #[tokio::test]
-async fn one_code_signs_in_one_device_even_at_the_same_time() {
+async fn one_code_works_once_even_at_the_same_time() {
     let test = Arc::new(start(None).await);
-    let code = test.code(EMAIL, Purpose::SignIn);
+    let key = SecretKey::generate();
+    let code = test.code(EMAIL, &public(&key));
     let mut tasks = Vec::new();
     for _ in 0..6 {
-        let request = test.request(EMAIL, &code, true, &SecretKey::generate()).await;
+        let request = test.request(EMAIL, &code, true, &key).await;
         let test = test.clone();
         tasks.push(tokio::spawn(async move { test.send(&request).await.is_ok() }));
     }
@@ -234,8 +240,8 @@ async fn one_code_signs_in_one_device_even_at_the_same_time() {
 #[tokio::test]
 async fn a_device_must_own_its_key() {
     let test = start(None).await;
-    let code = test.code(EMAIL, Purpose::SignIn);
     let (key, other) = (SecretKey::generate(), SecretKey::generate());
+    let code = test.code(EMAIL, &public(&key));
 
     let good = test.request(EMAIL, &code, true, &key).await;
     let stolen = SignInRequest {
@@ -260,16 +266,16 @@ async fn a_device_must_own_its_key() {
 async fn a_repeated_sign_in_with_the_same_key_stays_one_device() {
     let test = start(None).await;
     let key = SecretKey::generate();
-    let code = test.code(EMAIL, Purpose::SignIn);
+    let code = test.code(EMAIL, &public(&key));
     let first = test.send(&test.request(EMAIL, &code, true, &key).await).await.unwrap();
-    let code = test.code(EMAIL, Purpose::SignIn);
+    let code = test.code(EMAIL, &public(&key));
     let second = test.send(&test.request(EMAIL, &code, true, &key).await).await.unwrap();
     assert_eq!((first.id, true), (second.id.clone(), second.state.approved));
     assert_eq!(second.state.devices.len(), 1);
     assert_eq!(code_error(test.state(&first.token, None).await), "signedOut");
 
     // Another account cannot take the key.
-    let code = test.code("other@example.com", Purpose::SignIn);
+    let code = test.code("other@example.com", &public(&key));
     let request = test.request("other@example.com", &code, true, &key).await;
     assert_eq!(code_error(test.send(&request).await), "badDevice");
 }
@@ -278,17 +284,19 @@ async fn a_repeated_sign_in_with_the_same_key_stays_one_device() {
 async fn the_address_can_have_spaces_and_capitals() {
     let test = start(None).await;
     let first = test.sign_in(EMAIL, true).await;
-    let code = test.code(EMAIL, Purpose::SignIn);
     let key = SecretKey::generate();
+    let code = test.code(EMAIL, &public(&key));
     let request = test.request(" Reader@Example.com ", &code, true, &key).await;
     assert_eq!(
         test.send(&request).await.unwrap().state.account_id,
         first.state.account_id
     );
     for wrong in ["", "a", "a@", "a@b\r\nBcc: c@d.com", "读者@example.com"] {
-        let result = test.post("/v1/code", "", json!({ "email": wrong })).await;
-        assert_eq!(code_error(result), "badEmail", "{wrong}");
+        let body = json!({ "email": wrong, "key": public(&key) });
+        assert_eq!(code_error(test.post("/v1/code", "", body).await), "badEmail", "{wrong}");
     }
+    let result = test.post("/v1/code", "", json!({ "email": EMAIL, "key": "x" })).await;
+    assert_eq!(code_error(result), "badDevice");
 }
 
 #[tokio::test]
@@ -362,12 +370,12 @@ async fn deletion_needs_its_own_code_and_removes_everything() {
     let phone = test.sign_in(EMAIL, false).await;
     let other = test.sign_in("other@example.com", true).await;
 
-    let sign_in_code = test.code(EMAIL, Purpose::SignIn);
+    let sign_in_code = test.code(EMAIL, &public(&SecretKey::generate()));
     let result = test
         .post("/v1/account/delete", &computer.token, json!({ "code": sign_in_code }))
         .await;
     assert_eq!(code_error(result), "codeExpired");
-    let code = test.code(EMAIL, Purpose::Delete);
+    let code = test.code(EMAIL, &computer.id);
     let result = test
         .post("/v1/account/delete", &other.token, json!({ "code": code }))
         .await;
@@ -376,8 +384,9 @@ async fn deletion_needs_its_own_code_and_removes_everything() {
     test.post("/v1/account/delete", &computer.token, json!({ "code": code }))
         .await
         .unwrap();
-    for token in [&computer.token, &phone.token] {
-        assert_eq!(code_error(test.state(token, None).await), "signedOut");
+    // Only the device that asked for the deletion learns about it. The others can also be removed devices.
+    for (token, error) in [(&computer.token, "accountDeleted"), (&phone.token, "signedOut")] {
+        assert_eq!(code_error(test.state(token, None).await), error);
     }
     assert!(test.state(&other.token, None).await.is_ok());
 
@@ -393,7 +402,9 @@ async fn deletion_needs_its_own_code_and_removes_everything() {
 async fn one_network_gets_a_limited_number_of_codes() {
     let test = start(None).await;
     let send = |number: usize, from: &'static str| {
-        let body = json!({ "email": format!("u{number}@example.com") });
+        // Each request comes from another device.
+        let key = public(&SecretKey::generate());
+        let body = json!({ "email": format!("u{number}@example.com"), "key": key });
         let request = test
             .http
             .post(format!("{}/v1/code", test.url))
@@ -409,7 +420,7 @@ async fn one_network_gets_a_limited_number_of_codes() {
     assert_eq!(code_error(send(30, "2.2.2.2, 5.5.5.5").await), "tooMany");
     assert!(send(31, "6.6.6.6").await.is_ok());
     // One address again within 60 seconds.
-    assert_eq!(code_error(send(31, "7.7.7.7").await), "tooSoon");
+    assert_eq!(code_error(send(31, "7.7.7.7").await), "notYet");
 }
 
 #[tokio::test]
@@ -419,8 +430,9 @@ async fn an_account_has_a_limited_number_of_devices() {
     for _ in 0..19 {
         test.sign_in(EMAIL, false).await;
     }
-    let code = test.code(EMAIL, Purpose::SignIn);
-    let request = test.request(EMAIL, &code, false, &SecretKey::generate()).await;
+    let key = SecretKey::generate();
+    let code = test.code(EMAIL, &public(&key));
+    let request = test.request(EMAIL, &code, false, &key).await;
     assert_eq!(code_error(test.send(&request).await), "tooManyDevices");
     assert_eq!(test.state(&first.token, None).await.unwrap().devices.len(), 20);
 }
@@ -575,4 +587,38 @@ async fn without_a_model_service_there_is_no_trial() {
     let device = test.sign_in(EMAIL, true).await;
     assert_eq!(device.state.trial_left, 0);
     assert_eq!(code_error(test.ask(&device.token).await), "noTrial");
+}
+
+#[tokio::test]
+async fn a_stranger_cannot_use_up_the_code_of_the_owner() {
+    let test = start(None).await;
+    let (owner, stranger) = (SecretKey::generate(), SecretKey::generate());
+    let code = test.code(EMAIL, &public(&owner));
+    let strange = test.code(EMAIL, &public(&stranger));
+    let wrong = if strange == "000000" { "000001" } else { "000000" };
+    for _ in 0..6 {
+        let request = test.request(EMAIL, wrong, true, &stranger).await;
+        assert!(test.send(&request).await.is_err());
+    }
+    // The code of the owner does not work for the stranger either.
+    let request = test.request(EMAIL, &code, true, &stranger).await;
+    assert_eq!(code_error(test.send(&request).await), "codeExpired");
+    let request = test.request(EMAIL, &code, true, &owner).await;
+    assert!(test.send(&request).await.is_ok());
+}
+
+/// The waiting device can belong to an attacker who saw one old mail. The end of the last computer must not let it in.
+/// A new sign-in needs a new code, which shows that the user has the mailbox now.
+#[tokio::test]
+async fn a_waiting_device_needs_a_new_code_when_the_last_computer_leaves() {
+    let test = start(None).await;
+    let computer = test.sign_in(EMAIL, true).await;
+    let waiting = test.sign_in(EMAIL, true).await;
+    test.post("/v1/sign-out", &computer.token, json!({})).await.unwrap();
+    let state = test.state(&waiting.token, None).await.unwrap();
+    assert!(!state.approved);
+    // The device learns that no computer can approve it.
+    assert!(state.devices.iter().all(|device| device.id == waiting.id));
+    test.post("/v1/sign-out", &waiting.token, json!({})).await.unwrap();
+    assert!(test.sign_in(EMAIL, true).await.state.approved);
 }

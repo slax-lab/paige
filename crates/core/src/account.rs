@@ -31,6 +31,7 @@ const ONLINE_MS: u64 = 60 * 1000;
 /// The clock of this device is good when the server agrees to this degree.
 const GOOD_CLOCK_MS: u64 = 5 * 60 * 1000;
 const SIGN_OUT_LIMIT: Duration = Duration::from_secs(5);
+const ACCOUNT_DELETED: &str = "accountDeleted";
 
 /// Secrets that belong to no account yet, or no longer.
 const NO_ACCOUNT: &str = "none";
@@ -108,7 +109,7 @@ struct SessionSecret {
     key: String,
 }
 
-/// The key of a device that signs in. It stays until the server answers, so a second try is the same device.
+/// The key of a device that signs in. The code in the mail works only with it, and a second try is the same device.
 #[derive(Serialize, Deserialize)]
 struct NewKey {
     email: String,
@@ -395,12 +396,36 @@ async fn server(app: &App, url: Option<String>) -> Result<String> {
 /// With an open account, the code is for the deletion of this account.
 async fn request_code(app: &App, email: String) -> Result<()> {
     if app.account() == AccountState::SignedOut {
-        let body = json!({ "email": normal_email(&email) });
+        let email = normal_email(&email);
+        let key = {
+            let _gate = app.accounts().gate.lock().await;
+            new_key(app, &email).await?
+        };
+        let body = json!({ "email": email, "key": key.public().to_string() });
         client(app, String::new()).post("/v1/code", body).await
     } else {
         let session = session(app).await?;
         session.client.post("/v1/account/code", json!({})).await
     }
+}
+
+/// Returns the key for the next sign-in with this address, and makes it when it does not exist.
+/// The caller holds the gate.
+async fn new_key(app: &App, email: &str) -> Result<SecretKey> {
+    let spare = app.secrets_of(NO_ACCOUNT);
+    let old = spare.get(NEW_KEY).await?;
+    let old = old.and_then(|text| serde_json::from_str::<NewKey>(&text).ok());
+    let old = old.filter(|old| old.email == email);
+    if let Some(key) = old.and_then(|old| old.key.parse().ok()) {
+        return Ok(key);
+    }
+    let key = SecretKey::generate();
+    let new = NewKey {
+        email: email.into(),
+        key: hex(&key.to_bytes()),
+    };
+    spare.set(NEW_KEY, &serde_json::to_string(&new)?).await?;
+    Ok(key)
 }
 
 async fn sign_in(app: &App, email: &str, code: &str) -> Result<AccountState> {
@@ -413,23 +438,7 @@ async fn sign_in(app: &App, email: &str, code: &str) -> Result<AccountState> {
 
     let email = normal_email(email);
     let spare = app.secrets_of(NO_ACCOUNT);
-    let old = spare.get(NEW_KEY).await?;
-    let old = old.and_then(|text| serde_json::from_str::<NewKey>(&text).ok());
-    let old = old
-        .filter(|old| old.email == email)
-        .and_then(|old| old.key.parse().ok());
-    let key = match old {
-        Some(key) => key,
-        None => {
-            let key = SecretKey::generate();
-            let new = NewKey {
-                email: email.clone(),
-                key: hex(&key.to_bytes()),
-            };
-            spare.set(NEW_KEY, &serde_json::to_string(&new)?).await?;
-            key
-        }
-    };
+    let key = new_key(app, &email).await?;
 
     let client = client(app, String::new());
     let Challenge { challenge } = client.post("/v1/challenge", json!({})).await?;
@@ -547,7 +556,7 @@ async fn send_sign_outs(app: &App) {
             token: end.token.clone(),
         };
         let sent = tokio::time::timeout(SIGN_OUT_LIMIT, client.post::<()>("/v1/sign-out", json!({}))).await;
-        if matches!(&sent, Ok(Ok(()))) || matches!(&sent, Ok(Err(error)) if error.code == "signedOut") {
+        if matches!(&sent, Ok(Ok(()))) || matches!(&sent, Ok(Err(error)) if is_over(error)) {
             let _ = change_sign_outs(app, |found| found.retain(|other| *other != end)).await;
         }
     }
@@ -561,7 +570,6 @@ async fn delete(app: &App, code: &str) -> Result<()> {
             saved.account.iter_mut().for_each(|a| a.deleting = deleting)
         })
     };
-    let before = is_deleting(app);
     set(true).await?;
     let mut result = session
         .client
@@ -570,15 +578,17 @@ async fn delete(app: &App, code: &str) -> Result<()> {
     if matches!(&result, Err(error) if error.code == "network") {
         // The answer can be lost after the deletion. The state shows what happened.
         match session.client.get::<AccountInfo>("/v1/state", Duration::ZERO).await {
-            Err(error) if error.code == "signedOut" => result = Ok(()),
+            Err(error) if is_over(&error) => result = Err(error),
+            // The mark stays, so the next contact can finish the deletion.
             Err(_) => return result,
             Ok(_) => {}
         }
     }
     match result {
         Ok(()) => erase(app, &session.account_id).await,
-        Err(error) if error.code == "signedOut" => {
-            end_session(app, &session, before).await?;
+        Err(error) if error.code == ACCOUNT_DELETED => erase(app, &session.account_id).await,
+        Err(error) if is_over(&error) => {
+            forget(app, &session.account_id).await?;
             Err(error)
         }
         Err(error) => {
@@ -586,6 +596,11 @@ async fn delete(app: &App, code: &str) -> Result<()> {
             Err(error)
         }
     }
+}
+
+/// The server ended this session. `ACCOUNT_DELETED` goes only to the device that asked for the deletion.
+fn is_over(error: &Error) -> bool {
+    matches!(error.code, "signedOut" | ACCOUNT_DELETED)
 }
 
 fn is_deleting(app: &App) -> bool {
@@ -609,15 +624,6 @@ async fn erase(app: &App, account_id: &str) -> Result<()> {
     let (data, id) = (app.config().data.clone(), account_id.to_string());
     let _ = tokio::task::spawn_blocking(move || remove_directories(&data, vec![id])).await;
     cleared
-}
-
-/// The server does not know this device any more. The caller holds the gate.
-async fn end_session(app: &App, session: &Session, deleted: bool) -> Result<()> {
-    if deleted {
-        erase(app, &session.account_id).await
-    } else {
-        forget(app, &session.account_id).await
-    }
 }
 
 async fn devices(app: &App) -> Result<Vec<Device>> {
@@ -750,9 +756,9 @@ async fn watch_state(session: &Arc<Session>) {
                 }
                 version = Some(new);
             }
-            Err(error) if error.code == "signedOut" => {
+            Err(error) if is_over(&error) => {
                 // The end of the session stops this task, so the work runs in its own task.
-                tokio::spawn(removed(session.clone()));
+                tokio::spawn(removed(session.clone(), error.code));
                 return;
             }
             Err(_) => {
@@ -777,8 +783,8 @@ async fn refresh(session: &Arc<Session>) -> Result<()> {
     match result {
         Ok(info) => apply(session, info).await.map(|_| ()),
         Err(error) => {
-            if error.code == "signedOut" {
-                removed(session.clone()).await;
+            if is_over(&error) {
+                removed(session.clone(), error.code).await;
             }
             Err(error)
         }
@@ -870,13 +876,17 @@ async fn apply(session: &Session, info: AccountInfo) -> Result<u64> {
     Ok(info.version)
 }
 
-/// Signs out after the server removed this device or the account.
-async fn removed(session: Arc<Session>) {
+/// Signs out after the server removed this device or the account. The data goes only when the user of this device asked
+/// for the deletion and the server confirms it. Another device can remove this one after a deletion that failed.
+async fn removed(session: Arc<Session>, code: &'static str) {
     let app = session.app.unbound();
     let _gate = app.accounts().gate.lock().await;
     if current(&app).is_some_and(|now| Arc::ptr_eq(&now, &session)) {
-        let deleted = is_deleting(&app);
-        let _ = end_session(&app, &session, deleted).await;
+        let _ = if code == ACCOUNT_DELETED && is_deleting(&app) {
+            erase(&app, &session.account_id).await
+        } else {
+            forget(&app, &session.account_id).await
+        };
     }
 }
 

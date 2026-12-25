@@ -516,3 +516,25 @@ async fn asks_with_the_trial_quota() {
     let (send, _pieces) = mpsc::channel(10);
     assert_eq!(ask_trial(&b.app, prompt(), send).await.unwrap_err().code, "notApproved");
 }
+
+#[tokio::test]
+async fn a_removal_after_a_failed_deletion_keeps_the_data() {
+    let world = World::new().await;
+    let mut a = world.device("a", true);
+    let b = world.device("b", true);
+    world.sign_in(&a, EMAIL).await;
+    world.join(&b, &a).await;
+    let directory = a.app.account_directory().unwrap();
+    let id = a.id();
+    // The request never arrives, so the account stays.
+    world.stop_server().await;
+    assert_eq!(a.error("account.delete", json!({ "code": "123456" })).await, "network");
+    a.app.close().await;
+    world.start_server().await;
+    b.call("account.removeDevice", json!({ "deviceId": id })).await.unwrap();
+    world.restart(&mut a).await;
+    until("the sign-out", || a.signed_out()).await;
+    // The app shows the sign-out before it would delete the files.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(directory.exists(), "a removed device lost its books and notes");
+}

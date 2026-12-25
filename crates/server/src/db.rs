@@ -9,6 +9,8 @@ use crate::{Fault, hash, random_id};
 
 const MAX_DEVICES: u32 = 20;
 const MAX_NAME: usize = 60;
+/// A device that asked for a deletion can learn the result in this time.
+const DELETED_LIFE_MS: i64 = 365 * 24 * 60 * 60 * 1000;
 
 pub struct Db(Connection);
 
@@ -39,7 +41,8 @@ impl Db {
                  approved INTEGER NOT NULL, token_hash TEXT NOT NULL UNIQUE,
                  created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL
              );
-             CREATE INDEX IF NOT EXISTS devices_account ON devices (account_id);",
+             CREATE INDEX IF NOT EXISTS devices_account ON devices (account_id);
+             CREATE TABLE IF NOT EXISTS deleted (token_hash TEXT PRIMARY KEY, at INTEGER NOT NULL);",
         )?;
         Ok(Self(db))
     }
@@ -210,8 +213,18 @@ impl Db {
         Ok(caller)
     }
 
-    pub fn delete_account(&mut self, account_id: &str) -> Result<(), Fault> {
-        self.0.execute("DELETE FROM accounts WHERE id = ?1", [account_id])?;
+    /// Keeps the hash of the token, so the device that asked for the deletion learns the result even when the answer
+    /// gets lost. The hash belongs to no address and no account.
+    pub fn delete_account(&mut self, token: &str, now: i64) -> Result<(), Fault> {
+        let transaction = self.write()?;
+        let caller = find_caller(&transaction, token)?;
+        transaction.execute("DELETE FROM accounts WHERE id = ?1", [&caller.account_id])?;
+        transaction.execute("DELETE FROM deleted WHERE at < ?1", [now - DELETED_LIFE_MS])?;
+        transaction.execute(
+            "INSERT INTO deleted (token_hash, at) VALUES (?1, ?2)",
+            params![hash(token), now],
+        )?;
+        transaction.commit()?;
         // Without this, the write-ahead log keeps the old rows for some time.
         self.0.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
         Ok(())
@@ -253,22 +266,32 @@ impl Db {
 }
 
 fn find_caller(db: &Connection, token: &str) -> Result<Caller, Fault> {
-    db.query_row(
-        "SELECT devices.id, account_id, email, computer, approved FROM devices
+    let caller = db
+        .query_row(
+            "SELECT devices.id, account_id, email, computer, approved FROM devices
              JOIN accounts ON accounts.id = account_id WHERE token_hash = ?1",
-        [hash(token)],
-        |row| {
-            Ok(Caller {
-                device_id: row.get(0)?,
-                account_id: row.get(1)?,
-                email: row.get(2)?,
-                computer: row.get(3)?,
-                approved: row.get(4)?,
-            })
-        },
-    )
-    .optional()?
-    .ok_or(Fault::SIGNED_OUT)
+            [hash(token)],
+            |row| {
+                Ok(Caller {
+                    device_id: row.get(0)?,
+                    account_id: row.get(1)?,
+                    email: row.get(2)?,
+                    computer: row.get(3)?,
+                    approved: row.get(4)?,
+                })
+            },
+        )
+        .optional()?;
+    if let Some(caller) = caller {
+        return Ok(caller);
+    }
+    let query = "SELECT EXISTS (SELECT 1 FROM deleted WHERE token_hash = ?1)";
+    let is_deleted: bool = db.query_row(query, [hash(token)], |row| row.get(0))?;
+    Err(if is_deleted {
+        Fault::ACCOUNT_DELETED
+    } else {
+        Fault::SIGNED_OUT
+    })
 }
 
 fn bump(transaction: &Transaction, account_id: &str) -> rusqlite::Result<()> {

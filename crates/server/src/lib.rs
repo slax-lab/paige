@@ -61,6 +61,7 @@ macro_rules! faults {
 }
 
 faults! {
+    ACCOUNT_DELETED = "accountDeleted", UNAUTHORIZED;
     BAD_DEVICE = "badDevice", BAD_REQUEST;
     BAD_EMAIL = "badEmail", BAD_REQUEST;
     BAD_REQUEST = "badRequest", BAD_REQUEST;
@@ -243,12 +244,13 @@ impl Server {
         info
     }
 
-    async fn send_code(&self, email: String, purpose: Purpose) -> Result<(), Fault> {
-        let code = lock(&self.0.codes).create(&email, purpose, self.0.options.code_pause_ms, now_ms())?;
+    /// `device` is the only device that can use the code: its key for a sign-in, or its ID for a deletion.
+    async fn send_code(&self, email: String, device: String, purpose: Purpose) -> Result<(), Fault> {
+        let code = lock(&self.0.codes).create(&email, &device, self.0.options.code_pause_ms, now_ms())?;
         if self.0.options.mail.send(&email, purpose, &code).await.is_err() {
             // The error of the mail service can contain the address, so the log does not get it.
             eprintln!("the mail service refused a mail");
-            lock(&self.0.codes).forget(&email);
+            lock(&self.0.codes).forget(&email, &device);
             return Err(Fault::MAIL_FAILED);
         }
         Ok(())
@@ -327,9 +329,11 @@ async fn send_sign_in_code(
     client: Client,
     body: Result<Json<CodeRequest>, JsonRejection>,
 ) -> Reply<()> {
-    let email = check_email(&body?.0.email)?;
+    let request = body?.0;
+    let email = check_email(&request.email)?;
+    let key = PublicKey::from_str(&request.key).map_err(|_| Fault::BAD_DEVICE)?;
     server.limit("code", &client.0, 30, 60 * MINUTE_MS)?;
-    server.send_code(email, Purpose::SignIn).await?;
+    server.send_code(email, key.to_string(), Purpose::SignIn).await?;
     Ok(Json(()))
 }
 
@@ -359,7 +363,7 @@ async fn sign_in(
     // One key has one form in the database.
     request.key = key.to_string();
 
-    lock(&server.0.codes).check(&request.email, Purpose::SignIn, &request.code, now)?;
+    lock(&server.0.codes).check(&request.email, &request.key, &request.code, now)?;
     let token = hex(&random::<32>());
     let reply_token = token.clone();
     let (caller, info) = server
@@ -434,7 +438,9 @@ async fn sign_out(State(server): State<Server>, Token(token): Token) -> Reply<()
 async fn send_delete_code(State(server): State<Server>, client: Client, Token(token): Token) -> Reply<()> {
     let caller: Caller = server.db(move |db| db.caller(&token)).await?;
     server.limit("code", &client.0, 30, 60 * MINUTE_MS)?;
-    server.send_code(caller.email, Purpose::Delete).await?;
+    server
+        .send_code(caller.email, caller.device_id, Purpose::Delete)
+        .await?;
     Ok(Json(()))
 }
 
@@ -444,12 +450,12 @@ async fn delete_account(
     body: Result<Json<DeleteRequest>, JsonRejection>,
 ) -> Reply<()> {
     let code = body?.0.code;
-    let caller = server.db(move |db| db.caller(&token)).await?;
-    lock(&server.0.codes).check(&caller.email, Purpose::Delete, &code, now_ms())?;
-    let account_id = caller.account_id.clone();
-    server.db(move |db| db.delete_account(&account_id)).await?;
+    let (caller_token, now) = (token.clone(), now_ms());
+    let caller = server.db(move |db| db.caller(&caller_token)).await?;
+    lock(&server.0.codes).check(&caller.email, &caller.device_id, &code, now)?;
+    server.db(move |db| db.delete_account(&token, now as i64)).await?;
     // The next account with this address must not wait because of this code.
-    lock(&server.0.codes).forget(&caller.email);
+    lock(&server.0.codes).forget(&caller.email, &caller.device_id);
     server.tell(&caller.account_id);
     Ok(Json(()))
 }
