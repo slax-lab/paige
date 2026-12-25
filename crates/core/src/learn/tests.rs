@@ -203,6 +203,10 @@ async fn a_ring_needs_the_chapter_and_all_its_exercises() {
         (&json!(3), &json!(false))
     );
 
+    let weak = app.call("learn.weak", json!({ "bookId": book })).await.unwrap();
+    assert_eq!(weak.as_array().unwrap().len(), 1);
+    assert_eq!(weak[0]["id"], "test-snail-c1-2");
+
     read(&app, &book, "c1").await;
     let after = learning(&app, &book).await;
     assert_eq!(after["chapters"][0]["ringDone"], true);

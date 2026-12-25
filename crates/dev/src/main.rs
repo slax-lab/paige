@@ -1,5 +1,5 @@
 //! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
-//! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]
+//! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in] [first-run]
 //! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
 //! PAIGE_PROGRAMS is the directory of stand-ins for `claude` and `codex`. Without it, this device has no programs.
 //! PAIGE_ANTHROPIC is the address of a stand-in for the Anthropic API.
@@ -17,7 +17,7 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use paige_core::{App, Config, Error, StandIns};
+use paige_core::{AccountState, App, Config, Error, StandIns};
 use serde_json::Value;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
@@ -63,6 +63,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     if rest.iter().any(|arg| arg == "signed-in") {
         paige_core::open_for_test(&app)?;
+    }
+    if rest.iter().any(|arg| arg == "first-run")
+        && let mut account @ AccountState::SignedIn { .. } = app.account()
+    {
+        if let AccountState::SignedIn { first_run, .. } = &mut account {
+            *first_run = true;
+        }
+        app.set_account(account);
     }
 
     let core = Router::new()

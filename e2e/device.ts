@@ -18,6 +18,8 @@ interface Options {
   phone?: boolean;
   /** Opens a local test account without the account server. */
   signedIn?: boolean;
+  /** The state directly after the first sign-in. Use it together with `signedIn`. */
+  firstRun?: boolean;
   /** The address of the account server. */
   server?: string;
   /** A directory of content packs. */
@@ -40,7 +42,11 @@ function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
 
 async function startDevice(options: Options): Promise<Device> {
   const data = await mkdtemp(path.join(tmpdir(), "paige-e2e-"));
-  const flags = [options.phone && "phone", options.signedIn && "signed-in"].filter((flag) => typeof flag === "string");
+  const flags = [
+    options.phone && "phone",
+    options.signedIn && "signed-in",
+    options.firstRun && "first-run",
+  ].filter((flag) => typeof flag === "string");
   const child = spawn("target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
     stdio: ["ignore", "pipe", "inherit"],
     env: {
