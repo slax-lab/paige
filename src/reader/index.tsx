@@ -30,7 +30,7 @@ type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout";
 type Popup =
   | { type: "selection"; place: Place; anchor: Anchor }
   | { type: "highlight"; id: string; anchor: Anchor }
-  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor }
+  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string }
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
@@ -111,11 +111,15 @@ function OpenBook(props: {
   /** The places before each jump. */
   const [history, setHistory] = useState<Place[]>([]);
   const [turnsAfterJump, setTurnsAfterJump] = useState(0);
+  /** The chapter before this one had one page, and the user just turned it. */
+  const [passed, setPassed] = useState<string>();
+  /** The chapter panel shows this unit and not the current one. */
+  const [reviewed, setReviewed] = useState<string>();
   const save = useSavePlace(bookId);
   const { returned, reading, close: closeReturn } = useReturn(detail.book.openedAt);
   const lastColor = useRef<HighlightColor>("yellow");
-  const latest = useRef({ position, popup, panel, bars });
-  latest.current = { position, popup, panel, bars };
+  const latest = useRef({ position, popup, panel, bars, onClose });
+  latest.current = { position, popup, panel, bars, onClose };
 
   // ---- The text ----
 
@@ -141,11 +145,15 @@ function OpenBook(props: {
   );
   const moved = useRef((_: Position) => {});
   moved.current = (next) => {
+    const before = position;
     // In scroll mode, a jump also ends with a scroll event. The text did not move then, so it is no turn.
-    const turned = next.reason === "turn" && (next.index !== position?.index || next.start !== position.start);
+    const turned = next.reason === "turn" && (next.index !== before?.index || next.start !== before.start);
     setPosition(next);
     if (next.reason !== "layout") {
       reading();
+      const short = turned && before?.pages === 1 && before.atEnd && next.index === before.index + 1;
+      if (short) setPassed(detail.units[before.index]?.unit);
+      else if (next.index !== before?.index || next.page > 0) setPassed(undefined);
       setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
       const start = engine.current?.place(next.start);
       if (start) save(start, next.progress);
@@ -157,6 +165,10 @@ function OpenBook(props: {
     }
     ends.move(next);
   };
+
+  useEffect(() => {
+    if (panel !== "chapter") setReviewed(undefined);
+  }, [panel]);
 
   /** The engine has its first place. */
   const started = useRef(false);
@@ -261,6 +273,19 @@ function OpenBook(props: {
     void attempt(() => call("notes.saveHighlight", { id, bookId, place, color, note }));
   };
 
+  /** The user must never write a note again, so an error opens the editor with the text. */
+  const saveNote = (from: Popup & { type: "note" }, note: string, color: HighlightColor) => {
+    lastColor.current = color;
+    document.getSelection()?.removeAllRanges();
+    call("notes.saveHighlight", { id: from.highlight?.id, bookId, place: from.place, color, note }).then(
+      () => setMessage(undefined),
+      () => {
+        setMessage(text.failed);
+        setPopup({ ...from, draft: note });
+      },
+    );
+  };
+
   const remove = (kind: "highlight" | "bookmark", id: string) => {
     setPopup(undefined);
     void attempt(() => call("notes.delete", { kind, id }));
@@ -319,7 +344,19 @@ function OpenBook(props: {
 
   useEffect(() => {
     const volume = (event: Event) => turn((event as CustomEvent<string>).detail === "up" ? -1 : 1);
+    /** The back button of Android. */
+    const back = (event: Event) => {
+      event.preventDefault();
+      const { popup, panel } = latest.current;
+      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (dialog) dialog.close();
+      else if (popup) setPopup(undefined);
+      else if (panel) setPanel(undefined);
+      else latest.current.onClose();
+    };
     const key = (event: KeyboardEvent) => {
+      // These keys belong to the input method. Safari reports them with the key code 229.
+      if (event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setPanel("search");
@@ -356,7 +393,12 @@ function OpenBook(props: {
     };
     window.addEventListener("keydown", key);
     window.addEventListener("paige:volume", volume);
+    window.addEventListener("paige:back", back);
+    // The Android app sends the volume keys only while this is set.
+    document.documentElement.dataset.reading = "true";
     return () => {
+      delete document.documentElement.dataset.reading;
+      window.removeEventListener("paige:back", back);
       window.removeEventListener("keydown", key);
       window.removeEventListener("paige:volume", volume);
     };
@@ -658,10 +700,14 @@ function OpenBook(props: {
             <ChapterHint
               pack={pack.data}
               unit={unit}
+              passed={passed}
               page={position.page}
               atEnd={position.atEnd}
               fresh={!history.length && !turnsAfterJump}
-              onOpen={() => setPanel("chapter")}
+              onOpen={(target) => {
+                setReviewed(target === unit ? undefined : target);
+                setPanel("chapter");
+              }}
             />
           )}
         </div>
@@ -693,11 +739,13 @@ function OpenBook(props: {
         )}
         {popup?.type === "note" && (
           <NoteEditor
+            key={popup.highlight?.id ?? popup.place.start}
             anchor={popup.anchor}
             note={popup.highlight?.note ?? ""}
+            draft={popup.draft}
             color={popup.highlight?.color ?? lastColor.current}
-            onSave={(note, color) => saveHighlight(popup.place, color, note, popup.highlight?.id)}
-            onCancel={() => setPopup(undefined)}
+            onSave={(note, color) => saveNote(popup, note, color)}
+            onClose={() => setPopup(undefined)}
           />
         )}
         {popup?.type === "footnote" && (
@@ -763,7 +811,14 @@ function OpenBook(props: {
               )}
               {panel === "layout" && <LayoutPanel />}
               {panel === "ask" && <AskPanel bookId={bookId} place={asked} onGoTo={jump} />}
-              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={unit} atEnd={position?.atEnd} onGoTo={jump} />}
+              {panel === "chapter" && (
+                <ChapterPanel
+                  bookId={bookId}
+                  unit={reviewed ?? unit}
+                  atEnd={reviewed !== undefined || position?.atEnd}
+                  onGoTo={jump}
+                />
+              )}
             </div>
           </aside>
         </>

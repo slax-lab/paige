@@ -558,7 +558,7 @@ const FOREIGN: &[&str] = &[
     "mtd",
 ];
 
-const FOREIGN_ATTRIBUTES: &[&str] = &[
+pub const FOREIGN_ATTRIBUTES: &[&str] = &[
     "viewBox",
     "preserveAspectRatio",
     "width",
@@ -1030,20 +1030,104 @@ impl Writer<'_> {
                 }
                 "style" => self.style(&attribute.value),
                 key if FOREIGN_ATTRIBUTES.contains(&key) => {
-                    let lower = value.to_ascii_lowercase();
-                    if !lower.contains("url") {
-                        self.put(key, value);
-                    } else if let Some(id) = value.strip_prefix("url(#").and_then(|rest| rest.strip_suffix(')')) {
-                        // Only a reference to another part of the same drawing.
-                        if !id.contains(['(', ')', '\\', '"', '\'']) {
-                            self.put(key, &format!("url(#b-{id})"));
-                        }
+                    if let Some(value) = drawing_value(key, value) {
+                        self.put(key, &value);
                     }
                 }
                 _ => {}
             }
         }
     }
+}
+
+/// Returns the value of an attribute of a drawing or a formula if it has a safe form for this attribute.
+///
+/// Browsers read many of these values as CSS, so a value can ask for a file outside the book.
+/// Therefore only known forms stay. No form has a backslash, because it can hide the name of a function.
+fn drawing_value<'a>(key: &str, value: &'a str) -> Option<Cow<'a, str>> {
+    if value.contains('\\') || value.contains("/*") {
+        return None;
+    }
+    let safe = match key {
+        "fill" | "stroke" => {
+            let Some((id, rest)) = reference(value) else {
+                return is_color(value).then_some(value.into());
+            };
+            // The colour after the reference is for a missing part.
+            return match rest {
+                "" => Some(format!("url(#b-{id})").into()),
+                color => is_color(color).then(|| format!("url(#b-{id}) {color}").into()),
+            };
+        }
+        "clip-path" | "mask" | "marker-start" | "marker-mid" | "marker-end" => {
+            return match reference(value) {
+                Some((id, "")) => Some(format!("url(#b-{id})").into()),
+                _ => is_plain(value).then_some(value.into()),
+            };
+        }
+        "stop-color" => is_color(value),
+        "transform" | "gradientTransform" => is_transform(value),
+        "font-family" => value
+            .chars()
+            .all(|next| next.is_alphanumeric() || " ,-_.'\"".contains(next)),
+        // The signs around a formula, for example `(` or `|`. They are not CSS.
+        "open" | "close" | "separators" => value.chars().count() <= 8,
+        _ => is_plain(value),
+    };
+    safe.then_some(value.into())
+}
+
+/// Numbers, lengths, names and path data. These signs cannot make a function, a text or an address.
+fn is_plain(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|next| next.is_ascii_alphanumeric() || next.is_ascii_whitespace() || b"+-.,%".contains(&next))
+}
+
+fn is_color(value: &str) -> bool {
+    if let Some(digits) = value.strip_prefix('#') {
+        return digits.bytes().all(|next| next.is_ascii_hexdigit());
+    }
+    match value.split_once('(') {
+        Some((name, rest)) => {
+            ["rgb", "rgba", "hsl", "hsla"]
+                .iter()
+                .any(|known| name.eq_ignore_ascii_case(known))
+                && rest
+                    .strip_suffix(')')
+                    .is_some_and(|values| is_plain(&values.replace('/', " ")))
+        }
+        None => is_plain(value),
+    }
+}
+
+fn is_transform(value: &str) -> bool {
+    let mut rest = value.trim_start();
+    while let Some((name, after)) = rest.split_once('(') {
+        let known = ["translate", "scale", "rotate", "skewX", "skewY", "matrix"].contains(&name.trim_end());
+        let Some((values, after)) = after.split_once(')').filter(|(values, _)| known && is_plain(values)) else {
+            return false;
+        };
+        rest = after.trim_start_matches(|next: char| next == ',' || next.is_ascii_whitespace());
+        if rest.is_empty() {
+            return values.bytes().any(|next| next.is_ascii_digit());
+        }
+    }
+    rest == "none"
+}
+
+/// Splits `url(#id) rest`. The reference points to another part of the same drawing.
+fn reference(value: &str) -> Option<(&str, &str)> {
+    let start = value.get(..4).filter(|start| start.eq_ignore_ascii_case("url("))?;
+    let (address, rest) = value[start.len()..].split_once(')')?;
+    let address = address.trim();
+    let address = ['"', '\'']
+        .iter()
+        .find_map(|quote| address.strip_prefix(*quote)?.strip_suffix(*quote))
+        .unwrap_or(address);
+    let id = address.strip_prefix('#')?;
+    let safe = !id.is_empty() && !id.contains(|next: char| next.is_whitespace() || "()'\"<>".contains(next));
+    safe.then_some((id, rest.trim()))
 }
 
 fn valid_language(language: &str) -> bool {

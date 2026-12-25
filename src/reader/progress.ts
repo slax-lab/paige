@@ -68,6 +68,8 @@ export function useSavePlace(bookId: string) {
 export class ChapterEnds {
   private readonly done = new Set<string>();
   private last?: Position;
+  /** The unit whose end the reader reached without its text: after a jump, or from the next unit. */
+  private skipped?: number;
 
   constructor(
     private readonly bookId: string,
@@ -78,12 +80,18 @@ export class ChapterEnds {
   move(position: Position) {
     const before = this.last;
     this.last = position;
-    // A jump to the last page is not reading.
-    if (position.reason !== "turn") return;
-    if (position.atEnd && position.index === before?.index) this.finish(position.index);
+    const { index, reason, atEnd, start } = position;
+    if (reason === "layout") return;
+    const skipped = this.skipped;
+    const backwards = before !== undefined && (index < before.index || (index === before.index && start < before.start));
+    if (reason === "jump" || index !== before?.index || backwards) {
+      this.skipped = atEnd && start > 0 && (reason === "jump" || backwards) ? index : undefined;
+    }
+    if (reason === "jump") return;
     // A chapter with one page ends when the reader turns to the next one.
-    else if (before?.atEnd && position.index === before.index + 1) this.finish(before.index);
-    if (position.atEnd && position.index === this.units.length - 1) this.finish(position.index);
+    if (before?.atEnd && index === before.index + 1 && before.index !== skipped) this.finish(before.index);
+    if (atEnd && index === before?.index && index !== this.skipped) this.finish(index);
+    if (atEnd && index === this.units.length - 1 && index !== this.skipped) this.finish(index);
   }
 
   private finish(index: number) {

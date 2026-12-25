@@ -536,3 +536,159 @@ test("quotation marks are wide in Chinese and narrow in English, in each font", 
     for (const gap of await gaps(["d “y", "s” t"])) expect(gap).toBeLessThan(0.9);
   }
 });
+
+test("a drawing in a book does not load an outside address", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const asked: string[] = [];
+  await page.route("https://outside.invalid/**", (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  const shape = (name: string, value: string) => `<rect x="0" y="0" width="90" height="90" ${name}="${value}"/>`;
+  const drawing = [
+    shape("mask", "\\75rl(https://outside.invalid/mask-escape.svg#a)"),
+    shape("mask", "image-set('https://outside.invalid/mask-set.png' 1x)"),
+    shape("fill", "\\75rl(https://outside.invalid/fill.svg#a)"),
+    shape("clip-path", "\\75rl(https://outside.invalid/clip.svg#a)"),
+    `<path d="M0 0L50 50" stroke="red" marker-end="\\75rl(https://outside.invalid/marker.svg#a)"/>`,
+  ].join("");
+  const body = `<p>第一段</p><svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">${drawing}</svg>`;
+  await importBook(one, epub({ title: "外部地址", chapters: { "a.xhtml": { title: "一", body } } }));
+  await openBook(page, one, "外部地址");
+  await page.waitForTimeout(800);
+  expect(asked).toEqual([]);
+});
+
+test("a book cannot hide the highlights of the user", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const css = "+ * { display: none } ~ * { display: none }";
+  await importBook(one, epub({ title: "样式", css, chapters: { "a.xhtml": { title: "一", body: "<p>今天晚上，很好的月光。</p>" } } }));
+  await openBook(page, one, "样式");
+  await select(page, "月光");
+  await page.locator(".reader-popover button").first().click();
+  await expect(page.locator(".reader-mark").first()).toBeAttached();
+  await expect(page.locator(".reader-marks").first()).not.toHaveCSS("display", "none");
+});
+
+test("a book font does not change the letters of the app", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const names = ["PingFang SC", "Songti SC"].map((name) => `@font-face{font-family:"${name}";src:url(f.ttf)}`);
+  const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
+  await importBook(one, epub({ title: "字体", css: names.join(""), chapters, files: { "f.ttf": "x" } }));
+  await openBook(page, one, "字体");
+  const [global, app] = await page.evaluate(() => [
+    [...document.fonts].map((font) => font.family.replace(/["']/g, "")),
+    getComputedStyle(document.documentElement).fontFamily + getComputedStyle(document.body).fontFamily,
+  ]);
+  expect(global.filter((name) => app.includes(name))).toEqual([]);
+});
+
+async function writeNote(page: Page, device: Device) {
+  await importBook(device, sampleBook());
+  await openBook(page, device, /呐喊/);
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+  await select(page, "很好的月光");
+  await page.getByRole("button", { name: "写批注" }).click();
+  const field = page.locator(".reader-note-editor textarea");
+  await field.fill("想了很久才写好的一段笔记");
+  return field;
+}
+
+test("a click on the page does not lose the text of a note", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const field = await writeNote(page, one);
+  const box = (await page.locator(".reader-host").boundingBox()) as { width: number; height: number };
+  await page.mouse.click(box.width / 2, box.height - 40);
+  await page.waitForTimeout(500);
+  const { highlights } = await one.call<{ highlights: { note?: string }[] }>("notes.list", {});
+  const kept = highlights.some(({ note }) => note?.includes("想了很久")) || (await field.isVisible());
+  expect(kept).toBe(true);
+});
+
+test("Escape that ends an input method does not close the note", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const field = await writeNote(page, one);
+  // An input method sends this key to the page while the user cancels the characters.
+  await field.dispatchEvent("keydown", { key: "Escape", keyCode: 229, isComposing: true, bubbles: true });
+  await page.waitForTimeout(200);
+  await expect(field).toBeVisible();
+});
+
+const moon = (count: number) => "<p>今天晚上，很好的月光。</p>".repeat(count);
+
+async function openScrolling(page: Page, device: Device, chapters: Record<string, { title: string; body: string }>) {
+  const id = await importBook(device, epub({ title: "跳转", chapters }));
+  await page.addInitScript(() => localStorage.setItem("reader", JSON.stringify({ mode: "scroll" })));
+  await openBook(page, device, "跳转");
+  return id;
+}
+
+test("the contents open a short chapter in scroll mode", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await openScrolling(page, one, {
+    "a.xhtml": { title: "第一章", body: moon(200) },
+    "b.xhtml": { title: "第二章", body: moon(2) },
+    "c.xhtml": { title: "第三章", body: moon(200) },
+  });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "目录" }).click();
+  await page.locator(".reader-panel").getByRole("button", { name: "第二章" }).click();
+  await page.waitForTimeout(1000);
+  await expect(page.locator(".reader-head")).toHaveText("第二章");
+});
+
+test("a jump to the end of a chapter in scroll mode is not reading", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const id = await openScrolling(page, one, {
+    "a.xhtml": { title: "第一章", body: `<p><a href="b.xhtml#end">到第二章的末尾</a></p>${moon(200)}` },
+    "b.xhtml": { title: "第二章", body: `${moon(200)}<p id="end">第二章的末尾</p>` },
+    "c.xhtml": { title: "第三章", body: moon(200) },
+  });
+  await page.getByText("到第二章的末尾").click();
+  await expect(page.locator(".reader-head")).toHaveText("第二章");
+  await page.waitForTimeout(1500);
+  const books = await one.call<{ bookId: string; chapters: { id: string; read: boolean }[] }[]>("learn.overview");
+  const chapters = books.find(({ bookId }) => bookId === id)?.chapters ?? [];
+  expect(chapters.filter(({ read }) => read).map((chapter) => chapter.id)).toEqual([]);
+});
+
+test("the reader tells the Android app that a book is open, and the back button closes the book", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openBook(page, one, /呐喊/);
+  // MainActivity.kt sends the volume keys only while this is set. See src-tauri/src/shell.js.
+  const reading = await page.evaluate(() => document.documentElement.dataset.reading);
+  // If nothing cancels this event, the app goes to the background.
+  const goesOn = await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  expect({ reading, goesOn }).toEqual({ reading: "true", goesOn: false });
+});
+
+test("the back button closes a panel first, then the book", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await openBook(page, one);
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  await showBars(page);
+  await page.getByRole("button", { name: "目录" }).click();
+  await expect(page.locator(".reader-panel")).toBeVisible();
+  expect(await back()).toBe(false);
+  await expect(page.locator(".reader-panel")).toHaveCount(0);
+  await expect(foot(page)).toBeVisible();
+  expect(await back()).toBe(false);
+  await expect(foot(page)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.dataset.reading)).toBeUndefined();
+});
+
+test("a note that was not saved comes back, and only Cancel discards it", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const field = await writeNote(page, one);
+  await page.route("**/core/call/notes.saveHighlight", (route) => route.abort(), { times: 1 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(field).toHaveValue("想了很久才写好的一段笔记");
+  await page.getByRole("button", { name: "取消" }).click();
+  await expect(field).toHaveCount(0);
+  const { highlights } = await one.call<{ highlights: unknown[] }>("notes.list", {});
+  expect(highlights).toEqual([]);
+});

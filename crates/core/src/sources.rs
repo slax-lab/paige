@@ -4,6 +4,9 @@ mod fetch;
 mod opds;
 mod services;
 
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
+
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use reqwest::Url;
@@ -16,7 +19,7 @@ use crate::library::{self, image_type};
 use crate::{App, Error, Result};
 use fetch::{Fetcher, Login};
 use opds::{OnlineBook, Page, Search};
-use services::{BookInfo, GUTENBERG};
+use services::{BookInfo, GUTENBERG, OPEN_LIBRARY};
 
 /// Covers go to the other devices in a record, so they must be small.
 const COVER_LIMIT: usize = 1024 * 1024;
@@ -27,12 +30,28 @@ const PROGRESS_STEP: u64 = 128 * 1024;
 pub struct State {
     /// The addresses of the downloads that the user cancels. Each running download listens.
     cancels: broadcast::Sender<String>,
+    /// The covers that the sources gave: the ID of the source and the address. The core loads no others,
+    /// so a page cannot use the core to send a request to an address of its choice.
+    covers: Mutex<HashSet<(String, String)>>,
+}
+
+impl State {
+    fn add_covers<'a>(&self, source_id: &str, urls: impl Iterator<Item = &'a String>) {
+        let mut covers = self.covers.lock().unwrap_or_else(PoisonError::into_inner);
+        covers.extend(urls.map(|url| (source_id.to_string(), url.clone())));
+    }
+
+    fn has_cover(&self, source_id: &str, url: &str) -> bool {
+        let covers = self.covers.lock().unwrap_or_else(PoisonError::into_inner);
+        covers.contains(&(source_id.to_string(), url.to_string()))
+    }
 }
 
 impl Default for State {
     fn default() -> Self {
         Self {
             cancels: broadcast::channel(64).0,
+            covers: Mutex::default(),
         }
     }
 }
@@ -121,7 +140,10 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         "delete" => delete(app, &args::<Id>(value)?.id).await,
         "lookup" => {
             let Lookup { title, author } = args(value)?;
-            reply(services::lookup(app, title.trim(), author.trim()).await?)
+            let found = services::lookup(app, title.trim(), author.trim()).await?;
+            let covers = found.iter().filter_map(|info| info.cover_url.as_ref());
+            app.sources().add_covers(OPEN_LIBRARY, covers);
+            reply(found)
         }
         "applyInfo" => apply_info(app, args(value)?).await,
         _ => Err(unknown(action)),
@@ -153,6 +175,10 @@ async fn open(app: &App, source_id: &str) -> Result<(Url, Fetcher)> {
         let url = services::gutenberg(app)?;
         return Ok((url.clone(), Fetcher::new(url, None)));
     }
+    if source_id == OPEN_LIBRARY {
+        let url = services::open_library_covers(app)?;
+        return Ok((url.clone(), Fetcher::new(url, None)));
+    }
     let source: SourceRecord = app
         .store()?
         .get("source", source_id)?
@@ -173,6 +199,8 @@ async fn search(app: &App, search: SearchArgs) -> Result<Value> {
     for item in &mut page.items {
         item.source_id = search.source_id.clone();
     }
+    let covers = page.items.iter().filter_map(|item| item.cover_url.as_ref());
+    app.sources().add_covers(&search.source_id, covers);
     Ok(json!({ "items": page.items, "next": page.next.map(String::from) }))
 }
 
@@ -222,15 +250,18 @@ async fn download(app: &App, book: OnlineBook) -> Result<Value> {
     app.import(&format!("{}.epub", book.title), reply.bytes).await
 }
 
-/// Loads a cover for the interface. The interface cannot send the password or use `http`.
+/// Loads a cover for the interface. The interface itself loads nothing from outside addresses.
 async fn cover(app: &App, cover: Cover) -> Result<Value> {
-    let (_, fetcher) = open(app, &cover.source_id).await?;
-    let (kind, bytes) = image(&fetcher, &cover.url).await?;
+    let (kind, bytes) = image(app, &cover.source_id, &cover.url).await?;
     Ok(format!("data:{kind};base64,{}", BASE64_STANDARD.encode(bytes)).into())
 }
 
-async fn image(fetcher: &Fetcher, url: &str) -> Result<(&'static str, Vec<u8>)> {
-    let bytes = fetcher.metadata(parse(url)?).await?.bytes;
+async fn image(app: &App, source_id: &str, url: &str) -> Result<(&'static str, Vec<u8>)> {
+    if !app.sources().has_cover(source_id, url) {
+        return Err(Error::new("addressBlocked", "the source did not give this cover"));
+    }
+    let (_, fetcher) = open(app, source_id).await?;
+    let bytes = fetcher.cover(parse(url)?).await?.bytes;
     let kind = image_type(&bytes).ok_or_else(|| Error::new("notImage", "the cover is not an image"))?;
     Ok((kind, bytes))
 }
@@ -326,8 +357,7 @@ async fn apply_info(app: &App, apply: ApplyInfo) -> Result<Value> {
     let ApplyInfo { book_id, info } = apply;
     let cover = match &info.cover_url {
         Some(url) => {
-            let fetcher = Fetcher::new(services::open_library_covers(app)?, None);
-            let (kind, bytes) = image(&fetcher, url).await?;
+            let (kind, bytes) = image(app, OPEN_LIBRARY, url).await?;
             if bytes.len() > COVER_LIMIT {
                 return Err(Error::new("tooLarge", "the cover is too large"));
             }

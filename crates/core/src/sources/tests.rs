@@ -102,6 +102,13 @@ fn catalog(path: &str, url: &str) -> Response {
             .into_response(),
         "/book" => redirect(format!("{url}/files/1.epub")),
         "/files/1.epub" => titled("The file").into_response(),
+        "/covers" => {
+            let entries = covers(url).map(|cover| {
+                format!(r#"<entry><title>A</title><link rel="http://opds-spec.org/image" href="{cover}"/></entry>"#)
+            });
+            format!("<feed>{}</feed>", entries.concat()).into_response()
+        }
+        "/to-other" => redirect(covers(url)[4].clone()),
         "/loop" => redirect("/loop".into()),
         "/to-web" => redirect("http://example.org/a.epub".into()),
         "/html" => "<html></html>".into_response(),
@@ -329,15 +336,50 @@ fn books(directory: &std::path::Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
+/// The addresses of the covers on the page `/covers`, for the server at `url`.
+fn covers(url: &str) -> [String; 6] {
+    // The same computer, but another host than the one that the user added.
+    let other = url.replace("127.0.0.1", "localhost");
+    [
+        format!("{url}/cover.png"),
+        format!("{url}/cover.svg"),
+        format!("{url}/large"),
+        format!("{url}/to-other"),
+        format!("{other}/cover.png"),
+        "http://covers.example.org/cover.png".into(),
+    ]
+}
+
 #[tokio::test]
-async fn loads_only_images_as_covers() {
+async fn loads_only_covers_that_the_catalog_gave() {
     let server = server(catalog).await;
     let device = device(None);
     let id = device.add(&format!("{}/opds", server.url)).await["id"].clone();
-    let url = |path: &str| json!({ "sourceId": id, "url": format!("{}{path}", server.url) });
-    let image = device.call("sources.cover", url("/cover.png")).await.unwrap();
+    let [good, svg, large, redirect, other_host, web] = covers(&server.url);
+    let cover = |url: &str| json!({ "sourceId": id, "url": url });
+    server.requests();
+    assert_eq!(device.code("sources.cover", cover(&good)).await, "addressBlocked");
+    assert!(
+        server.requests().is_empty(),
+        "no request before the catalog gave the address"
+    );
+
+    let page = json!({ "sourceId": id, "url": format!("{}/covers", server.url) });
+    let page = device.call("sources.search", page).await.unwrap();
+    assert_eq!(page["items"].as_array().unwrap().len(), 6);
+    let image = device.call("sources.cover", cover(&good)).await.unwrap();
     assert_eq!(image, "data:image/png;base64,iVBORwECAw==");
-    assert_eq!(device.code("sources.cover", url("/cover.svg")).await, "notImage");
+    assert_eq!(device.code("sources.cover", cover(&svg)).await, "notImage");
+    assert_eq!(device.code("sources.cover", cover(&large)).await, "tooLarge");
+    let gutenberg = json!({ "sourceId": "gutenberg", "url": good });
+    assert_eq!(device.code("sources.cover", gutenberg).await, "addressBlocked");
+
+    server.requests();
+    assert_eq!(device.code("sources.cover", cover(&redirect)).await, "addressBlocked");
+    assert_eq!(server.requests().len(), 1, "only the redirect itself");
+    assert_eq!(device.code("sources.cover", cover(&other_host)).await, "addressBlocked");
+    assert_eq!(device.code("sources.cover", cover(&web)).await, "needHttps");
+    assert!(server.requests().is_empty());
 }
 
 fn services(path: &str, _: &str) -> Response {
@@ -406,6 +448,9 @@ async fn looks_up_a_book_and_applies_the_result() {
         json!([{ "title": "Alice", "author": "Lewis Carroll", "description": "A girl", "year": 1865,
             "coverUrl": format!("{}/b/id/7-L.jpg", server.url) }])
     );
+    let image = json!({ "sourceId": "openLibrary", "url": found[0]["coverUrl"] });
+    let image = device.call("sources.cover", image).await.unwrap();
+    assert_eq!(image, "data:image/png;base64,iVBORwECAw==");
     let book = device.app.import("a.epub", titled("A")).await.unwrap();
     let args = json!({ "bookId": book["id"], "info": found[0] });
     let book = device.call("sources.applyInfo", args).await.unwrap();
@@ -418,9 +463,11 @@ async fn looks_up_a_book_and_applies_the_result() {
         .resource(book["id"].as_str().unwrap(), book["cover"].as_str().unwrap());
     assert_eq!(cover.await.unwrap(), ("image/png".to_string(), PNG.to_vec()));
 
-    let bad =
-        json!({ "bookId": book["id"], "info": { "title": "X", "author": "", "coverUrl": "https://127.0.0.1:9/x" } });
-    assert!(device.call("sources.applyInfo", bad).await.is_err());
+    server.requests();
+    let unknown = format!("{}/b/id/8-L.jpg", server.url);
+    let bad = json!({ "bookId": book["id"], "info": { "title": "X", "author": "", "coverUrl": unknown } });
+    assert_eq!(device.code("sources.applyInfo", bad).await, "addressBlocked");
+    assert!(server.requests().is_empty());
     let list = device.call("library.list", json!({})).await.unwrap();
     assert_eq!(list[0]["title"], "Alice", "a failure changes nothing");
 }

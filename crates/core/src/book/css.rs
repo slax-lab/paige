@@ -134,6 +134,19 @@ const FUNCTIONS: &[&str] = &[
     "rgb", "rgba", "hsl", "hsla", "calc", "min", "max", "clamp", "counter", "counters",
 ];
 
+/// The properties with a value that can be a text.
+const TEXTS: &[&str] = &[
+    "content",
+    "font",
+    "font-family",
+    "font-feature-settings",
+    "list-style",
+    "list-style-type",
+    "quotes",
+    "text-emphasis",
+    "text-emphasis-style",
+];
+
 const PSEUDOS: &[&str] = &[
     "after",
     "before",
@@ -596,9 +609,8 @@ fn values(input: &mut Parser, out: &mut String, property: &str, resolve: Resolve
                     write(out, &token);
                 }
             }
-            Token::Number { .. } | Token::Percentage { .. } | Token::QuotedString(_) | Token::Comma => {
-                write(out, &token);
-            }
+            Token::QuotedString(_) if TEXTS.contains(&property) => write(out, &token),
+            Token::Number { .. } | Token::Percentage { .. } | Token::Comma => write(out, &token),
             Token::Hash(_) | Token::IDHash(_) | Token::Delim('/' | '+' | '-' | '*') => write(out, &token),
             // `unicode-range: U+4E00-9FFF`
             Token::Delim('?') if property == "unicode-range" => out.push('?'),
@@ -653,6 +665,7 @@ mod tests {
 
     #[test]
     fn removes_dangerous_values() {
+        let outside = |address: &str| super::super::archive::resolve("css/a.css", address).map(|(path, _)| path);
         for declaration in [
             "position:fixed",
             "background:url(https://a.example/x.png)",
@@ -668,11 +681,32 @@ mod tests {
             "transform:scale(9)",
             "animation:x 1s",
             "z-index:9",
+            // An escape or a comment can hide the name of a function or the start of an address.
+            r"background:\75rl(https://a.example/x.png)",
+            r"background:\75 rl(https://a.example/x.png)",
+            r"background:u\72l('https://a.example/x.png')",
+            r"background:url(\68ttps://a.example/x.png)",
+            r"background:url('\68 ttps://a.example/x.png')",
+            r"background:url('\2f\2f a.example/x.png')",
+            r"background:\69mage-set('https://a.example/x.png' 1x)",
+            r"fill:\75rl(https://a.example/x.svg#a)",
+            r"list-style-image:-webkit-image-set(url(https://a.example/x.png) 1x)",
+            "background:url/**/(https://a.example/x.png)",
+            r"m\61sk:url(https://a.example/x.svg#a)",
+            "mask:url(#a)",
+            "clip-path:url(https://a.example/x.svg#a)",
         ] {
+            assert_eq!(declarations(declaration, &outside), "", "{declaration}");
             assert_eq!(clean(&format!("p{{{declaration}}}")), "", "{declaration}");
         }
         assert_eq!(
             clean("@keyframes a{from{top:0}} @page{margin:0} @import url(https://a.example/x.css);"),
+            ""
+        );
+        assert_eq!(
+            clean(
+                r"@\69mport \75rl(https://a.example/x.css); @font-face{font-family:F;src:\75rl(https://a.example/f.woff)}"
+            ),
             ""
         );
     }
