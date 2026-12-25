@@ -40,7 +40,7 @@
 | 新设备由电脑批准 | 已测 | a computer approves a new device without the settings |
 | 多设备同步 | 已测 | books and notes go in both directions；a removed device signs out and cannot sync again |
 | 电脑提供 AI 和同步 | 已测 | the computer answers a question from the phone |
-| 在外面连接家里的电脑 | 待平台检查 | 使用 iroh，还没有在真实网络上测试 |
+| 在外面连接家里的电脑 | 待平台检查 | 一台 Mac 上的两个进程经过公共中继同步成功，见[账号服务](server.md#设备同步使用的外部服务器)。中继限速，大文件很慢。两个不同网络之间还没有测试 |
 | 没有网络也能读书 | 已测 | the app opens without the account server；edits without a connection meet later |
 | 注销账号 | 已测 | a deleted account leaves nothing on this device；断网注销失败后，本机数据保留 |
 | 选中文字提问 | 已测 | the user selects text in the book and asks about it；`claude` 和 `codex` 各用真实账号核对过 |

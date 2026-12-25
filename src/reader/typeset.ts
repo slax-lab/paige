@@ -163,8 +163,6 @@ function measure(root: HTMLElement, fonts: Font[]): Map<string, string>[] {
  * Signs with another font, such as bold or italic text, get their own space.
  */
 export function tune(root: HTMLElement) {
-  // The call for the chapter has done all its paragraphs.
-  if (!root.classList.contains("book-text")) return;
   const fonts = new Map<string, Font>();
   let main: Font;
   const fontOf = (element: Element): Font => {

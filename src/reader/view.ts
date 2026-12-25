@@ -64,8 +64,6 @@ export class UnitView {
   private readonly layer = document.createElement("div");
   private readonly tables: HTMLElement[];
   private readonly releaseSheet: () => void;
-  /** The book has its own fonts, so not all text has the same font. */
-  private readonly ownFonts: boolean;
   /** The marks of this chapter, with their positions in the text of this book file. */
   private marks: { mark: Mark; start: number; end: number }[] = [];
   private boxes = new Map<string, Box[]>();
@@ -123,20 +121,12 @@ export class UnitView {
     this.tables = [...this.content.querySelectorAll("table")];
     typeset(this.content, space);
     this.map = new TextMap(this.content);
-    this.ownFonts = /font(-family)?[:=]/.test(css) || /font(-family)?[:=]/.test(html);
     this.tune();
   }
 
   /** Measures the fonts again. */
   tune() {
     tune(this.content);
-    if (!this.ownFonts) return;
-    const family = getComputedStyle(this.content).fontFamily;
-    const signs = '[class^="reader-squeeze"], [class^="reader-open"], [class^="reader-close"]';
-    const parents = new Set([...this.content.querySelectorAll(signs)].map((sign) => sign.parentElement as HTMLElement));
-    parents.delete(this.content);
-    for (const parent of parents) parent.removeAttribute("style");
-    for (const parent of [...parents].filter((item) => getComputedStyle(item).fontFamily !== family)) tune(parent);
   }
 
   remove() {

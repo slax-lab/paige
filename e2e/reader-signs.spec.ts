@@ -110,3 +110,13 @@ test("a poem has no wide gaps between its words", async ({ page, device }) => {
   expect(await alignments(true)).toEqual(["start", "justify", "justify", "justify", "start", "center", "center", "start"]);
   expect(await alignments(false)).toEqual(["start", "start", "start", "start", "start", "center", "center", "start"]);
 });
+
+test("a paragraph keeps its own style in a book with its own fonts", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const body = '<p style="text-align: center">中：“好。”中</p><p style="text-align: center">中</p>';
+  await importBook(one, epub({ title: "Own style", css: "p { font-family: serif }", chapters: { "a.xhtml": { title: "a", body } } }));
+  await page.goto(one.url);
+  await page.getByText("Own style").first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  await expect(page.locator(".book-body p").first()).toHaveCSS("text-align", "center");
+});
