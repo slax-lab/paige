@@ -19,6 +19,7 @@ pub const CODES: &[&str] = &[
     "noTrial",
     "notApproved",
     "notFound",
+    "notYet",
     "signedOut",
     "storage",
     "tooLarge",

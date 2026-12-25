@@ -69,6 +69,7 @@ faults! {
     NO_TRIAL = "noTrial", FORBIDDEN;
     NOT_APPROVED = "notApproved", FORBIDDEN;
     NOT_FOUND = "notFound", NOT_FOUND;
+    NOT_YET = "notYet", TOO_MANY_REQUESTS;
     SIGNED_OUT = "signedOut", UNAUTHORIZED;
     STORAGE = "storage", INTERNAL_SERVER_ERROR;
     TOO_LARGE = "tooLarge", PAYLOAD_TOO_LARGE;

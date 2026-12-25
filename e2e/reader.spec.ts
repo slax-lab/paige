@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png, sampleBook } from "./epub";
+import { select } from "./select";
 
 /** Opens a book and waits for its text. */
 async function openBook(page: Page, device: Device, title: string | RegExp = /呐喊/) {
@@ -52,21 +53,6 @@ function visibleText(page: Page): Promise<string> {
     }
     return text.trim();
   });
-}
-
-/** Selects the first visible copy of a text. The browser reports it in the same way as a selection by hand. */
-async function select(page: Page, text: string) {
-  await page.evaluate((wanted) => {
-    const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const index = (node as Text).data.indexOf(wanted);
-      const box = node.parentElement?.getBoundingClientRect();
-      if (index < 0 || !box || box.left < 0 || box.left > innerWidth) continue;
-      document.getSelection()?.setBaseAndExtent(node, index, node, index + wanted.length);
-      return;
-    }
-    throw new Error(`${wanted} is not on the page`);
-  }, text);
 }
 
 test("the pages show the whole text without gaps", async ({ page, device }) => {
