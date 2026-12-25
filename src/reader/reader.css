@@ -118,6 +118,11 @@
   padding-top: var(--reader-top);
 }
 
+/* The start of a short chapter can reach the top of the window only if there is enough space below it. */
+[data-mode="scroll"] > .reader-unit:last-child {
+  min-height: var(--page-height);
+}
+
 [data-mode="scroll"] > .reader-unit:last-child .book-text {
   padding-bottom: calc(var(--reader-bottom) + 20vh);
 }

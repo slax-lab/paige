@@ -152,10 +152,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function read(pack: Pack | null, steps: [index: number, atEnd: boolean, reason: Position["reason"]][]) {
+type Step = [index: number, atEnd: boolean, reason: Position["reason"], start?: number];
+
+function read(pack: Pack | null, steps: Step[]) {
   const ends = new ChapterEnds("b", ["cover", "one", "two"], pack);
-  for (const [index, atEnd, reason] of steps) {
-    ends.move({ index, atEnd, reason, start: 0, end: 0, page: 0, pages: 1, progress: 0 });
+  for (const [index, atEnd, reason, start = 0] of steps) {
+    ends.move({ index, atEnd, reason, start, end: 0, page: 0, pages: 1, progress: 0 });
   }
   return requests;
 }
@@ -163,6 +165,19 @@ function read(pack: Pack | null, steps: [index: number, atEnd: boolean, reason: 
 test("a chapter ends when the reader reads its last page, not after a jump", () => {
   expect(read(null, [[1, true, "jump"]])).toEqual([]);
   expect(read(null, [[1, false, "jump"], [1, true, "turn"], [1, true, "turn"], [2, false, "turn"]])).toEqual(["one"]);
+});
+
+test("the end of a chapter does not count after a jump to it", () => {
+  // To the last page, then on to the next chapter.
+  expect(read(null, [[1, true, "jump", 90], [2, false, "turn"]])).toEqual([]);
+  // The next chapter, back to the last page, and on again.
+  expect(read(null, [[2, false, "jump"], [1, true, "turn", 90], [2, false, "turn"]])).toEqual([]);
+  // Small movements in scroll mode.
+  expect(read(null, [[1, true, "jump", 90], [1, true, "turn", 91], [1, true, "turn", 92]])).toEqual([]);
+  // A change of the window is not reading.
+  expect(read(null, [[1, false, "jump", 50], [1, true, "layout", 50]])).toEqual([]);
+  // The reader goes back and reads the end.
+  expect(read(null, [[1, true, "jump", 90], [1, false, "turn", 60], [1, true, "turn", 90]])).toEqual(["one"]);
 });
 
 test("a chapter with one page ends with the next page, and the last one immediately", () => {

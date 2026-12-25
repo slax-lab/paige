@@ -30,7 +30,7 @@ type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout";
 type Popup =
   | { type: "selection"; place: Place; anchor: Anchor }
   | { type: "highlight"; id: string; anchor: Anchor }
-  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor }
+  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string }
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
@@ -112,8 +112,8 @@ function OpenBook(props: {
   const [reviewed, setReviewed] = useState<string>();
   const save = useSavePlace(bookId);
   const lastColor = useRef<HighlightColor>("yellow");
-  const latest = useRef({ position, popup, panel, bars });
-  latest.current = { position, popup, panel, bars };
+  const latest = useRef({ position, popup, panel, bars, onClose });
+  latest.current = { position, popup, panel, bars, onClose };
 
   // ---- The text ----
 
@@ -259,6 +259,19 @@ function OpenBook(props: {
     void attempt(() => call("notes.saveHighlight", { id, bookId, place, color, note }));
   };
 
+  /** The user must never write a note again, so an error opens the editor with the text. */
+  const saveNote = (from: Popup & { type: "note" }, note: string, color: HighlightColor) => {
+    lastColor.current = color;
+    document.getSelection()?.removeAllRanges();
+    call("notes.saveHighlight", { id: from.highlight?.id, bookId, place: from.place, color, note }).then(
+      () => setMessage(undefined),
+      () => {
+        setMessage(text.failed);
+        setPopup({ ...from, draft: note });
+      },
+    );
+  };
+
   const remove = (kind: "highlight" | "bookmark", id: string) => {
     setPopup(undefined);
     void attempt(() => call("notes.delete", { kind, id }));
@@ -317,7 +330,19 @@ function OpenBook(props: {
 
   useEffect(() => {
     const volume = (event: Event) => turn((event as CustomEvent<string>).detail === "up" ? -1 : 1);
+    /** The back button of Android. */
+    const back = (event: Event) => {
+      event.preventDefault();
+      const { popup, panel } = latest.current;
+      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
+      if (dialog) dialog.close();
+      else if (popup) setPopup(undefined);
+      else if (panel) setPanel(undefined);
+      else latest.current.onClose();
+    };
     const key = (event: KeyboardEvent) => {
+      // These keys belong to the input method. Safari reports them with the key code 229.
+      if (event.isComposing || event.keyCode === 229) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
         event.preventDefault();
         setPanel("search");
@@ -354,7 +379,12 @@ function OpenBook(props: {
     };
     window.addEventListener("keydown", key);
     window.addEventListener("paige:volume", volume);
+    window.addEventListener("paige:back", back);
+    // The Android app sends the volume keys only while this is set.
+    document.documentElement.dataset.reading = "true";
     return () => {
+      delete document.documentElement.dataset.reading;
+      window.removeEventListener("paige:back", back);
       window.removeEventListener("keydown", key);
       window.removeEventListener("paige:volume", volume);
     };
@@ -684,11 +714,13 @@ function OpenBook(props: {
         )}
         {popup?.type === "note" && (
           <NoteEditor
+            key={popup.highlight?.id ?? popup.place.start}
             anchor={popup.anchor}
             note={popup.highlight?.note ?? ""}
+            draft={popup.draft}
             color={popup.highlight?.color ?? lastColor.current}
-            onSave={(note, color) => saveHighlight(popup.place, color, note, popup.highlight?.id)}
-            onCancel={() => setPopup(undefined)}
+            onSave={(note, color) => saveNote(popup, note, color)}
+            onClose={() => setPopup(undefined)}
           />
         )}
         {popup?.type === "footnote" && (
