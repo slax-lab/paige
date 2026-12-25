@@ -1,0 +1,643 @@
+//! Tests with small synthetic books. `book()` builds an EPUB in memory.
+
+use std::io::{Cursor, Write};
+
+use serde_json::{Value, json};
+use zip::write::{SimpleFileOptions, ZipWriter};
+
+use super::html::clean;
+use super::*;
+use crate::Config;
+
+const CONTAINER: &str = r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+<rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+
+fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, content) in files {
+        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+/// A package with one chapter for each file that ends with `html`.
+fn opf(metadata: &str, spine: &str, files: &[(&str, &[u8])]) -> String {
+    let mut manifest = String::new();
+    let mut refs = String::new();
+    for (index, (name, _)) in files.iter().enumerate() {
+        let kind = match name.rsplit('.').next().unwrap() {
+            "xhtml" => "application/xhtml+xml",
+            "ncx" => "application/x-dtbncx+xml",
+            "css" => "text/css",
+            "png" => "image/png",
+            _ => "application/octet-stream",
+        };
+        let nav = if *name == "nav.xhtml" { "properties=\"nav\"" } else { "" };
+        manifest += &format!("<item id=\"i{index}\" href=\"{name}\" media-type=\"{kind}\" {nav}/>");
+        if name.ends_with("xhtml") && *name != "nav.xhtml" {
+            refs += &format!("<itemref idref=\"i{index}\"/>");
+        }
+    }
+    format!(
+        "<?xml version=\"1.0\"?><package unique-identifier=\"uid\"><metadata>{metadata}</metadata>\
+         <manifest>{manifest}</manifest><spine {spine}>{refs}</spine></package>"
+    )
+}
+
+fn book_with(metadata: &str, spine: &str, files: &[(&str, &[u8])]) -> Vec<u8> {
+    let package = opf(metadata, spine, files);
+    let mut all: Vec<(String, &[u8])> = vec![
+        ("META-INF/container.xml".into(), CONTAINER.as_bytes()),
+        ("OEBPS/content.opf".into(), package.as_bytes()),
+    ];
+    all.extend(files.iter().map(|(name, content)| (format!("OEBPS/{name}"), *content)));
+    let all: Vec<(&str, &[u8])> = all.iter().map(|(name, content)| (name.as_str(), *content)).collect();
+    zip(&all)
+}
+
+fn book(files: &[(&str, &[u8])]) -> Vec<u8> {
+    book_with("<dc:title>T</dc:title>", "", files)
+}
+
+/// A small real book for the tests of other modules.
+pub fn titled(title: &str) -> Vec<u8> {
+    let chapter: &[u8] = b"<html><body><p>Text</p></body></html>";
+    book_with(&format!("<dc:title>{title}</dc:title>"), "", &[("a.xhtml", chapter)])
+}
+
+fn app() -> (tempfile::TempDir, App) {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config {
+        data: dir.path().into(),
+        server: "http://127.0.0.1:9".into(),
+        device_name: "test".into(),
+        computer: true,
+        ..Config::default()
+    };
+    let app = App::new(config).unwrap();
+    crate::open_for_test(&app).unwrap();
+    (dir, app)
+}
+
+async fn import(app: &App, bytes: Vec<u8>) -> String {
+    app.import("a.epub", bytes).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .into()
+}
+
+// ---- Clean HTML and plain text ----
+
+fn body(source: &str) -> String {
+    let html = clean("a.xhtml", source).html;
+    html.strip_prefix("<div class=\"book-body\">")
+        .unwrap()
+        .strip_suffix("</div>")
+        .unwrap()
+        .into()
+}
+
+#[test]
+fn hostile_html_leaves_nothing_that_can_run() {
+    let cases = [
+        "<script>alert(1)</script><p onclick='x()' onerror=x>a</p>",
+        "<img src=x onerror=alert(1)><img src='javascript:alert(1)'>",
+        "<a href='javascript:alert(1)'>a</a><a href=' java\nscript:alert(1)'>a</a><a href='vbscript:x'>a</a>",
+        "<iframe src='https://a.example'></iframe><object data='x.swf'><param></object><embed src=x>",
+        "<form action='https://a.example'><input name=a><button formaction=x>go</button></form>",
+        "<svg><script>alert(1)</script><style>*{}</style><foreignObject><p onclick=x>a</p></foreignObject></svg>",
+        "<svg><a xlink:href='javascript:x'><text>t</text></a><set attributeName=onload to=x /></svg>",
+        "<svg><use href='https://a.example/a.svg#x'/><path fill='url(https://a.example/)'/><rect/></svg>",
+        "<math><mtext><table><mglyph><style><img src onerror=alert(1)></style></mglyph></table></mtext></math>",
+        "<math><annotation-xml encoding='text/html'><img src=x onerror=alert(1)></annotation-xml><mi>x</mi></math>",
+        "<noscript><p title='</noscript><img src=x onerror=alert(1)>'></noscript>",
+        "<p style='background:url(https://a.example/x)' srcset='https://a.example/y'>a</p>",
+        "<img src='https://a.example/track.png'><img src='//a.example/track.png'><img src='file:///etc/passwd'>",
+        "<img src='data:image/svg+xml;base64,PHN2Zz4='><img src='data:text/html;base64,PHN2Zz4='>",
+        "<base href='https://a.example/'><meta http-equiv=refresh content='0;url=https://a.example'>",
+        "<p title='\"><img src=x onerror=alert(1)>'>a</p><p class='\"><script>'>b</p>",
+        "<textarea></textarea><xmp><img onerror=x></xmp><plaintext><img onerror=x>",
+        "<template><img src=x onerror=alert(1)></template><video src=x onerror=x></video>",
+    ];
+    for case in cases {
+        // A quoted attribute value cannot start an element, so only look outside the quotes.
+        let html = body(case);
+        let outside: String = html.split('"').step_by(2).collect();
+        let lower = outside.to_lowercase();
+        for bad in [
+            "<script", "onerror", "onclick", "onload", "srcset", "<iframe", "<object", "<embed", "<form", "<style",
+        ] {
+            assert!(!lower.contains(bad), "{case}\n{html}");
+        }
+        assert!(
+            !html.contains("javascript:") && !html.contains(" src=\"http") && !html.contains("url(h"),
+            "{html}"
+        );
+        assert!(!html.contains("a.example"), "{case}\n{html}");
+    }
+}
+
+#[test]
+fn web_links_stay_as_data() {
+    assert_eq!(
+        body("<a href='https://a.example/?a=1&amp;b=2' target=_blank>x</a>"),
+        "<a data-href=\"https://a.example/?a=1&amp;b=2\">x</a>"
+    );
+}
+
+#[test]
+fn xhtml_can_close_any_element_with_a_slash() {
+    let unit = clean(
+        "a.xhtml",
+        "<html><head><title/><script src='x'/><style/></head><body><p><a id='x'/>one<i/> two</p><div/><p>three</p></body></html>",
+    );
+    assert_eq!(unit.text, "one two\u{0}three".replace('\u{0}', ""));
+    assert_eq!(unit.html.matches("<i>").count(), 1);
+    assert_eq!(unit.anchors["x"], 0);
+}
+
+#[test]
+fn reads_entities_and_cdata() {
+    let source = "<!DOCTYPE html [ <!ENTITY pub \"A &amp; B\"> ]><html><body><p>&pub;&nbsp;&mdash;<![CDATA[<x> & y]]></p></body></html>";
+    assert_eq!(clean("a", source).text, "A & B\u{a0}—<x> & y");
+}
+
+#[test]
+fn a_cover_drawing_becomes_a_picture() {
+    let unit = clean(
+        "text/a.xhtml",
+        "<svg viewBox='0 0 1 1'><image xlink:href='../c.jpg' width='1'/></svg>",
+    );
+    assert_eq!(unit.slots[0].1, Slot::Image { path: "c.jpg".into() });
+    assert!(unit.html.contains("<img>"));
+}
+
+#[test]
+fn very_deep_and_unclosed_files_stay_fast() {
+    let start = std::time::Instant::now();
+    for tag in [
+        "<div>",
+        "<b>",
+        "<span><p>",
+        "<table><tr><td>",
+        "<ul><li>",
+        "<svg><g>",
+        "<a id=x href=y>",
+    ] {
+        let unit = clean("a", &format!("{}end", tag.repeat(60_000)));
+        assert!(unit.text.ends_with("end"), "{tag}");
+    }
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+/// Awkward chapters. The browser test e2e/reader-text.spec.ts reads the same file and compares the text.
+const TEXT_CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/plain-text.json");
+
+fn text_case(source: &str) -> Value {
+    let unit = clean("a.xhtml", source);
+    assert_eq!(unit.length as usize, unit.text.encode_utf16().count());
+    json!({ "source": source, "html": unit.html, "text": unit.text })
+}
+
+#[test]
+fn the_text_of_awkward_chapters_is_known() {
+    // `PAIGE_UPDATE=1 cargo test awkward` writes the expected values again.
+    let saved: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(TEXT_CASES).unwrap()).unwrap();
+    let new: Vec<Value> = saved
+        .iter()
+        .map(|case| text_case(case["source"].as_str().unwrap()))
+        .collect();
+    if std::env::var_os("PAIGE_UPDATE").is_some() {
+        std::fs::write(TEXT_CASES, serde_json::to_string_pretty(&new).unwrap() + "\n").unwrap();
+        return;
+    }
+    for (old, new) in saved.iter().zip(&new) {
+        assert_eq!(old, new);
+    }
+}
+
+/// Writes many random chapters for a comparison in the browser:
+/// `PAIGE_RANDOM=/tmp/random.json cargo test -p paige-core random_chapters -- --ignored`
+#[test]
+#[ignore = "only for a manual comparison with browsers"]
+fn random_chapters() {
+    const PARTS: &[&str] = &[
+        "<p>",
+        "</p>",
+        "<div>",
+        "</div>",
+        "<b>",
+        "</b>",
+        "<i>",
+        "</i>",
+        "<a href='#x'>",
+        "</a>",
+        "<a id='y'/>",
+        "<table>",
+        "</table>",
+        "<tr>",
+        "</tr>",
+        "<td>",
+        "</td>",
+        "<caption>",
+        "<col>",
+        "<ul>",
+        "</ul>",
+        "<li>",
+        "</li>",
+        "<pre>",
+        "</pre>",
+        "<br/>",
+        "<hr/>",
+        "<ruby>",
+        "</ruby>",
+        "<rt>",
+        "<rp>",
+        "<h1>",
+        "</h1>",
+        "<h2>",
+        "<svg>",
+        "</svg>",
+        "<g>",
+        "<text>",
+        "</text>",
+        "<math>",
+        "</math>",
+        "<mi>",
+        "</mi>",
+        "<mtext>",
+        "</mtext>",
+        "<span/>",
+        "<span>",
+        "</span>",
+        "<font color=red>",
+        "</font>",
+        "<form>",
+        "</form>",
+        "<select><option>",
+        "</select>",
+        "<button>",
+        "<dl>",
+        "<dt>",
+        "<dd>",
+        "</dl>",
+        "<center>",
+        "<nobr>",
+        "<section>",
+        "</section>",
+        "<x-a>",
+        "</x-a>",
+        "<title/>",
+        "<!-- c -->",
+        "<![CDATA[ <q> ]]>",
+        "&nbsp;",
+        "&amp;",
+        "&lt;",
+        "&#13;",
+        "&#0;",
+        "&copy",
+        "&bogus;",
+        "\r\n",
+        "\n",
+        " ",
+        "\t",
+        "月光",
+        "😀",
+        "a",
+        "b c",
+        "\u{3000}",
+        "<",
+        ">",
+        "&",
+        "\"",
+        "\u{0}",
+        "\u{feff}",
+        "\u{ad}",
+        "e\u{301}",
+    ];
+    let mut state: u64 = 88_172_645_463_325_252;
+    let mut next = |limit: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % limit as u64) as usize
+    };
+    let cases: Vec<Value> = (0..20_000)
+        .map(|_| {
+            let count = 1 + next(40);
+            let source: String = (0..count).map(|_| PARTS[next(PARTS.len())]).collect();
+            text_case(&source)
+        })
+        .collect();
+    std::fs::write(
+        std::env::var("PAIGE_RANDOM").unwrap(),
+        serde_json::to_string(&cases).unwrap(),
+    )
+    .unwrap();
+}
+
+// ---- Packages ----
+
+#[test]
+fn reads_the_metadata() {
+    let metadata = r##"<dc:title id="t">呐喊 &amp; 彷徨</dc:title><dc:language>zh-CN</dc:language>
+        <dc:creator id="a">鲁迅</dc:creator><dc:creator id="b">译者</dc:creator><dc:creator>周树人</dc:creator>
+        <meta refines="#b" property="role">trl</meta><meta name="cover" content="i1"/>
+        <dc:description>&lt;p&gt;短篇&lt;/p&gt;&lt;p&gt;小说集&lt;/p&gt;</dc:description>"##;
+    let bytes = book_with(metadata, "", &[("a.xhtml", b"<p>a</p>"), ("i/c.png", b"x")]);
+    let expected = Metadata {
+        title: "呐喊 & 彷徨".into(),
+        author: "鲁迅、周树人".into(),
+        language: "zh-CN".into(),
+        description: Some("短篇 小说集".into()),
+        cover: Some("i/c.png".into()),
+    };
+    assert_eq!(inspect(&bytes).unwrap(), expected);
+}
+
+#[test]
+fn opens_books_without_metadata_or_container() {
+    let bytes = zip(&[
+        (
+            "x/book.opf",
+            b"<package><manifest><item id=a href=A.HTML /></manifest></package>",
+        ),
+        ("x/a.html", b"<p>a"),
+    ]);
+    assert_eq!(inspect(&bytes).unwrap(), Metadata::default());
+}
+
+#[test]
+fn rejects_files_that_are_not_books() {
+    let text: Vec<u8> = b"hello".to_vec();
+    for bytes in [
+        text,
+        Vec::new(),
+        zip(&[("a.txt", b"x")]),
+        zip(&[("a.opf", b"<package/>")]),
+    ] {
+        assert_eq!(inspect(&bytes).unwrap_err().code, "badBook");
+    }
+    let whole = book(&[("a.xhtml", b"<p>a</p>")]);
+    assert_eq!(inspect(&whole[..whole.len() / 2]).unwrap_err().code, "badBook");
+}
+
+#[test]
+fn a_damaged_file_does_not_panic() {
+    let whole = book(&[("a.xhtml", "<p>月光</p>".repeat(50).as_bytes()), ("toc.ncx", b"<ncx/>")]);
+    for index in (0..whole.len()).step_by(3) {
+        let mut damaged = whole.clone();
+        damaged[index] ^= 0xff;
+        let _ = inspect(&damaged);
+    }
+}
+
+fn with_encryption(algorithm: &str) -> Vec<u8> {
+    let package = opf("", "", &[("a.xhtml", b"")]);
+    let encryption = format!(
+        "<encryption><enc:EncryptedData><enc:EncryptionMethod Algorithm=\"{algorithm}\"/><enc:CipherData>\
+         <enc:CipherReference URI=\"OEBPS/f.otf\"/></enc:CipherData></enc:EncryptedData></encryption>"
+    );
+    zip(&[
+        ("META-INF/container.xml", CONTAINER.as_bytes()),
+        ("META-INF/encryption.xml", encryption.as_bytes()),
+        ("OEBPS/content.opf", package.as_bytes()),
+        ("OEBPS/a.xhtml", b"<p>a</p>"),
+    ])
+}
+
+#[test]
+fn finds_copy_protection_but_accepts_changed_fonts() {
+    let aes = with_encryption("http://www.w3.org/2001/04/xmlenc#aes128-cbc");
+    assert_eq!(inspect(&aes).unwrap_err().code, "drm");
+    assert!(inspect(&with_encryption("http://www.idpf.org/2008/embedding")).is_ok());
+}
+
+#[test]
+fn restores_changed_fonts() {
+    let mut bytes = b"OTTO font".to_vec();
+    decipher(&mut bytes, FontCipher::Idpf, " urn:uuid:1 ");
+    assert_ne!(bytes, b"OTTO font");
+    decipher(&mut bytes, FontCipher::Idpf, "urn:uuid:1");
+    assert_eq!(bytes, b"OTTO font");
+    let mut bytes = vec![0; 2000];
+    decipher(
+        &mut bytes,
+        FontCipher::Adobe,
+        "urn:uuid:01020304-0506-0708-090a-0b0c0d0e0f10",
+    );
+    assert_eq!(
+        (bytes[0], bytes[15], bytes[16], bytes[1023], bytes[1024]),
+        (1, 16, 1, 16, 0)
+    );
+}
+
+#[test]
+fn a_zip_bomb_stops_at_the_limit() {
+    let zeros = vec![b' '; archive::MAX_TEXT as usize + 1];
+    let bytes = book(&[("a.xhtml", &zeros)]);
+    assert!(bytes.len() < 100_000);
+    let mut archive = Archive::new(Cursor::new(&bytes)).unwrap();
+    assert_eq!(archive.text("OEBPS/a.xhtml").unwrap_err().code, "tooLarge");
+}
+
+// ---- Commands ----
+
+const NCX: &[u8] = br##"<ncx><navMap>
+    <navPoint><navLabel><text>Part 1</text></navLabel>
+        <navPoint><navLabel><text>One</text></navLabel><content src="text/a%20b.xhtml"/></navPoint>
+        <navPoint><navLabel><text>Two &amp; more</text></navLabel><content src="Text/C.xhtml#s2"/></navPoint>
+    </navPoint>
+    <navPoint><navLabel><text>Lost</text></navLabel><content src="gone.xhtml"/></navPoint>
+</navMap></ncx>"##;
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x05\0\0\0\x07\x08\x06\0\0\0\0\0\0\0";
+
+fn normal() -> Vec<u8> {
+    book_with(
+        "<dc:title>T</dc:title>",
+        "toc=\"i4\"",
+        &[
+            (
+                "text/a b.xhtml",
+                b"<html lang='en'><head><link rel='stylesheet' href='../s/a.css'/></head><body class='x'>\
+                  <p>One <a href='c.xhtml#s2'>link</a></p><img src='../i/p.png' alt='P'/><img src='gone.png'/></body></html>",
+            ),
+            ("text/c.xhtml", b"<h2>Two</h2><p>start</p><p id='s2'>second</p>"),
+            ("s/a.css", b"@import 'b.css'; .x p{color:red} @font-face{font-family:F;src:url(../f.ttf)}"),
+            ("s/b.css", b"@import 'a.css'; p{margin:0}"),
+            ("toc.ncx", NCX),
+            ("i/p.png", PNG),
+        ],
+    )
+}
+
+#[tokio::test]
+async fn opens_a_book() {
+    let (_dir, app) = app();
+    let id = import(&app, normal()).await;
+    let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
+    assert_eq!(detail["direction"], "ltr");
+    assert_eq!(detail["book"]["ready"], true);
+    assert_eq!(
+        detail["units"],
+        json!([
+            { "unit": "text/a b.xhtml", "length": 8, "title": "Part 1" },
+            { "unit": "text/c.xhtml", "length": 14, "title": "Two & more" },
+        ])
+    );
+    assert_eq!(
+        detail["toc"],
+        json!([{ "title": "Part 1", "unit": "text/a b.xhtml", "start": 0, "children": [
+            { "title": "One", "unit": "text/a b.xhtml", "start": 0, "children": [] },
+            { "title": "Two & more", "unit": "text/c.xhtml", "start": 8, "children": [] },
+        ]}])
+    );
+    assert_eq!(text(&app, &id, "text/c.xhtml").await.unwrap(), "Twostartsecond");
+}
+
+#[tokio::test]
+async fn returns_a_clean_unit() {
+    let (_dir, app) = app();
+    let id = import(&app, normal()).await;
+    let unit = app
+        .call("book.unit", json!({ "id": id, "unit": "text/a b.xhtml" }))
+        .await
+        .unwrap();
+    assert_eq!(
+        unit["html"],
+        "<div class=\"book-body b-x\" lang=\"en\"><p>One <a data-unit=\"text/c.xhtml\" data-start=\"8\">link</a></p>\
+         <img alt=\"P\" data-src=\"i/p.png\" width=\"5\" height=\"7\"><img></div>"
+    );
+    assert_eq!(
+        unit["css"],
+        ".book-text p{margin:0;}\n.book-text .b-x p{color:red;}\n\
+         @font-face{font-family:F;src:url(\"paige:f.ttf\");}\n"
+    );
+    let missing = app.call("book.unit", json!({ "id": id, "unit": "../../../a" })).await;
+    assert_eq!(missing.unwrap_err().code, "notFound");
+}
+
+#[tokio::test]
+async fn resources_are_only_pictures_and_fonts_of_the_book() {
+    let (_dir, app) = app();
+    let id = import(&app, normal()).await;
+    assert_eq!(
+        app.resource(&id, "i/p.png").await.unwrap(),
+        ("image/png".into(), PNG.to_vec())
+    );
+    for path in [
+        "text/c.xhtml",
+        "content.opf",
+        "/META-INF/container.xml",
+        "../../../../etc/passwd",
+        "gone.png",
+    ] {
+        assert_eq!(app.resource(&id, path).await.unwrap_err().code, "notFound", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn saves_the_place_and_finds_it_again() {
+    let (_dir, app) = app();
+    let id = import(&app, normal()).await;
+    let place = json!({ "unit": "text/c.xhtml", "start": 3, "end": 3, "quote": "second" });
+    let args = json!({ "id": id, "place": place, "progress": 1.5, "seconds": 20.7 });
+    app.call("book.savePlace", args.clone()).await.unwrap();
+    app.call("book.savePlace", args).await.unwrap();
+    let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
+    assert_eq!(
+        detail["place"],
+        json!({ "unit": "text/c.xhtml", "start": 8, "end": 8, "quote": "second" })
+    );
+    assert_eq!(detail["book"]["progress"], 1.0);
+    let saved: Progress = app.store().unwrap().get("progress", &id).unwrap().unwrap();
+    assert_eq!(saved.seconds, 40);
+}
+
+#[tokio::test]
+async fn searches_all_chapters() {
+    let (_dir, app) = app();
+    let id = import(&app, normal()).await;
+    let hits = app
+        .call("book.search", json!({ "id": id, "query": "S" }))
+        .await
+        .unwrap();
+    assert_eq!(hits.as_array().unwrap().len(), 2);
+    assert_eq!(
+        hits[1]["place"],
+        json!({ "unit": "text/c.xhtml", "start": 8, "end": 9, "quote": "s" })
+    );
+    assert_eq!(
+        app.call("book.search", json!({ "id": id, "query": " " }))
+            .await
+            .unwrap(),
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn the_same_file_is_the_same_book() {
+    let (_dir, app) = app();
+    let first = app.import("a.epub", normal()).await.unwrap();
+    let second = app.import("b.epub", normal()).await.unwrap();
+    assert_eq!(first, second);
+    let untitled = book_with("", "", &[("a.xhtml", b"<p>a</p>")]);
+    assert_eq!(
+        app.import("dir/我的书.epub", untitled).await.unwrap()["title"],
+        "我的书"
+    );
+    assert_eq!(app.import("a.epub", b"x".to_vec()).await.unwrap_err().code, "badBook");
+}
+
+#[tokio::test]
+async fn reads_epub_3_contents_and_direction() {
+    let nav =
+        br##"<html xmlns:epub="x"><body><nav epub:type="landmarks"><ol><li><a href="b.xhtml">no</a></li></ol></nav>
+        <nav epub:type="toc"><h1>Contents</h1><ol><li><a href="a.xhtml">A <b>one</b></a></li>
+        <li><span>Group</span><ol><li><a href="b.xhtml#x">B</a></li></ol></li></ol></nav></body></html>"##;
+    let files: &[(&str, &[u8])] = &[
+        ("nav.xhtml", nav),
+        ("a.xhtml", b"<p>a</p>"),
+        ("b.xhtml", b"<p>bb</p><p id='x'>c</p>"),
+    ];
+    let (_dir, app) = app();
+    let bytes = book_with(
+        "<dc:language>ar</dc:language>",
+        "page-progression-direction=\"rtl\"",
+        files,
+    );
+    let id = import(&app, bytes).await;
+    let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
+    assert_eq!(detail["direction"], "rtl");
+    assert_eq!(detail["toc"][0]["title"], "A one");
+    assert_eq!(detail["toc"][1]["start"], 2);
+    assert_eq!(detail["toc"][1]["children"][0]["title"], "B");
+}
+
+#[tokio::test]
+async fn vertical_chinese_books_turn_from_left_to_right() {
+    let files: &[(&str, &[u8])] = &[
+        ("a.xhtml", b"<p>a</p>"),
+        ("a.css", b"body{-epub-writing-mode:vertical-rl}"),
+    ];
+    let (_dir, app) = app();
+    let bytes = book_with(
+        "<dc:language>zh-TW</dc:language>",
+        "page-progression-direction=\"rtl\"",
+        files,
+    );
+    let id = import(&app, bytes).await;
+    let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
+    assert_eq!(detail["direction"], "ltr");
+}
+
+#[tokio::test]
+async fn reads_old_chinese_books_with_gbk_text_and_names() {
+    let (chapter, _, _) = encoding_rs::GB18030
+        .encode("<?xml version='1.0' encoding='gb2312'?><html><body><p>今天晚上，很好的月光。</p></body></html>");
+    let (_dir, app) = app();
+    let id = import(&app, book(&[("a.xhtml", &chapter)])).await;
+    assert_eq!(text(&app, &id, "a.xhtml").await.unwrap(), "今天晚上，很好的月光。");
+}

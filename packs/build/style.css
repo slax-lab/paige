@@ -1,0 +1,12 @@
+h1, h2 { text-align: center; line-height: 1.4; }
+h1 { font-size: 1.4em; margin: 1.5em 0; }
+h2 { font-size: 1.15em; margin: 1.5em 0 1em; }
+p { margin: 0; text-indent: 1.5em; }
+:lang(zh) p { text-indent: 2em; margin: 0 0 0.5em; }
+blockquote { margin: 1em 1.5em; }
+hr { margin: 1.5em auto; width: 30%; }
+p.sign { text-align: right; text-indent: 0; margin-top: 1em; }
+p.verse { margin: 1em 0 1em 2em; text-indent: 0; }
+.in1 { padding-left: 1.5em; }
+.in2 { padding-left: 3em; }
+.in3 { padding-left: 4.5em; }

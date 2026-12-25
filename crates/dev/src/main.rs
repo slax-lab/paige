@@ -1,9 +1,11 @@
 //! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
 //! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]
 //! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
+//! PAIGE_LOCAL_PEERS is the directory through which the test devices find each other. They never use the public network.
 //! It also serves the built interface from `dist`, so one process is one device.
 
 use std::convert::Infallible;
+use std::path::PathBuf;
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, State};
@@ -12,17 +14,21 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use paige_core::{App, Config, Error};
+use paige_core::{App, Config, Error, StandIns};
 use serde_json::Value;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
-/// The same policy as `src-tauri/tauri.conf.json`, so browser tests find violations.
-const POLICY: &str = "default-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; \
-    style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'self' blob:; \
-    base-uri 'none'; form-action 'none'";
+/// The app and the browser tests use the same policy, so browser tests find violations.
+fn policy() -> Result<HeaderValue, Box<dyn std::error::Error>> {
+    let config: Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json"))?;
+    let policy = config["app"]["security"]["csp"]
+        .as_str()
+        .ok_or("the app has no policy")?;
+    Ok(HeaderValue::from_str(policy)?)
+}
 
 type Failure = (StatusCode, Json<Error>);
 
@@ -45,6 +51,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         key_store: false,
         online: std::env::var("PAIGE_ONLINE").ok(),
     })?;
+    let peers =
+        std::env::var_os("PAIGE_LOCAL_PEERS").map_or_else(|| std::path::Path::new(data).join("peers"), PathBuf::from);
+    app.use_stand_ins(StandIns {
+        network: Some(peers),
+        ..StandIns::default()
+    });
 
     if rest.iter().any(|arg| arg == "signed-in") {
         paige_core::open_for_test(&app)?;
@@ -57,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
         .with_state(app);
-    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
+    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, policy()?);
     let router = Router::new()
         .nest("/core", core)
         .fallback_service(ServeDir::new("dist"))

@@ -1,0 +1,350 @@
+//! The life of a question with a stand-in model that the test controls.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::Semaphore;
+
+use crate::{AccountState, App, Config, StandIns, Store};
+
+/// A model that sends `half` at once and ` done` after `release`.
+#[derive(Clone)]
+struct Model {
+    address: String,
+    release: Arc<Semaphore>,
+    questions: Arc<Mutex<Vec<String>>>,
+    stopped: Arc<Semaphore>,
+}
+
+impl Model {
+    async fn start() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let model = Self {
+            address: format!("http://{}", listener.local_addr().unwrap()),
+            release: Arc::new(Semaphore::new(0)),
+            questions: Arc::default(),
+            stopped: Arc::new(Semaphore::new(0)),
+        };
+        let server = model.clone();
+        tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                tokio::spawn(server.clone().reply(stream));
+            }
+        });
+        model
+    }
+
+    async fn reply(self, mut stream: tokio::net::TcpStream) {
+        let mut request = Vec::new();
+        while !request.ends_with(b"}") {
+            let mut buffer = [0; 4096];
+            let count = stream.read(&mut buffer).await.unwrap();
+            request.extend_from_slice(&buffer[..count]);
+        }
+        let request = String::from_utf8(request).unwrap();
+        let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let question = body["messages"][1]["content"].as_str().unwrap().to_string();
+        self.questions.lock().unwrap().push(question);
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        stream
+            .write_all(b"data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n")
+            .await
+            .unwrap();
+        let mut rest = [0; 1];
+        tokio::select! {
+            permit = self.release.acquire() => {
+                permit.unwrap().forget();
+                let end = b"data: {\"choices\":[{\"delta\":{\"content\":\" done\"},\"finish_reason\":\"stop\"}]}\n\n";
+                let _ = stream.write_all(end).await;
+            }
+            _ = stream.read(&mut rest) => self.stopped.add_permits(1),
+        }
+    }
+
+    fn asked(&self) -> usize {
+        self.questions.lock().unwrap().len()
+    }
+}
+
+/// Like `open_for_test`, but each device has its own ID.
+fn open(app: &App, directory: &std::path::Path) {
+    let name = &app.config().device_name;
+    let store = Store::open(&directory.join(format!("{name}.db")), name).unwrap();
+    app.open(state("test", name), Some(Arc::new(store)));
+}
+
+fn state(account_id: &str, device_id: &str) -> AccountState {
+    AccountState::SignedIn {
+        account_id: account_id.into(),
+        email: "test@example.com".into(),
+        device_id: device_id.into(),
+        approved: true,
+        trial_left: 0,
+        first_run: false,
+        offline: false,
+    }
+}
+
+fn start(directory: &std::path::Path, name: &str) -> App {
+    let app = App::new(Config {
+        data: directory.join(name),
+        server: "http://127.0.0.1:9".into(),
+        device_name: name.into(),
+        computer: name != "phone",
+        ..Default::default()
+    })
+    .unwrap();
+    app.use_stand_ins(StandIns {
+        queue_wait: Some(Duration::from_millis(300)),
+        ..StandIns::default()
+    });
+    open(&app, directory);
+    app
+}
+
+async fn call(app: &App, name: &str, args: Value) -> Value {
+    app.call(name, args).await.unwrap()
+}
+
+async fn use_model(app: &App, model: &Model) {
+    let source = json!({ "type": "openai", "baseUrl": model.address, "model": "m" });
+    call(app, "ai.select", json!({ "source": source })).await;
+}
+
+async fn ask(app: &App) -> String {
+    let question = call(app, "ai.ask", json!({ "bookId": "b", "question": "Why?" })).await;
+    assert_eq!(question["status"], "answering");
+    question["id"].as_str().unwrap().into()
+}
+
+async fn question(app: &App) -> Value {
+    call(app, "ai.questions", json!({})).await[0].clone()
+}
+
+/// Waits until the only question has the status.
+async fn wait(app: &App, status: &str) -> Value {
+    let mut events = app.subscribe();
+    let check = async {
+        loop {
+            let question = question(app).await;
+            if question["status"] == status {
+                return question;
+            }
+            let _ = events.recv().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(20), check)
+        .await
+        .expect(status)
+}
+
+/// Waits until the text of the answer starts.
+async fn wait_text(app: &App) {
+    while question(app).await["answer"] != "half" {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Copies all records between the devices, like the sync module.
+fn sync(devices: &[&App]) {
+    for from in devices {
+        for to in devices {
+            to.merge(from.store().unwrap().changes(0, 1000).unwrap()).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_grows_and_ends() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let route = call(&app, "ai.route", json!({})).await;
+    assert_eq!(route, json!({ "via": "local", "name": "127.0.0.1" }));
+
+    let mut events = app.subscribe();
+    let id = ask(&app).await;
+    wait_text(&app).await;
+    model.release.add_permits(1);
+    let done = wait(&app, "done").await;
+    assert_eq!(done["answer"], "half done");
+    assert_eq!(done["answeredBy"], "127.0.0.1");
+    assert!(done.get("claim").is_none() && done.get("prompt").is_none());
+
+    let mut texts = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if event.name == "ai.answer" {
+            assert_eq!(event.data["id"], id);
+            texts.push(event.data["text"].as_str().unwrap().to_string());
+        }
+    }
+    assert_eq!(texts, ["half", "half done"]);
+    assert!(model.questions.lock().unwrap()[0].contains("Why?"));
+}
+
+#[tokio::test]
+async fn a_stopped_answer_keeps_its_text_and_can_run_again() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let id = ask(&app).await;
+    wait_text(&app).await;
+    call(&app, "ai.stop", json!({ "id": id })).await;
+    let stopped = question(&app).await;
+    assert_eq!(
+        (&stopped["status"], &stopped["answer"]),
+        (&json!("stopped"), &json!("half"))
+    );
+    // The request also ends.
+    model.stopped.acquire().await.unwrap().forget();
+
+    let again = call(&app, "ai.retry", json!({ "id": id })).await;
+    assert_eq!((&again["status"], &again["answer"]), (&json!("answering"), &json!("")));
+    model.release.add_permits(1);
+    assert_eq!(wait(&app, "done").await["answer"], "half done");
+    // A second stop changes nothing.
+    call(&app, "ai.stop", json!({ "id": id })).await;
+    assert_eq!(question(&app).await["status"], "done");
+}
+
+#[tokio::test]
+async fn a_deleted_question_stops_and_does_not_return() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let id = ask(&app).await;
+    wait_text(&app).await;
+    call(&app, "ai.deleteQuestion", json!({ "id": id })).await;
+    model.stopped.acquire().await.unwrap().forget();
+    assert_eq!(call(&app, "ai.questions", json!({})).await, json!([]));
+    let error = app.call("ai.retry", json!({ "id": id })).await.unwrap_err();
+    assert_eq!(error.code, "notFound");
+}
+
+#[tokio::test]
+async fn a_failed_answer_has_a_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "mac");
+    let source = json!({ "type": "openai", "baseUrl": "http://127.0.0.1:9", "model": "m" });
+    call(&app, "ai.select", json!({ "source": source })).await;
+    ask(&app).await;
+    assert_eq!(wait(&app, "failed").await["errorCode"], "network");
+}
+
+#[tokio::test]
+async fn a_restart_ends_an_open_question() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    use_model(&app, &model).await;
+    ask(&app).await;
+    wait_text(&app).await;
+    app.open(AccountState::SignedOut, None);
+    model.stopped.acquire().await.unwrap().forget();
+    open(&app, dir.path());
+    let question = question(&app).await;
+    assert_eq!(
+        (&question["status"], &question["errorCode"]),
+        (&json!("failed"), &json!("interrupted"))
+    );
+}
+
+#[tokio::test]
+async fn a_question_waits_until_a_source_exists() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    assert_eq!(call(&app, "ai.route", json!({})).await, json!({ "via": "none" }));
+    ask(&app).await;
+    assert!(wait(&app, "queued").await.get("prompt").is_none());
+    model.release.add_permits(1);
+    use_model(&app, &model).await;
+    assert_eq!(wait(&app, "done").await["answeredBy"], "mac · 127.0.0.1");
+}
+
+#[tokio::test]
+async fn one_computer_of_two_answers_a_question_from_a_phone() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let phone = start(dir.path(), "phone");
+    let (a, b) = (start(dir.path(), "a"), start(dir.path(), "b"));
+    use_model(&a, &model).await;
+    use_model(&b, &model).await;
+    ask(&phone).await;
+    wait(&phone, "queued").await;
+
+    sync(&[&phone, &a, &b]);
+    model.release.add_permits(2);
+    let devices = [&phone, &a, &b];
+    let copy = async {
+        loop {
+            sync(&devices);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let done = tokio::select! {
+        () = copy => unreachable!(),
+        done = wait(&phone, "done") => done,
+    };
+    assert_eq!(done["answer"], "half done");
+    // The other computer had the time to answer too.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    sync(&devices);
+    assert_eq!(model.asked(), 1);
+    assert_eq!(question(&a).await, question(&b).await);
+}
+
+#[tokio::test]
+async fn a_phone_stops_the_answer_on_the_computer() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let (phone, mac) = (start(dir.path(), "phone"), start(dir.path(), "mac"));
+    use_model(&mac, &model).await;
+    let id = ask(&phone).await;
+    wait(&phone, "queued").await;
+    sync(&[&phone, &mac]);
+    wait(&mac, "answering").await;
+    wait_text(&mac).await;
+    sync(&[&phone, &mac]);
+    assert_eq!(question(&phone).await["status"], "answering");
+    call(&phone, "ai.stop", json!({ "id": id })).await;
+    sync(&[&phone, &mac]);
+    model.stopped.acquire().await.unwrap().forget();
+    assert_eq!(question(&mac).await["status"], "stopped");
+}
+
+#[tokio::test]
+async fn a_computer_that_disappeared_does_not_keep_the_question() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let (phone, mac) = (start(dir.path(), "phone"), start(dir.path(), "mac"));
+    let old = json!({ "device": "gone", "at": 1 });
+    let record = |id: &str, prompt: Value| {
+        json!({ "id": id, "bookId": "b", "question": "Why?", "answer": "", "status": "answering", "createdAt": 1,
+            "claim": old, "prompt": prompt })
+    };
+    phone.put("qa", "live", &record("live", Value::Null)).unwrap();
+    assert_eq!(question(&phone).await["errorCode"], "interrupted");
+    phone.delete("qa", "live").unwrap();
+
+    let prompt = json!({ "system": "s", "user": "u" });
+    phone.put("qa", "queue", &record("queue", prompt)).unwrap();
+    assert_eq!(question(&phone).await["status"], "queued");
+    use_model(&mac, &model).await;
+    sync(&[&phone, &mac]);
+    model.release.add_permits(1);
+    assert_eq!(wait(&mac, "done").await["answer"], "half done");
+}
+
+#[tokio::test]
+async fn another_account_does_not_get_the_answer() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    use_model(&app, &model).await;
+    ask(&app).await;
+    wait_text(&app).await;
+    let other = Store::open(&dir.path().join("other.db"), "other").unwrap();
+    app.open(state("other", "other"), Some(Arc::new(other)));
+    model.stopped.acquire().await.unwrap().forget();
+    assert_eq!(call(&app, "ai.questions", json!({})).await, json!([]));
+}

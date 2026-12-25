@@ -4,6 +4,7 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::runtime::Handle;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
@@ -11,7 +12,7 @@ use crate::account::AccountState;
 use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
-const USER_AGENT: &str = concat!(
+pub const USER_AGENT: &str = concat!(
     "Paige/",
     env!("CARGO_PKG_VERSION"),
     " (+https://github.com/slax-lab/paige)"
@@ -239,7 +240,13 @@ impl App {
     }
 
     /// Replaces the open account and closes the old one. Returns a handle that is bound to the new account.
+    /// All work of the old account stops, and the work of the new account starts.
     pub(crate) fn open(&self, state: AccountState, store: Option<Arc<Store>>) -> Self {
+        if let (AccountState::SignedIn { device_id, .. }, Some(store)) = (&state, &store) {
+            // No command can reach this account yet. A storage problem shows again at the next command.
+            let _ = ai::recover(store, device_id);
+        }
+        let is_open = store.is_some();
         let mut opening = self.opening_mut();
         let number = opening.number + 1;
         let old = std::mem::replace(
@@ -250,6 +257,8 @@ impl App {
                 store,
             },
         );
+        // The lock stays until here, so this cannot stop a question of the new account.
+        self.ai().stop_all();
         drop(opening);
         if let Some(store) = old.store {
             store.close();
@@ -260,6 +269,9 @@ impl App {
             opening: Some(number),
         };
         app.emit("account.changed", state);
+        if is_open && Handle::try_current().is_ok() {
+            app.spawn(ai::watch(app.clone()));
+        }
         app
     }
 

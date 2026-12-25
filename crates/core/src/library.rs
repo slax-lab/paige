@@ -55,12 +55,13 @@ struct ProgressRecord {
     opened_at: Option<u64>,
 }
 
-#[derive(Serialize)]
+/// A book in the form of `Book` in src/commands.ts.
+#[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Book {
+pub struct Book {
     id: String,
     #[serde(flatten)]
-    record: BookRecord,
+    pub record: BookRecord,
     #[serde(skip_serializing_if = "Option::is_none")]
     opened_at: Option<u64>,
     progress: f64,
@@ -158,8 +159,7 @@ fn list(app: &App) -> Result<Vec<Book>> {
         .collect())
 }
 
-/// Reads one book in the form of `Book` in src/commands.ts.
-pub fn book(app: &App, id: &str) -> Result<Value> {
+pub fn book(app: &App, id: &str) -> Result<Book> {
     let store = app.store()?;
     let record: BookRecord = store.get("book", id)?.ok_or_else(|| Error::not_found("the book"))?;
     let progress = store.get("progress", id).unwrap_or_default();
@@ -168,7 +168,16 @@ pub fn book(app: &App, id: &str) -> Result<Value> {
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    reply(to_book(app, id.into(), record, progress, &groups))
+    Ok(to_book(app, id.into(), record, progress, &groups))
+}
+
+/// The path of the EPUB file of a book. The file is missing while it is still on another device.
+pub fn file(app: &App, id: &str) -> Result<PathBuf> {
+    let record: BookRecord = app
+        .store()?
+        .get("book", id)?
+        .ok_or_else(|| Error::not_found("the book"))?;
+    file_path(app, &record.file)
 }
 
 fn to_book(
@@ -203,7 +212,7 @@ fn edit(app: &App, id: &str, change: impl FnOnce(&mut BookRecord)) -> Result<Val
     if record != before {
         app.put("book", id, &record)?;
     }
-    book(app, id)
+    reply(book(app, id)?)
 }
 
 fn update(app: &App, update: Update) -> Result<Value> {
@@ -233,7 +242,6 @@ fn update(app: &App, update: Update) -> Result<Value> {
 }
 
 /// What an online service knows about a book.
-#[allow(dead_code)] // The sources module removes this line.
 pub struct Info {
     pub title: String,
     pub author: String,
@@ -243,7 +251,6 @@ pub struct Info {
 }
 
 /// Replaces the title and the author, and the description and the cover if the service has them.
-#[allow(dead_code)] // The sources module removes this line.
 pub fn apply(app: &App, id: &str, info: Info) -> Result<Value> {
     if app.store()?.get::<BookRecord>("book", id)?.is_none() {
         return Err(Error::not_found("the book"));

@@ -467,7 +467,7 @@ async fn a_computer_answers_the_question_of_a_phone() {
     rest.notify_one();
     assert_eq!(pieces.recv().await.as_deref(), Some("two"));
     let name = answer.await.unwrap().unwrap();
-    assert!(name.starts_with("a · "), "{name}");
+    assert_eq!(name, "127.0.0.1");
 }
 
 #[tokio::test]

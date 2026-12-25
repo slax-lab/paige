@@ -130,19 +130,17 @@ fn state(app: &App) -> SyncState {
 }
 
 /// The name of an approved computer that is online and has an AI source.
-#[allow(dead_code)] // The first caller removes this line.
 pub async fn computer_online(app: &App) -> Option<String> {
     let (peer, _) = engine(app)?.find_computer().await?;
     Some(peer.info.name.clone())
 }
 
 /// Asks an approved computer. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
-/// The name has the form "MacBook Pro · Claude". The code `noComputer` means that no computer got the question.
-#[allow(dead_code)] // The first caller removes this line.
+/// The name is the name of the service. The code `noComputer` means that no computer got the question.
 pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let none = || Error::new("noComputer", "no computer is online");
     let engine = engine(app).ok_or_else(none)?;
-    let (peer, connection) = engine.find_computer().await.ok_or_else(none)?;
+    let (_, connection) = engine.find_computer().await.ok_or_else(none)?;
     let question = Request::Ask { prompt };
     let mut receive = protocol::send(&connection, &question).await.map_err(|_| none())?;
     // The end of this future drops `receive`. The computer sees this and stops the answer.
@@ -153,7 +151,7 @@ pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>)
                     return Err(Error::new("stopped", "nobody waits for the answer"));
                 }
             }
-            Reply::Done { name } => return Ok(format!("{} · {name}", peer.info.name)),
+            Reply::Done { name } => return Ok(name),
             _ => return Err(unexpected()),
         }
     }
@@ -286,10 +284,10 @@ impl Engine {
             }
         }
         for peer in old {
-            if !peers.iter().any(|kept| Arc::ptr_eq(kept, &peer)) {
-                if let Some(connection) = lock(&peer.connection).take() {
-                    refuse(&connection);
-                }
+            if !peers.iter().any(|kept| Arc::ptr_eq(kept, &peer))
+                && let Some(connection) = lock(&peer.connection).take()
+            {
+                refuse(&connection);
             }
         }
         drop(peers);
@@ -575,7 +573,7 @@ impl Engine {
             }
             Request::Book { file, offset } => books::send(&self.app, send, &file, offset).await,
             Request::Status => {
-                let answers = ai::selected(&self.app)?.is_some();
+                let answers = ai::has_source(&self.app);
                 write(send, &Reply::Status { answers }).await
             }
             Request::Ask { prompt } => self.answer_question(prompt, send).await,

@@ -691,7 +691,6 @@ async fn remove_device(app: &App, device_id: &str) -> Result<()> {
 }
 
 /// Asks with the trial quota of the account. The same contract as `ai::answer_locally`.
-#[allow(dead_code)] // The AI module removes this line.
 pub async fn ask_trial(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let session = session_of(app).ok_or_else(|| Error::new("noTrial", "no session with the account server"))?;
     let app = &session.app;
