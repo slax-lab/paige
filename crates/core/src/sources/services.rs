@@ -105,7 +105,7 @@ async fn search_open_library(app: &App, title: &str, author: &str) -> Result<Vec
     if !author.is_empty() {
         path += &format!("&author={}", opds::encode(author));
     }
-    path += "&limit=8&fields=title,author_name,cover_i,first_publish_year,description";
+    path += "&limit=8&fields=key,title,author_name,cover_i,first_publish_year,description";
     let reply = Fetcher::new(base.clone(), None).metadata(join(&base, &path)?).await?;
     let reply: Value = serde_json::from_slice(&reply.bytes)
         .map_err(|_| Error::new("catalogFailed", "the answer of Open Library is wrong"))?;

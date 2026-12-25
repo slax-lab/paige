@@ -293,6 +293,10 @@ fn services(path: &str, _: &str) -> Response {
         "/ebooks/11.epub3.images" => redirect("/cache/epub/11/pg11.epub".into()),
         "/cache/epub/11/pg11.epub" => b"PK <dc:title>Alice</dc:title>".into_response(),
         "/b/id/7-L.jpg" => PNG.into_response(),
+        // The real service fails if a request asks for the description and not for the key.
+        path if path.starts_with("/search.json") && !path.contains("fields=key,") => {
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
         path if path.starts_with("/search.json?title=Alice&limit") => {
             r#"{"docs": [{"title": "Alice", "author_name": ["Lewis Carroll"], "cover_i": 7,
                 "first_publish_year": 1865, "description": "<p>A girl</p>"}, {"title": 1}]}"#
