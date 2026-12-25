@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { connect, freePort, sleep } from "./app.mjs";
-import { checkShell, receiveFiles } from "./shell.mjs";
+import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
 
 const [apk, serial = "emulator-5590"] = process.argv.slice(2);
 const sdk = process.env.ANDROID_HOME ?? path.join(process.env.HOME, "Library/Android/sdk");
@@ -26,6 +26,12 @@ async function until(what, test) {
     await sleep(250);
   }
   throw new Error(`no result in time: ${what}`);
+}
+
+/** Opens the running app again. `am start -W` can wait for ever here. */
+async function comeBack() {
+  shell(`am start -n ${activity}`);
+  await until("the app is in front", front);
 }
 
 /** Puts a file into the downloads and returns its content URI, like a file manager does. */
@@ -82,7 +88,7 @@ try {
   assert.ok(front());
   shell("input keyevent KEYCODE_BACK");
   await until("the app is in the background", () => !front());
-  shell(`am start -W -n ${activity}`);
+  await comeBack();
   await app.wait("window.__back");
   console.log("ok the back button");
 
@@ -110,11 +116,13 @@ try {
 
   assert.ok(front());
   await app.click("设置", "Settings");
+  await app.wait(`document.querySelector("nav [aria-current]")?.textContent.match(/设置|Settings/)`);
+  await sleep(500);
   screenshot("settings.png");
-  await app.evaluate(`(() => { const link = document.createElement("a"); link.href = "https://example.com/"; link.target = "_blank"; document.body.append(link); link.click(); link.remove(); return 1 })()`);
+  await app.evaluate(OPEN_LINK);
   await until("the link opens in the browser", () => /chrome|browser/i.test(resumed()));
   console.log("ok a web link opens in the browser");
-  shell(`am start -W -n ${activity}`);
+  await comeBack();
   assert.match(await app.evaluate("location.href"), /tauri\.localhost/);
 } finally {
   fs.writeFileSync(path.join(out, "log.txt"), adb("logcat", "-d", "-t", "2000"));
