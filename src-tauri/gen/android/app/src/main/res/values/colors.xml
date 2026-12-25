@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The colours "paper" and "moss" of src/styles.css. -->
+    <color name="paper">#f6f8f4</color>
+    <color name="icon_background">#386649</color>
+</resources>

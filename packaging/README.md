@@ -1,0 +1,123 @@
+# 安装包
+
+每个平台一个脚本。产物放在 `dist-packages/`，不进入仓库。先运行 `npm ci`。
+
+| 平台 | 脚本 | 产物 | 最低系统 |
+| --- | --- | --- | --- |
+| macOS | `packaging/macos.sh` | `.app` 和 `.dmg`，支持 Apple 芯片和 Intel | macOS 12 |
+| Windows | `packaging/windows.sh` | x64 安装程序 | Windows 10 |
+| Linux | `packaging/linux.sh` | x86_64 的 `.deb`、`.rpm` 和 AppImage | glibc 2.35，例如 Ubuntu 22.04 |
+| NixOS | `nix run .` | Nix flake | nixos-unstable |
+| 安卓 | `packaging/android.sh` | arm64 和 armv7 通用的 APK | 安卓 7，WebView 105 |
+| iOS | `packaging/ios.sh` | 模拟器用的 `.app` | iOS 16 |
+| 账号服务 | `packaging/server.sh` | macOS 上双击启动的文件夹 | macOS 12 |
+
+这些包只用于测试，没有正式签名。
+
+## 账号服务的地址
+
+打包时用环境变量 `PAIGE_SERVER` 指定，默认是 `http://127.0.0.1:8787`。手机不能使用这个默认地址，需要填写电脑在局域网里的地址：
+
+    PAIGE_SERVER=http://192.168.1.20:8787 packaging/android.sh
+
+用户也可以在登录页修改地址。
+
+## macOS
+
+应用只有临时签名。从网上下载的应用第一次打开时，macOS 会拦截。打开“系统设置 → 隐私与安全性”，点击“仍要打开”。本机打包的应用不受影响。
+
+每次打包的临时签名都不同。更新应用后，macOS 可能询问是否允许小舒读取钥匙串，选“始终允许”。
+
+## Windows
+
+安装程序没有签名。SmartScreen 提示时，点击“更多信息 → 仍要运行”。没有 WebView2 的系统会联网下载它。
+
+小舒不需要管理员权限，安装在当前用户的目录里。
+
+## Fedora
+
+安装 `.rpm`，依赖由系统安装：
+
+    sudo dnf install ./Paige-0.1.0-1.x86_64.rpm
+
+窗口空白时，先用 `WEBKIT_DISABLE_DMABUF_RENDERER=1 paige` 启动。
+
+不要在 Fedora 上使用 AppImage。在容器里的 Fedora 45 上，它能启动，但两次都没有正常退出，原因没有找到。
+
+## NixOS
+
+直接运行：
+
+    nix run .
+
+安装到系统时，把 `packages.x86_64-linux.default` 加入 `environment.systemPackages`。指定账号服务的地址：
+
+    paige.override { server = "https://example.com"; }
+
+GNOME 默认没有托盘，需要 AppIndicator 扩展。没有托盘图标时，再次启动小舒就能打开窗口。
+
+## 安卓
+
+本机的调试密钥签署 APK。换一台电脑打包后，需要先卸载旧的应用。
+
+旧的墨水屏设备要先更新 Android System WebView。版本低于 105 时，小舒会提示更新。
+
+## iPhone 真机
+
+1. 在 Xcode 里打开 `src-tauri/gen/apple/paige-app.xcodeproj`。
+2. 选择目标 `paige-app_iOS`，打开“Signing & Capabilities”，选择自己的团队。
+3. 运行下面的命令，它会构建界面并打开 Xcode：
+
+       APPLE_DEVELOPMENT_TEAM=<团队 ID> npx tauri ios build --open
+
+4. 在 Xcode 里选择 iPhone，点击运行。
+
+修改 `project.yml` 后，在 `src-tauri/gen/apple` 里运行 `xcodegen generate`。
+
+`packaging/ios.sh` 需要与 Xcode 的 SDK 版本相同的模拟器系统。提示 `Xcode Simulator SDK … is not installed` 时，运行 `xcodebuild -downloadPlatform iOS`。
+
+## 图标
+
+`packaging/icon/draw.mjs` 用代码画图标。修改后运行 `packaging/icon/build.sh`，它会更新所有平台的图标。
+
+## 安卓的许可列表
+
+关于页列出应用使用的全部开源软件。修改 `src-tauri/gen/android` 的依赖后，先运行 `packaging/android.sh`，再运行 `node scripts/licences-android.mjs`。
+
+## 原生检查
+
+检查需要真实的账号服务，先运行 `cargo build -p paige-server`。
+
+| 平台 | 命令 |
+| --- | --- |
+| macOS | `npx tauri build --debug --features e2e --bundles app`，然后 `node e2e/native/macos.mjs` |
+| Linux | `e2e/native/linux.sh deb` 和 `e2e/native/linux.sh appimage` |
+| 安卓 | `node e2e/native/android.mjs <APK>` |
+| iOS | `node e2e/native/ios.mjs <Paige.app>` |
+| Windows | GitHub Actions 的 `Packages` |
+
+功能 `e2e` 会打开本机的一个测试端口，只用于检查，不用于发布。
+
+### Windows 检查
+
+`e2e/native/windows.mjs` 检查安装好的正式应用，它没有测试端口。检查分两步：
+
+1. 像用户一样启动应用，不加任何调试参数。应用必须导入一本书。
+2. 给 WebView2 加调试端口，再通过 DevTools 协议操作页面。
+
+GitHub 的机器用管理员权限运行应用。从 150 版开始，WebView2 在这种情况下忽略 `WEBVIEW2_*` 环境变量，只接受整台电脑的策略。检查依次尝试环境变量、注册表策略和没有管理员权限的启动，并打印哪一种有效。GitHub 上有效的是注册表策略：
+
+    HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments
+
+只有设置了环境变量 `CI` 时，检查才写这个策略，结束时删除它。不要在自己的电脑上设置 `CI`。
+
+不使用 msedgedriver：它把文件参数当成浏览器开关，而且连接超时。
+
+### Linux 检查
+
+- Xvfb 要加 `-noreset`。没有这个参数时，最后一个窗口关闭后 Xvfb 会重置，并在这段时间拒绝新的连接。
+- 启动下一个应用之前，先等上一个窗口消失。否则检查会把旧窗口当成新窗口。
+- 用应用自己的退出命令结束应用，再结束 WebDriver。WebDriver 回答时，应用还在运行。曾经有一个没有页面的应用留了下来。
+- 应用没有窗口时，检查打印退出码、信号和线程的状态。
+
+失败时，两个平台的截图和日志都在 `test-results/native/`。GitHub 会上传它们。

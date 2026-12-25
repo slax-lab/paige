@@ -1,0 +1,450 @@
+.learn {
+  display: grid;
+  gap: var(--gap-6);
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.learn > section,
+.learn-ask,
+.learn-chapter,
+.learn-chapter > section,
+.learn-ask > section {
+  display: grid;
+  gap: var(--gap-3);
+  min-width: 0;
+}
+
+.learn-ask,
+.learn-chapter {
+  gap: var(--gap-5);
+}
+
+.learn-ask h3,
+.learn-chapter h3 {
+  font-size: var(--text);
+}
+
+.learn-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* A line of text with its buttons. The text takes the free space. */
+.learn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--gap-2);
+}
+
+.learn-row > p,
+.learn-row > span:first-child {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.learn-small {
+  min-height: 30px;
+  padding: 0 var(--gap-3);
+  font-size: var(--text-small);
+}
+
+.learn-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learn-list > li {
+  display: grid;
+  gap: var(--gap-2);
+  min-width: 0;
+  padding: var(--gap-4) 0;
+  border-top: var(--border) solid var(--line);
+}
+
+.learn-list > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* Text of the book. As a button it opens the place. */
+.learn-quote {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  padding: 0 0 0 var(--gap-3);
+  border: 0;
+  border-left: 3px solid var(--line);
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: var(--text) / 1.7 var(--serif);
+  text-align: start;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+button.learn-quote {
+  width: 100%;
+  min-height: 0;
+}
+
+button.learn-quote:hover {
+  border-color: var(--moss);
+  background: none;
+  color: var(--ink);
+}
+
+/* ---- Questions ---- */
+
+.learn-ask form {
+  display: grid;
+  gap: var(--gap-3);
+}
+
+.learn-ask textarea,
+.learn-exercise textarea {
+  width: 100%;
+  padding: var(--gap-2) var(--gap-3);
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.learn-question-text {
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.learn-markdown {
+  display: grid;
+  gap: var(--gap-2);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+.learn-markdown ul,
+.learn-markdown ol {
+  margin: 0;
+  padding-inline-start: 1.5em;
+}
+
+.learn-markdown li + li {
+  margin-top: var(--gap-1);
+}
+
+.learn-markdown-heading {
+  font-weight: 600;
+}
+
+.learn-markdown blockquote {
+  margin: 0;
+  padding-inline-start: var(--gap-3);
+  border-inline-start: 3px solid var(--line);
+  color: var(--muted);
+}
+
+.learn-markdown pre,
+.learn-markdown code {
+  border-radius: 4px;
+  background: var(--sunken);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.learn-markdown code {
+  padding: 1px 4px;
+}
+
+.learn-markdown pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: var(--gap-3);
+}
+
+/* ---- Chapters and exercises ---- */
+
+/* The button lies on the footer of the page, so it covers no text of the book. */
+.learn-hint {
+  min-height: 34px;
+  padding: 0 var(--gap-3);
+  border-radius: 99px;
+  color: var(--moss);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.learn-chapter summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.learn-chapter details[open] summary {
+  margin-bottom: var(--gap-3);
+}
+
+.learn-prose {
+  line-height: 1.8;
+}
+
+.learn-chapter > section > .learn-row {
+  justify-content: flex-start;
+}
+
+.learn-exercise {
+  display: grid;
+  gap: var(--gap-3);
+  padding: var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.learn-exercise-question {
+  font-size: var(--text-large);
+  line-height: 1.6;
+}
+
+.learn-options {
+  display: grid;
+  gap: var(--gap-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* All options are visible at once, also in a low window. */
+@media (max-height: 480px) {
+  .learn-options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+}
+
+.learn-options button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-1) var(--gap-3);
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--gap-2) var(--gap-4);
+  line-height: 1.5;
+  text-align: start;
+}
+
+.learn-options button > :first-child {
+  flex: 1 1 60%;
+}
+
+.learn-options button:disabled {
+  opacity: 1;
+}
+
+.learn-options button:disabled:not([data-mark="right"]) {
+  background: none;
+}
+
+.learn-options [data-mark="other"] {
+  color: var(--muted);
+}
+
+.learn-options [data-mark="right"] {
+  border-color: var(--moss);
+  background: var(--moss-soft);
+}
+
+.learn-options [data-mark="wrong"] {
+  border-color: var(--danger);
+  border-style: dashed;
+}
+
+.learn-mark {
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+[data-mark="right"] .learn-mark {
+  color: var(--moss);
+}
+
+[data-mark="wrong"] .learn-mark {
+  color: var(--danger);
+}
+
+.learn-reference,
+.learn-result {
+  display: grid;
+  gap: var(--gap-2);
+  padding-top: var(--gap-3);
+  border-top: var(--border) solid var(--line);
+  line-height: 1.75;
+}
+
+/* ---- The learning page ---- */
+
+.learn-due {
+  padding: var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.learn-shells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--gap-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learn-shell {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  width: 100%;
+  height: 100%;
+  padding: var(--gap-4);
+  text-align: start;
+}
+
+.learn-shell svg {
+  width: min(100%, 180px);
+  margin: 0 auto var(--gap-3);
+}
+
+.learn-book {
+  font: 600 var(--text-large) / 1.4 var(--serif);
+  overflow-wrap: anywhere;
+}
+
+.learn-rings {
+  color: var(--shell);
+  font-weight: 600;
+}
+
+.learn-list > .learn-weak {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.learn-weak > div {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* ---- The AI settings ---- */
+
+.learn-ai form,
+.learn-ai fieldset {
+  display: grid;
+  gap: var(--gap-3);
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.learn-ai fieldset {
+  gap: 0;
+}
+
+.learn-source {
+  padding: var(--gap-3) 0;
+  border-bottom: var(--border) solid var(--line);
+}
+
+.learn-source > label {
+  display: flex;
+  align-items: start;
+  gap: var(--gap-3);
+}
+
+.learn-source > label > input {
+  flex: none;
+  width: 18px;
+  min-height: 0;
+  height: 18px;
+  margin: 3px 0 0;
+  accent-color: var(--moss);
+}
+
+.learn-source > label > span,
+.learn-fields > label {
+  display: grid;
+  gap: var(--gap-1);
+  min-width: 0;
+}
+
+.learn-fields {
+  display: grid;
+  gap: var(--gap-3);
+  max-width: 420px;
+  padding: var(--gap-3) 0 var(--gap-1) calc(18px + var(--gap-3));
+}
+
+.learn-fields input {
+  width: 100%;
+}
+
+.learn-ai-state {
+  justify-content: flex-start;
+  min-height: 36px;
+}
+
+@media (pointer: coarse) {
+  .learn-small {
+    min-height: var(--touch);
+  }
+}
+
+:root[data-theme="eink"] :is(.learn-quote, .learn-markdown blockquote) {
+  border-color: var(--ink);
+}
+
+:root[data-theme="eink"] .learn-options [data-mark="right"] {
+  border-width: 4px;
+}
+
+/* The line has its place in the margin above the text, so it covers no text. */
+.learn-return {
+  position: absolute;
+  z-index: 1;
+  top: calc(5px + env(safe-area-inset-top));
+  inset-inline: var(--gap-4);
+  display: flex;
+  justify-content: center;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.learn-return button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 var(--gap-2);
+  color: inherit;
+  font-size: inherit;
+}
+
+.learn-return button:first-child {
+  max-width: 34em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.learn-return strong {
+  color: var(--moss);
+  font-weight: 500;
+}

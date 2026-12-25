@@ -16,8 +16,7 @@ description: Verifies Paige changes with fresh evidence, and drives bug fixes fr
 1. 对照变更说明，逐条检查验收标准。
 2. 运行仓库检查和改动涉及的应用测试：
 
-       node scripts/check.mjs
-       node --test scripts/check.test.mjs
+       npm run check
 
 3. 涉及发送、删除、同步或切换账号时，检查成功、取消、失败和重复操作。
 4. 界面改动附上截图。截图只含公版书或合成内容。

@@ -12,3 +12,10 @@
 *.key
 *.p12
 *.pfx
+node_modules/
+/dist/
+target/
+/test-results/
+/playwright-report/
+/dist-packages/
+/src-tauri/gen/schemas/

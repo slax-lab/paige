@@ -1,0 +1,147 @@
+.settings {
+  display: grid;
+  gap: var(--gap-6);
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.settings > section {
+  /* The hidden parts of a choice stay in the scroll area. Without this, a click can scroll the whole window. */
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: var(--gap-3);
+  min-width: 0;
+}
+
+.settings-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.settings-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-choice label {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  cursor: pointer;
+}
+
+.settings-choice input {
+  position: absolute;
+  opacity: 0;
+}
+
+.settings-choice label:has(:checked) {
+  border-color: var(--moss);
+  background: var(--moss-soft);
+  color: var(--moss);
+  font-weight: 600;
+}
+
+.settings-choice label:has(:focus-visible) {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+
+:root[data-theme="eink"] .settings-choice label:has(:checked) {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+@media (pointer: coarse) {
+  .settings-choice label {
+    min-height: var(--touch);
+  }
+}
+
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  cursor: pointer;
+}
+
+.settings-list,
+.settings-licences {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+  padding: var(--gap-3) 0;
+  border-bottom: var(--border) solid var(--line);
+}
+
+.settings-list li > div {
+  display: grid;
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 719px) {
+  .settings-list li > div {
+    flex-basis: 100%;
+  }
+}
+
+.settings-app {
+  font: 600 var(--text-large) / 1.4 var(--serif);
+}
+
+.settings summary {
+  cursor: pointer;
+}
+
+.settings-licences {
+  margin-top: var(--gap-3);
+}
+
+.settings-licences summary {
+  padding: var(--gap-2) 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-licences .settings-source {
+  overflow-wrap: anywhere;
+}
+
+.settings-licences pre {
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--gap-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .settings summary {
+    min-height: var(--touch);
+    align-content: center;
+  }
+}

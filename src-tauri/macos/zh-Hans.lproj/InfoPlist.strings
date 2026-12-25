@@ -1,0 +1,3 @@
+CFBundleDisplayName = "小舒";
+CFBundleName = "小舒";
+NSLocalNetworkUsageDescription = "小舒与你的其他设备直接同步书籍。";

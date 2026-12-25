@@ -5,7 +5,7 @@
 ## 先读
 
 1. [README](README.md)：当前状态和检查命令。
-2. `docs/intent.md`：目标、用户、完成标准和不做的事。文件还没有写时，先向 Luca 确认目标。
+2. [意图](docs/intent.md)和[规格](docs/spec.md)：目标、行为、接口和数据。
 3. [开发与交付](docs/development.md)：修改或交付前读。
 
 然后按任务选择一行：
@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 设计或修改行为 | [paige-change](.agents/skills/paige-change/SKILL.md) | 变更说明、代码、测试 |
 | 修复缺陷 | [paige-verify](.agents/skills/paige-verify/SKILL.md) | 会失败的测试、根因、最小修复 |
-| 评审与验收 | [paige-verify](.agents/skills/paige-verify/SKILL.md) | 逐条验收结论和证据 |
+| 评审与验收 | [评审口径](REVIEW.md)、[paige-verify](.agents/skills/paige-verify/SKILL.md) | 逐条验收结论和证据 |
 | 修改指引、技能或检查 | [开发与交付](docs/development.md) | 变更说明、检查结果 |
 
 ## 仓库是公开的
@@ -41,9 +41,8 @@
 
 ## 目录规则
 
-技术栈还没有确定。确定后，在 `.claude/rules/` 按目录写实现规则，并在本节引用。
+目录的职责见[规格第 1 节](docs/spec.md#1-组成)。修改代码前读[实现规则](docs/code.md)。
 
 ## 修改指引后
 
-    node scripts/check.mjs
-    node --test scripts/check.test.mjs
+    npm run check:docs

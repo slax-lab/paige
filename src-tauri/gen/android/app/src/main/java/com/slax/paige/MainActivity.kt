@@ -1,0 +1,199 @@
+package com.slax.paige
+
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.system.Os
+import android.view.KeyEvent
+import android.view.View
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.core.content.IntentCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import java.io.File
+import java.util.UUID
+import kotlin.concurrent.thread
+
+/** The oldest WebView that can run the interface. See `build.target` in vite.config.ts. */
+private const val OLDEST_WEBVIEW = 105
+
+/** The core refuses larger books. One more byte is enough for its size check. */
+private const val LIMIT = 200L * 1024 * 1024 + 1
+
+class MainActivity : TauriActivity() {
+  // This activity asks the interface first.
+  override val handleBackNavigation = false
+
+  private var webView: WebView? = null
+  @Volatile private var reading = false
+
+  private external fun startTls(context: Context)
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    val name = Settings.Global.getString(contentResolver, "device_name")
+    Os.setenv("PAIGE_DEVICE_NAME", name ?: Build.MODEL, true)
+    // The core checks TLS certificates with the certificates of the system.
+    System.loadLibrary("paige_app")
+    startTls(applicationContext)
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+
+    // The page does not lie under the system bars, the camera or the keyboard.
+    // Old WebViews do not report these areas to the page.
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { view, insets ->
+      val area = insets.getInsets(
+        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+      )
+      view.setPadding(area.left, area.top, area.right, area.bottom)
+      WindowInsetsCompat.CONSUMED
+    }
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() = goBack()
+    })
+    warnAboutOldWebView()
+
+    // A restored activity and an activity from the list of recent apps get their old intent again.
+    val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    if (!old) receive(intent)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    this.webView = webView
+    webView.addJavascriptInterface(Bridge(), "PaigeActivity")
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    receive(intent)
+  }
+
+  /** src/shell.js calls this object. */
+  inner class Bridge {
+    /** `paper` is the background colour of the page, for example `#f6f8f4`. */
+    @JavascriptInterface
+    fun update(reading: Boolean, paper: String) {
+      this@MainActivity.reading = reading
+      val color = runCatching { Color.parseColor(paper) }.getOrNull() ?: return
+      runOnUiThread {
+        findViewById<View>(android.R.id.content).setBackgroundColor(color)
+        val light = Color.luminance(color) > 0.5
+        WindowCompat.getInsetsController(window, window.decorView).run {
+          isAppearanceLightStatusBars = light
+          isAppearanceLightNavigationBars = light
+        }
+      }
+    }
+  }
+
+  private fun send(script: String, reply: ((String) -> Unit)? = null) {
+    webView?.evaluateJavascript(script, reply)
+  }
+
+  /** The volume keys turn pages, but only while the reader is open. */
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    val direction = when (event.keyCode) {
+      KeyEvent.KEYCODE_VOLUME_UP -> "up"
+      KeyEvent.KEYCODE_VOLUME_DOWN -> "down"
+      else -> null
+    }
+    if (direction == null || !reading) return super.dispatchKeyEvent(event)
+    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+      send("window.dispatchEvent(new CustomEvent('paige:volume', { detail: '$direction' }))")
+    }
+    return true
+  }
+
+  /** The interface cancels the event when it closes something. If not, the app goes to the background. */
+  private fun goBack() {
+    if (webView == null) return finish()
+    send("window.dispatchEvent(new Event('paige:back', { cancelable: true }))") { goesOn ->
+      if (goesOn != "false") moveTaskToBack(true)
+    }
+  }
+
+  private fun warnAboutOldWebView() {
+    val major = version.substringBefore('.').toIntOrNull() ?: return
+    if (major >= OLDEST_WEBVIEW) return
+    AlertDialog.Builder(this).setMessage(R.string.old_webview).setPositiveButton(android.R.string.ok, null).show()
+  }
+
+  private fun receive(intent: Intent) {
+    val uris = when (intent.action) {
+      Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+      Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+      Intent.ACTION_SEND_MULTIPLE ->
+        IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+      else -> return
+    }
+    val foreign = uris.filter { it.scheme == "content" && !isOwn(it) }
+    if (foreign.isEmpty()) return
+    // The permission to read the file ends with this activity, so the app copies it now.
+    thread {
+      val failed = foreign.count { uri -> runCatching { copy(uri) }.isFailure }
+      runOnUiThread {
+        if (failed > 0) Toast.makeText(this, R.string.unreadable, Toast.LENGTH_LONG).show()
+        send("window.dispatchEvent(new Event('paige:opened'))")
+      }
+    }
+  }
+
+  /**
+   * Another app must not make this app read its own private files.
+   * The number of a user can come before the authority: `0@com.example`.
+   */
+  private fun isOwn(uri: Uri): Boolean {
+    val authority = uri.authority?.substringAfterLast('@') ?: return true
+    return packageManager.resolveContentProvider(authority, 0)?.packageName == packageName
+  }
+
+  /** The file system permits 255 bytes. This keeps the end, which has the file type. */
+  private fun shorten(name: String): String {
+    var short = name.takeLast(255)
+    while (short.toByteArray().size > 255) short = short.drop(1)
+    return short
+  }
+
+  /** Copies a file to `opened/<ID>/<name>` in the cache. src-tauri/src/files.rs reads it there. */
+  private fun copy(uri: Uri) {
+    val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+      if (it.moveToFirst()) it.getString(0) else null
+    } ?: uri.lastPathSegment
+    val id = UUID.randomUUID().toString()
+    val work = File(cacheDir, "opening/$id")
+    try {
+      check(work.mkdirs())
+      // `File.name` removes directories from the name.
+      val target = File(work, shorten(File(name ?: "").name.ifEmpty { "book.epub" }))
+      val input = checkNotNull(contentResolver.openInputStream(uri))
+      input.use { source -> target.outputStream().use { copyLimited(source, it) } }
+      val opened = File(cacheDir, "opened")
+      opened.mkdirs()
+      // Only complete files get into the directory that the shell reads.
+      check(work.renameTo(File(opened, id)))
+    } finally {
+      work.deleteRecursively()
+    }
+  }
+
+  private fun copyLimited(source: java.io.InputStream, target: java.io.OutputStream) {
+    val buffer = ByteArray(64 * 1024)
+    var left = LIMIT
+    while (left > 0) {
+      val count = source.read(buffer, 0, minOf(left, buffer.size.toLong()).toInt())
+      if (count < 0) return
+      target.write(buffer, 0, count)
+      left -= count
+    }
+  }
+}
