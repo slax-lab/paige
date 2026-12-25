@@ -56,8 +56,6 @@ try {
 const environment = { ...process.env, HOME: path.join(work, "home"), XDG_DATA_HOME: "" };
 delete environment.XDG_DATA_HOME;
 fs.mkdirSync(environment.HOME);
-const first = spawn(binary, [], { env: { ...environment, RUST_BACKTRACE: "1" }, stdio: "inherit" });
-process.on("exit", () => first.kill());
 const window = () => {
   try {
     return execFileSync("xdotool", ["search", "--onlyvisible", "--name", "^(Paige|小舒)$"]).toString().trim();
@@ -65,9 +63,18 @@ const window = () => {
     return "";
   }
 };
+// The window of the app before this one can stay for a moment. It must not count as the window of the new app.
+for (let i = 0; i < 40 && window(); i++) await sleep(250);
+assert.equal(window(), "", "the window of the app before is gone");
+const first = spawn(binary, [], { env: { ...environment, RUST_BACKTRACE: "1" }, stdio: "inherit" });
+process.on("exit", () => first.kill());
 const ended = () => first.exitCode !== null || first.signalCode !== null;
-for (let i = 0; i < 60 && !window() && !ended(); i++) await sleep(250);
-if (ended() || !window()) {
+let shown = "";
+for (let i = 0; i < 60 && !shown && !ended(); i++) {
+  await sleep(250);
+  shown = window();
+}
+if (ended() || !shown) {
   // The app can end or hang without any output, so this tells everything that the system knows.
   const tell = (command) => spawnSync("sh", ["-c", command], { encoding: "utf8" }).stdout;
   console.log(ended() ? `the app ended with code ${first.exitCode}, signal ${first.signalCode}` : `the app ${first.pid} runs, but it shows no window`);
