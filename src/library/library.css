@@ -848,10 +848,6 @@
     flex-basis: 100%;
   }
 
-  .library-tools input {
-    flex-basis: 120px;
-  }
-
   .library-tools select {
     flex: 1;
     max-width: none;

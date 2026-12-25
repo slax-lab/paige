@@ -226,10 +226,10 @@ export class Engine {
 
   /** Goes to a part of the whole book, from 0 to 1. */
   async goToProgress(progress: number) {
-    const target = Math.min(this.total - 1, Math.max(0, progress) * this.total);
+    const target = Math.min(this.total - 1, Math.round(Math.max(0, progress) * this.total));
     let index = this.before.length - 1;
     while (index > 0 && (this.before[index] ?? 0) > target) index--;
-    await this.open(index, () => Math.round(target - (this.before[index] ?? 0)), "jump");
+    await this.open(index, () => target - (this.before[index] ?? 0), "jump");
   }
 
   private async open(index: number, offset: (view: UnitView) => number, reason: Position["reason"]) {
@@ -427,6 +427,14 @@ export class Engine {
     if (key === this.reported) return;
     this.reported = key;
     this.options.onMove(position);
+  }
+
+  /**
+   * The place that stays visible when the layout changes. It is not known for a moment after the user turned the page.
+   * An open panel changes the first character of the page, but not this place.
+   */
+  held(): Place | undefined {
+    return this.anchor < 0 ? undefined : this.place(this.anchor);
   }
 
   /** The place of the first visible character. */

@@ -136,6 +136,9 @@
   margin: 0 !important;
   padding: 0 !important;
   border: 0 !important;
+  /* Many books make the page white. Here the paper of the app is the page. */
+  background: none !important;
+  color: inherit !important;
   font-size: 1em !important;
   line-height: inherit !important;
 }
@@ -306,7 +309,6 @@
   font-size: 0.85em;
   line-height: 1.5;
   text-align: start;
-  overflow-wrap: anywhere;
 }
 
 .book-text .reader-wide {
@@ -768,6 +770,14 @@
   bottom: calc(44px + env(safe-area-inset-bottom));
   z-index: 4;
   color: var(--danger);
+}
+
+.reader-stage[data-bars] .reader-toast {
+  bottom: calc(190px + env(safe-area-inset-bottom));
+}
+
+.reader-undo {
+  color: inherit;
 }
 
 /* ---- Menus next to the text ---- */

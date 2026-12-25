@@ -223,7 +223,19 @@ export class UnitView {
       const rect = this.map.range(start, start + 1).getClientRects()[0];
       if (rect && (rect.width > 0 || rect.height > 0)) return rect;
     }
-    return this.lastRect(nodes[nodes.length - 1] as Text);
+    // The text after the place can be hidden, such as a list of pages. Then the nearest visible text counts.
+    const at = this.map.indexAt(Math.min(offset, text.length - 1));
+    for (let index = at + 1; index < nodes.length; index++) {
+      const range = document.createRange();
+      range.selectNodeContents(nodes[index] as Text);
+      const rect = range.getClientRects()[0];
+      if (rect) return rect;
+    }
+    for (let index = at; index >= 0; index--) {
+      const rect = this.lastRect(nodes[index] as Text);
+      if (rect) return rect;
+    }
+    return undefined;
   }
 
   pageOf(offset: number, rtl: boolean): number {

@@ -89,10 +89,8 @@ test("the panel of a chapter shows the recap, the ideas and the exercises", asyn
   const here = await device({ signedIn: true, firstRun: true, packs });
   await page.goto(here.url);
   await expect(page.locator(".reader-head")).toHaveText("二 上桥");
-  await expect(async () => {
-    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
-    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
-  }).toPass();
+  // The first start opens this panel. The toolbar is visible below it.
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await page.getByRole("button", { name: "本章" }).click();
   const panel = page.locator(".learn-chapter");
   await expect(panel).toContainText("雨后的清早，蜗牛离开墙根");
