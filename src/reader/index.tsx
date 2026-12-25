@@ -831,7 +831,7 @@ function OpenBook(props: {
           />
         )}
         <div className="reader-foot small">
-          <span>{position && settings.mode === "paged" && text.page(position.page + 1, position.pages)}</span>
+          <span>{position?.bookPage !== undefined && text.page(position.bookPage + 1, position.bookPages ?? 1)}</span>
           <span data-testid="percent">{percent}</span>
         </div>
 
