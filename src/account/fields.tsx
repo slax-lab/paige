@@ -26,7 +26,6 @@ export function CodeInput({ value, onChange }: { value: string; onChange: (code:
         onChange={(event) => onChange(findCode(event.target.value))}
         inputMode="numeric"
         autoComplete="one-time-code"
-        placeholder="000000"
         spellCheck={false}
         // The user asked for the code a moment ago, so this field is the next step.
         autoFocus
