@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A file manager for the check: its files can have any name. e2e/native/android.mjs builds it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="paige.test.files">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="36" />
+    <application android:label="Paige test files">
+        <provider android:name=".Files" android:authorities="paige.test.files" android:exported="true" />
+    </application>
+</manifest>
