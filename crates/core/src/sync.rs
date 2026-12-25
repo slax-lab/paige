@@ -95,6 +95,7 @@ struct Peer {
     pull: tokio::sync::Mutex<()>,
     exchange: tokio::sync::Mutex<()>,
     check: Mutex<Option<Check>>,
+    catch_up: tokio::sync::Mutex<()>,
     /// The result of the last exchange. `None` before the first one.
     result: Mutex<Option<std::result::Result<(), &'static str>>>,
 }
@@ -311,6 +312,7 @@ impl Engine {
                         pull: tokio::sync::Mutex::default(),
                         exchange: tokio::sync::Mutex::default(),
                         check: Mutex::default(),
+                        catch_up: tokio::sync::Mutex::default(),
                         result: Mutex::default(),
                     }));
                 }
@@ -388,12 +390,15 @@ impl Engine {
         }
     }
 
-    /// Repeats a failed exchange with a device that is there again.
+    /// Repeats an exchange that failed because the device was away. Other errors, for example a wrong clock, come again at
+    /// once, so they wait for the regular exchange. Only one repetition runs at a time.
     fn catch_up(self: &Arc<Self>, peer: &Arc<Peer>) {
-        if matches!(*lock(&peer.result), Some(Err(_))) {
+        if *lock(&peer.result) == Some(Err(gone(()).code)) {
             let (engine, peer) = (self.clone(), peer.clone());
             self.spawn(async move {
-                engine.exchange(&peer, false).await;
+                if let Ok(_one) = peer.catch_up.try_lock() {
+                    engine.exchange(&peer, false).await;
+                }
             });
         }
     }

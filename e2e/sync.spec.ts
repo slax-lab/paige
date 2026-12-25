@@ -3,6 +3,7 @@ import { readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Book, BookDetail, Bookmark, Highlight, Question } from "../src/commands";
 import { deviceId, eventually, expect, pair, signIn, test } from "./accounts";
 import type { Device } from "./device";
@@ -195,4 +196,40 @@ test("two devices meet over the public network", async ({ device, server }) => {
   await expect.poll(async () => (await list(phone)).map(({ ready }) => ready), { timeout: 60_000 }).toEqual([true]);
   await mark(phone, id, "手机上的书签", 0);
   await expect.poll(() => marks(computer, id), { timeout: 20_000 }).toEqual(["手机上的书签"]);
+});
+
+/** Writes all records again with a clock that is one hour ahead, as a computer with a wrong clock does. */
+function moveClocks(device: Device) {
+  const [account = ""] = readdirSync(path.join(device.data, "accounts"));
+  const db = new DatabaseSync(path.join(device.data, "accounts", account, "paige.db"));
+  const rows = db.prepare("SELECT kind, id, clock FROM records").all() as { kind: string; id: string; clock: string }[];
+  for (const { kind, id, clock } of rows) {
+    const ahead = String(Number(clock.slice(0, 13)) + 3_600_000).padStart(13, "0") + clock.slice(13);
+    db.prepare("UPDATE records SET clock = ?, seq = seq + 1000 WHERE kind = ? AND id = ?").run(ahead, kind, id);
+  }
+  db.close();
+}
+
+test("the panel for questions does not ask without end when the clock of the computer is wrong", async ({ page, device, server }) => {
+  const { computer, phone } = await pair(device, server);
+  await addBook(phone, "蜗牛");
+  await addBook(computer, "别的书");
+  moveClocks(computer);
+  await phone.call("sync.now");
+  await eventually(async () => (await phone.call<{ errorCode?: string }>("sync.state")).errorCode).toBe("clockAhead");
+  await page.goto(phone.url);
+  await page.locator(".library-book-open", { hasText: "蜗牛" }).click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  let count = 0;
+  page.on("request", (request) => request.url().endsWith("/ai.route") && count++);
+  await page.locator(".reader-stage").click();
+  await page.getByRole("button", { name: "提问", exact: true }).click();
+  // A loop makes hundreds of requests in this time.
+  await page.waitForTimeout(3000);
+  expect(count).toBeGreaterThan(0);
+  expect(count).toBeLessThan(6);
+
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(page.getByText("有一台设备的时间不对。请在系统设置里打开自动设置时间。")).toBeVisible();
 });

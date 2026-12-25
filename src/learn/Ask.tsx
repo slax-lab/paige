@@ -128,7 +128,13 @@ export function AskPanel(props: {
   );
 }
 
-/** Who answers now. One request runs at a time, because a computer that stopped answers none of them for some seconds. */
+/** The shortest time between two requests for the route, in milliseconds. */
+const ROUTE_PAUSE = 1000;
+
+/**
+ * Who answers now. One request runs at a time, because a computer that stopped answers none of them for some seconds.
+ * A request can itself change the sync state, so the pause prevents a loop without a rest.
+ */
 function useRoute() {
   const [data, setData] = useState<{ route: AiRoute; computer: boolean }>();
   useEffect(() => {
@@ -147,6 +153,7 @@ function useRoute() {
         } catch {
           // The old text stays. The next event asks again.
         }
+        await new Promise((resolve) => setTimeout(resolve, ROUTE_PAUSE));
       }
       running = false;
     };
