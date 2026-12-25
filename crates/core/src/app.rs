@@ -10,7 +10,11 @@ use crate::account::AccountState;
 use crate::{Error, Record, Result, Store, account, ai, book, learn, library, notes, sources, sync};
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
-const USER_AGENT: &str = concat!("Paige/", env!("CARGO_PKG_VERSION"), " (+https://github.com/slax-lab/paige)");
+const USER_AGENT: &str = concat!(
+    "Paige/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/slax-lab/paige)"
+);
 
 #[derive(Clone, Debug)]
 pub struct Config {
