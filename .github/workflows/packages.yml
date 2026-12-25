@@ -75,7 +75,6 @@ jobs:
           Start-Process -Wait -FilePath $setup -ArgumentList '/S'
           Test-Path "$env:LOCALAPPDATA/Paige/paige.exe"
       - run: cargo build -p paige-server
-      # The runner image has msedgedriver for its own version of Edge, which is also the version of WebView2.
       - run: node e2e/native/windows.mjs
       - uses: actions/upload-artifact@v4
         with:
@@ -102,6 +101,8 @@ jobs:
       - run: packaging/linux.sh
       - run: e2e/native/linux.sh deb
       - run: e2e/native/linux.sh appimage
+        # Also after a fault of the .deb, because a run is slow.
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         with:
           name: linux
