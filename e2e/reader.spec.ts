@@ -55,6 +55,9 @@ function visibleText(page: Page): Promise<string> {
   });
 }
 
+/** The end of a line can hide a space, and the font decides where a line ends. */
+const plain = (text: string) => text.replace(/\s/g, "");
+
 test("the pages show the whole text without gaps", async ({ page, device }) => {
   const one = await device({ signedIn: true });
   await importBook(one, sampleBook());
@@ -67,7 +70,6 @@ test("the pages show the whole text without gaps", async ({ page, device }) => {
     await expect(foot(page)).not.toHaveText(before ?? "");
   }
   expect(seen.length).toBeGreaterThan(3);
-  const plain = (text: string) => text.replace(/\s/g, "");
   const all = plain(seen.join(""));
   expect(all.startsWith("狂人日记某君昆仲")).toBe(true);
   expect(all.endsWith("救救孩子……")).toBe(true);
@@ -330,7 +332,8 @@ test("footnotes open next to the text, and links ask before they leave the app",
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByText("第三章").first().click();
-  await expect.poll(() => visibleText(page)).toContain("I shall be late!");
+  // The link points to the start of this paragraph. With some fonts, the page ends inside the paragraph.
+  await expect.poll(async () => plain(await visibleText(page))).toContain("Ohdear!");
   await page.getByRole("button", { name: "回到原处" }).click();
   await expect(page.locator(".reader-head")).toHaveText("狂人日记");
   await expect(foot(page)).toContainText("第 1 /");
@@ -507,14 +510,37 @@ test("quotation marks are wide in Chinese and narrow in English, in each font", 
         return Math.round((((b?.left ?? 0) - (a?.right ?? 0)) / size) * 100) / 100;
       });
     }, pairs);
+  /** The empty part of the square after the ink of a sign, in characters. */
+  const emptyAfter = (sign: string) =>
+    page.evaluate((sign) => {
+      const text = document.querySelector(".book-text") as HTMLElement;
+      const canvas = Object.assign(document.createElement("canvas"), { width: 200, height: 200 });
+      // WebKit finds some fonts only for a canvas in the document.
+      text.append(canvas);
+      const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+      context.font = `100px ${getComputedStyle(text).fontFamily}`;
+      context.fillText(sign, 0, 120);
+      const { data } = context.getImageData(0, 0, 100, 200);
+      canvas.remove();
+      let right = 0;
+      for (let index = 0; index < 100 * 200; index++) if (data[index * 4 + 3]) right = Math.max(right, (index % 100) + 1);
+      return 1 - right / 100;
+    }, sign);
   await page.setViewportSize({ width: 1280, height: 800 });
   for (const font of ["book", "serif", "sans", "kai"]) {
     await page.goto(one.url);
     await page.evaluate((font) => localStorage.setItem("reader", JSON.stringify({ font, justify: false })), font);
     await openBook(page, one, "Quotes");
-    // One mark has one character. Two signs next to each other have one and a half.
-    for (const [index, gap] of (await gaps(["患“迫", "狂”之", "是‘我", "我’的", "类。“好", "好。”他", "说：“是"])).entries()) {
-      expect(Math.abs(gap - (index < 4 ? 1 : 1.5)), `${font}, pair ${index}: ${gap}`).toBeLessThan(0.06);
+    // One mark has one character.
+    for (const [index, gap] of (await gaps(["患“迫", "狂”之", "是‘我", "我’的"])).entries()) {
+      expect(Math.abs(gap - 1), `${font}, mark ${index}: ${gap}`).toBeLessThan(0.06);
+    }
+    // Two signs next to each other have one and a half. The first sign gives this half from its own empty part, and keeps
+    // a small space. In some fonts of Linux, “：” stands in the middle of its square, so it can give less.
+    for (const [index, gap] of (await gaps(["类。“好", "好。”他", "说：“是"])).entries()) {
+      const given = Math.min(0.5, (await emptyAfter(index < 2 ? "。" : "：")) - 0.05);
+      expect(given, `${font}, pair ${index}`).toBeGreaterThan(0.2);
+      expect(Math.abs(gap - (2 - given)), `${font}, pair ${index}: ${gap}, given ${given}`).toBeLessThan(0.06);
     }
     await openBook(page, one, "English");
     expect(await page.locator(".book-text").evaluate((item) => getComputedStyle(item).fontFamily)).not.toMatch(/^"?(Songti|PingFang|Kaiti)/);

@@ -130,9 +130,11 @@ test("after a movement, one tap goes to the newer place of another device", asyn
 });
 
 test("the offer of another device goes away after 5 pages", async ({ page, device, server }) => {
-  const { foot, offer, read } = await readOnTwo(page, device, server);
+  const { phone, foot, offer, read, saved } = await readOnTwo(page, device, server);
   await page.keyboard.press("PageDown");
   await expect(foot).toContainText("第 2 /");
+  // The place of the computer must be the newer one.
+  await eventually(async () => (await saved(phone))?.start).toBeGreaterThan(0);
   // In the same chapter, the name of the chapter says nothing.
   await read("0.xhtml", 3000, 0.27);
   await expect(offer).toContainText("27%", { timeout: 15_000 });

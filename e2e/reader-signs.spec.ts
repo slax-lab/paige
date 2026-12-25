@@ -62,19 +62,23 @@ async function ink(page: Page, which: 0 | 1): Promise<{ left: number; right: num
 
 test("the ink of two signs never overlaps, in each font", async ({ page, device }) => {
   test.setTimeout(90_000);
-  await page.setViewportSize({ width: 1280, height: 1600 });
+  // All pairs fit into this window. A higher one only adds empty paper, and WebKit needs a long time to read a large picture.
+  await page.setViewportSize({ width: 1280, height: 800 });
   const one = await device({ signedIn: true });
+  await page.goto(one.url);
   const body = pairs.map((pair) => `<p>中${pair}中</p>`).join("");
   for (const [index, { font, css }] of looks.entries()) {
     const title = `Signs ${index}`;
-    const style = `p { display: inline-block; width: 4.4em; margin: 0; text-indent: 0; ${css} }`;
+    // The space between the rows keeps the tail of a comma out of the cell below it.
+    const style = `p { display: inline-block; width: 4.4em; margin: 4px 0; text-indent: 0; ${css} }`;
     await importBook(one, epub({ title, css: style, chapters: { "a.xhtml": { title: "a", body } } }));
-    await page.goto(one.url);
     await page.evaluate((font) => localStorage.setItem("reader", JSON.stringify({ font, size: 32, lineHeight: 1.3, mode: "scroll" })), font);
-    await page.reload();
+    await page.goto(one.url);
     await page.getByText(title).first().click();
     await expect(page.locator(".reader-foot")).toContainText("%");
     await page.addStyleTag({ content: ".book-text { color: transparent !important } ::highlight(seen) { color: #000 }" });
+    const last = await page.locator(".book-body p").last().boundingBox();
+    expect((last?.y ?? 0) + (last?.height ?? 800)).toBeLessThan(800);
     const [first, second] = [await ink(page, 0), await ink(page, 1)];
     const wrong = pairs.flatMap((pair, at) => {
       const gap = (second[at]?.left ?? 0) - (first[at]?.right ?? 0);
