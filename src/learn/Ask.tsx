@@ -23,7 +23,10 @@ export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place:
   const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
   const route = useRoute();
 
-  useEffect(() => field.current?.focus({ preventScroll: true }), [place]);
+  // On a phone, the focus opens the keyboard. It would cover the old answers.
+  useEffect(() => {
+    if (place || matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
+  }, [place]);
 
   const change = (next: string) => {
     drafts.set(bookId, next);

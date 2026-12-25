@@ -63,9 +63,54 @@ test("a new user starts in the middle of a book, one time only", async ({ page, 
     if (request.url().endsWith("/call/learn.start")) opened.push(request.postData() ?? undefined);
   });
   await page.goto(here.url);
-  // The reader covers the whole window, so the three tabs are not there.
-  await expect(page.locator("nav button")).toHaveCount(0);
+  await expect(page.locator(".reader-head")).toHaveText("二 上桥");
   expect(opened).toEqual(['{"language":"zh"}']);
+
+  // The shelf has the books of the packs, and the user can go back to it.
+  const books = await here.call<unknown[]>("library.list");
+  expect(books).toHaveLength(2);
+});
+
+test("the panel of a chapter shows the recap, the ideas and the exercises", async ({ page, device }) => {
+  const here = await device({ signedIn: true, firstRun: true, packs });
+  await page.goto(here.url);
+  await expect(page.locator(".reader-head")).toHaveText("二 上桥");
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+  await page.getByRole("button", { name: "本章" }).click();
+  const panel = page.locator(".learn-chapter");
+  await expect(panel).toContainText("雨后的清早，蜗牛离开墙根");
+  await expect(panel).toContainText("弯而不断");
+  await expect(panel).toContainText("读完这一章再做题，一共 3 道。");
+  await panel.getByRole("button", { name: "现在就做" }).click();
+  await panel.getByRole("button", { name: "缩进壳里等" }).click();
+  await expect(panel.getByRole("status")).toContainText("对了。");
+  await panel.getByRole("button", { name: "先到这里" }).click();
+  await expect(panel.getByRole("button", { name: "做题，一共 3 道" })).toBeVisible();
+
+  // An idea opens its place in the second part of the chapter.
+  await panel.getByRole("button", { name: "线是弯的，可是没有断" }).click();
+  await expect
+    .poll(async () => {
+      const [book] = await here.call<{ id: string; openedAt?: number }[]>("library.list").then((all) => all.filter((item) => item.openedAt));
+      return book && (await here.call<{ place?: { unit: string } }>("book.open", { id: book.id })).place?.unit;
+    })
+    .toBe("text/c2-2.xhtml");
+});
+
+test("reading a chapter to its end brings its exercises", async ({ page, device }) => {
+  const here = await device({ signedIn: true, firstRun: true, packs });
+  await page.goto(here.url);
+  await expect(page.locator(".reader-head")).toHaveText("二 上桥");
+  await expect
+    .poll(async () => {
+      await page.keyboard.press("ArrowRight");
+      const due = await here.call<{ chapterId: string }[]>("learn.due");
+      return due.filter((exercise) => exercise.chapterId === "c2").length;
+    })
+    .toBe(3);
 });
 
 test("a shelf without packs has a quiet learning page", async ({ page, device }) => {

@@ -57,7 +57,7 @@ const zh = {
   // The learning page
   title: "学习",
   due: "今天的练习",
-  dueCount: (count: number) => `有 ${count} 道题可以做。`,
+  dueCount: (count: number, now: number) => `有 ${count} 道题可以做。${count > now ? `一次做 ${now} 道。` : ""}`,
   dueNone: "现在没有要做的题。读完一章，题目会出现在这里。",
   dueStart: "开始",
   close: "先到这里",
@@ -193,7 +193,8 @@ const en: typeof zh = {
 
   title: "Learn",
   due: "Practice for today",
-  dueCount: (count) => (count === 1 ? "1 exercise is ready." : `${count} exercises are ready.`),
+  dueCount: (count, now) =>
+    `${count === 1 ? "1 exercise is" : `${count} exercises are`} ready.${count > now ? ` Take ${now} at a time.` : ""}`,
   dueNone: "Nothing to do now. Exercises appear here after you finish a chapter.",
   dueStart: "Start",
   close: "Stop here",

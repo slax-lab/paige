@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AiRoute, Pack, Question } from "../src/commands";
@@ -73,6 +73,35 @@ test("the user stops an answer and asks again", async ({ page, device }) => {
   await expect(page.locator(".learn-question")).toContainText("线弯，但没有断。");
 });
 
+test("the user selects text in the book and asks about it", async ({ page, device }) => {
+  const claude = await standIn();
+  await claude.finish();
+  const here = await device({ signedIn: true, firstRun: true, packs, programs: claude.directory });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await expect(page.locator(".reader-head")).toHaveText("二 上桥");
+  await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = (node as Text).data.indexOf("蜗牛缩进壳里");
+      if (start >= 0) document.getSelection()?.setBaseAndExtent(node, start, node, start + 6);
+    }
+  });
+  await page.locator(".reader-popover").getByRole("button", { name: "提问" }).click();
+  const panel = page.locator(".learn-ask");
+  await expect(panel.locator("form")).toContainText("蜗牛缩进壳里");
+  await expect(panel).toContainText("问题发给 Claude");
+  await expect(panel.getByLabel("想问什么")).toBeFocused();
+  await panel.getByLabel("想问什么").fill("它怕风吗？");
+  await page.keyboard.press("Enter");
+  await expect(panel.locator(".learn-question")).toContainText("线弯，但没有断。");
+
+  // The model gets the passage, but nothing from the next chapter.
+  const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
+  for (const text of ["它怕风吗？", "蜗牛缩进壳里", "蜗牛过桥", "二 上桥"]) expect(prompt).toContain(text);
+  expect(prompt).not.toContain("菜园里的露水");
+});
+
 test("a question on a phone without a computer waits", async ({ page, device }) => {
   const phone = await device({ signedIn: true, phone: true, packs });
   expect((await phone.call<AiRoute>("ai.route")).via).toBe("none");
@@ -121,5 +150,5 @@ test("a phone sends the user to the computer", async ({ page, device }) => {
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.getByText("手机的问题由你的电脑回答。")).toBeVisible();
-  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.locator(".learn-ai").getByRole("radio")).toHaveCount(0);
 });

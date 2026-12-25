@@ -13,6 +13,7 @@ let send: (name: string, data: unknown) => void;
 beforeEach(() => {
   setLanguage("zh");
   calls.length = 0;
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
   questions = [];
   replies = { "ai.route": { via: "local", name: "Claude" }, "ai.sources": { computer: true } };
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
