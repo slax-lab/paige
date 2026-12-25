@@ -30,7 +30,6 @@ pub fn inspect(_bytes: &[u8]) -> Result<Metadata> {
 }
 
 /// Returns the plain text of a unit. Places count in this text. See docs/spec.md section 3.
-#[allow(dead_code)] // The first caller removes this line.
 pub async fn text(_app: &App, _book_id: &str, _unit: &str) -> Result<String> {
     Err(Error::new("notReady", "text does not exist yet"))
 }

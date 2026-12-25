@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Replacements for the outside world. Only `paige-dev` and tests set them.
 #[derive(Clone, Debug, Default)]
@@ -7,4 +8,6 @@ pub struct StandIns {
     pub programs: Option<PathBuf>,
     /// The address of the Anthropic API.
     pub anthropic: Option<String>,
+    /// The time that a computer waits before it answers a question from the queue.
+    pub queue_wait: Option<Duration>,
 }
