@@ -535,10 +535,15 @@ fn read_units(file: &Path, spine: &[String]) -> Result<Vec<Unit>> {
                 Err(error) if matches!(error.code, "tooLarge" | "drm") => return Err(error),
                 source => source.unwrap_or_default(),
             };
-            if total.fetch_add(source.len() as u64, Ordering::Relaxed) + source.len() as u64 > MAX_BOOK_TEXT {
-                return Err(too_large());
-            }
-            units.push((index, html::clean(path, &source)));
+            let add = |bytes: usize| match total.fetch_add(bytes as u64, Ordering::Relaxed) + bytes as u64 {
+                0..=MAX_BOOK_TEXT => Ok(()),
+                _ => Err(too_large()),
+            };
+            add(source.len())?;
+            let unit = html::clean(path, &source);
+            // A chapter with many copies of one element is much larger than its file.
+            add(unit.size().saturating_sub(source.len()))?;
+            units.push((index, unit));
         }
     };
     let mut units = std::thread::scope(|scope| -> Result<Vec<(usize, Unit)>> {
