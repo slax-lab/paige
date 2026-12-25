@@ -1,0 +1,241 @@
+import type { Page } from "@playwright/test";
+import type { Book } from "../src/commands";
+import { type Device, expect, test } from "./device";
+import { makeEpub } from "./library-epub";
+
+const file = (title: string, author?: string) => ({
+  name: `${title}.epub`,
+  mimeType: "application/epub+zip",
+  buffer: makeEpub({ title, author }),
+});
+
+async function add(device: Device, title: string, author?: string): Promise<Book> {
+  const response = await fetch(`${device.url}/core/import/${encodeURIComponent(title)}.epub`, {
+    method: "POST",
+    body: new Uint8Array(makeEpub({ title, author })),
+  });
+  expect(response.ok).toBe(true);
+  return response.json();
+}
+
+const books = (page: Page) => page.locator(".library-book-title");
+const card = (page: Page, title: string) => page.locator(".library-book-open", { hasText: title });
+
+test("imports many files and gives the reason for a bad one", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "选择文件" }).click();
+  await (await chooser).setFiles([
+    file("呐喊", "鲁迅"),
+    { name: "照片.epub", mimeType: "", buffer: Buffer.from("not a book") },
+    file("The Lost World", "Arthur Conan Doyle"),
+  ]);
+  await expect(books(page)).toHaveCount(2);
+  const status = page.locator(".library-import");
+  await expect(status).toContainText("1 个文件没有导入");
+  await expect(status).toContainText("照片.epub 这不是 EPUB 文件。");
+  await status.getByRole("button", { name: "知道了" }).click();
+  await expect(status).toHaveCount(0);
+});
+
+test("takes files from a drop and from the system, also on another page", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.goto(url);
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.evaluate(
+    ([bytes]) => {
+      const detail = [new File([new Uint8Array(bytes)], "a.epub")];
+      window.dispatchEvent(new CustomEvent("paige:open-files", { detail }));
+    },
+    [[...makeEpub({ title: "分享来的书" })]],
+  );
+  await expect(books(page)).toHaveText(["分享来的书"]);
+
+  const transfer = await page.evaluateHandle((bytes) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(bytes)], "b.epub"));
+    return data;
+  }, [...makeEpub({ title: "拖来的书" })]);
+  await page.dispatchEvent("main", "dragover", { dataTransfer: transfer });
+  await expect(page.getByText("松开，加入这些书")).toBeVisible();
+  await page.dispatchEvent("main", "drop", { dataTransfer: transfer });
+  await expect(books(page)).toHaveCount(2);
+  await expect(page.getByText("松开，加入这些书")).toHaveCount(0);
+});
+
+test("files that arrive before the sign-in wait", async ({ page, device }) => {
+  const { url } = await device();
+  let imports = 0;
+  await page.route("**/core/import/**", (route) => {
+    imports++;
+    return route.abort();
+  });
+  await page.goto(url);
+  await page.evaluate(() =>
+    window.dispatchEvent(new CustomEvent("paige:open-files", { detail: [new File(["PK"], "a.epub")] })),
+  );
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(imports).toBe(0);
+});
+
+test("searches, sorts and groups books", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  for (const [title, author] of [["呐喊", "鲁迅"], ["Alice", "Lewis Carroll"], ["边城", "沈从文"]]) {
+    await add(phone, title, author);
+  }
+  await page.goto(phone.url);
+  await expect(books(page)).toHaveCount(3);
+  await page.getByLabel("排序").selectOption({ label: "书名" });
+  await expect(books(page)).toHaveText(["边城", "呐喊", "Alice"]);
+  await page.reload();
+  await expect(books(page)).toHaveText(["边城", "呐喊", "Alice"]);
+
+  const search = page.getByRole("searchbox");
+  await search.fill("carroll");
+  await expect(books(page)).toHaveText(["Alice"]);
+  await search.fill("没有这本");
+  await expect(page.getByText("没有找到这样的书。")).toBeVisible();
+  await search.fill("");
+
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  await card(page, "呐喊").click();
+  await card(page, "边城").click();
+  await expect(page.getByText("已选 2 本")).toBeVisible();
+  await page.getByRole("button", { name: "移到分组" }).click();
+  await page.getByLabel("新分组").fill("小说");
+  await page.getByRole("button", { name: "新建并移入" }).click();
+  await page.getByRole("button", { name: "小说", exact: true }).click();
+  await expect(books(page)).toHaveText(["边城", "呐喊"]);
+  await page.getByRole("button", { name: "未分组" }).click();
+  await expect(books(page)).toHaveText(["Alice"]);
+
+  await page.getByRole("button", { name: "小说", exact: true }).click();
+  await page.getByRole("button", { name: "删除分组" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "删除分组" }).click();
+  await expect(books(page)).toHaveCount(3);
+});
+
+test("deletes books only after a confirmation that names the loss", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  await add(phone, "呐喊");
+  await add(phone, "边城");
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "“呐喊”的详细信息" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
+  const dialog = page.getByRole("dialog", { name: "删除《呐喊》？" });
+  for (const part of ["书的文件", "阅读进度", "划线、批注和书签", "问过的问题和答案", "你的其他设备也会删除"]) {
+    await expect(dialog).toContainText(part);
+  }
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(books(page)).toHaveCount(2);
+
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  await page.getByRole("button", { name: "全选" }).click();
+  await page.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "删除 2 本书？" })).toContainText("呐喊");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(books(page)).toHaveCount(2);
+  await page.getByRole("button", { name: "删除", exact: true }).click();
+  await page.getByRole("button", { name: "删除，不再恢复" }).click();
+  await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
+  expect(await phone.call("library.list")).toEqual([]);
+});
+
+test("changes the information of a book", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  await add(phone, "a_scan_01");
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "“a_scan_01”的详细信息" }).click();
+  await page.getByLabel("书名", { exact: true }).fill("朝花夕拾");
+  await page.getByLabel("作者", { exact: true }).fill("鲁迅");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(books(page)).toHaveText(["朝花夕拾"]);
+  await expect(page.locator(".library-book-author")).toHaveText("鲁迅");
+});
+
+test("a book whose file is on another device explains the wait", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  const book = await add(phone, "呐喊");
+  await page.route("**/core/call/library.list", (route) => route.fulfill({ json: [{ ...book, ready: false }] }));
+  await page.goto(phone.url);
+  await expect(page.locator(".library-book-foot")).toContainText("等待传来");
+  await card(page, "呐喊").click();
+  await expect(page.getByRole("dialog")).toContainText("文件会自动传来");
+  await page.getByRole("button", { name: "知道了" }).click();
+  await expect(page.locator("nav")).toBeVisible();
+});
+
+test("the notes of all books are in one place and open the book", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  const [first, second] = [await add(phone, "呐喊"), await add(phone, "边城")];
+  const place = (quote: string) => ({ unit: "a.xhtml", start: 0, end: 4, quote });
+  const highlight = (id: string, bookId: string, quote: string, note: string, createdAt: number) => ({
+    id,
+    bookId,
+    place: place(quote),
+    color: "green",
+    note,
+    createdAt,
+  });
+  await page.route("**/core/call/notes.list", (route) =>
+    route.fulfill({
+      json: {
+        highlights: [
+          highlight("1", first.id, "从前有一只蜗牛", "想到了自己", 1000),
+          highlight("2", second.id, "它走得很慢", "", 2000),
+        ],
+        bookmarks: [{ id: "3", bookId: first.id, place: place("蜗牛"), title: "第一章", createdAt: 3000 }],
+      },
+    }),
+  );
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "笔记", exact: true }).click();
+  const notes = page.locator(".library-note");
+  await expect(notes).toHaveCount(3);
+  await expect(notes.first()).toContainText("书签 · 第一章");
+  await page.getByRole("searchbox").fill("想到");
+  await expect(notes).toHaveCount(1);
+  await page.getByRole("searchbox").fill("");
+  await page.getByLabel("按书筛选").selectOption({ label: "边城" });
+  await expect(notes).toHaveCount(1);
+  await notes.click();
+  await expect(page.locator(".frame")).toHaveCount(0);
+});
+
+test("a failed load offers another try", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.route("**/core/call/library.list", (route) => route.fulfill({ status: 400, json: { code: "storage" } }));
+  await page.goto(url);
+  await expect(page.getByText("没有加载成功。")).toBeVisible();
+  await page.unroute("**/core/call/library.list");
+  await page.getByRole("button", { name: "重试" }).click();
+  await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
+});
+
+test("nothing is wider than a small phone", async ({ page, device }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const phone = await device({ signedIn: true });
+  await add(phone, "一个非常非常非常非常非常非常非常非常长的书名AndAVeryLongWordWithoutAnySpaceInTheMiddle", "作者");
+  await add(phone, "呐喊");
+  await phone.call("library.saveGroup", { name: "一个名字很长很长很长很长很长的分组" });
+  await page.goto(phone.url);
+  await expect(books(page)).toHaveCount(2);
+  const overflow = () =>
+    page.evaluate(() => {
+      const main = document.querySelector("main") as HTMLElement;
+      const dialog = document.querySelector("dialog");
+      return Math.max(main.scrollWidth - main.clientWidth, dialog ? dialog.scrollWidth - dialog.clientWidth : 0);
+    });
+  expect(await overflow()).toBe(0);
+  await page.locator(".library-more").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(await overflow()).toBe(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  expect(await overflow()).toBe(0);
+  await page.getByRole("button", { name: "设置" }).click();
+  expect(await overflow()).toBe(0);
+});

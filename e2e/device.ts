@@ -18,6 +18,8 @@ interface Options {
   signedIn?: boolean;
   /** The address of the account server. */
   server?: string;
+  /** The address of a stand-in for Project Gutenberg and Open Library. */
+  online?: string;
 }
 
 function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
@@ -35,6 +37,7 @@ async function startDevice(options: Options): Promise<Device> {
   const flags = [options.phone && "phone", options.signedIn && "signed-in"].filter((flag) => typeof flag === "string");
   const child = spawn("target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
     stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9" },
   });
   const url = `http://${await waitForLine(child, "ready ")}`;
   return {
