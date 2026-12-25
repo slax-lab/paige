@@ -894,3 +894,74 @@ fn many_authors_do_not_stop_the_import() {
     // The old way compared each author with each role and needed minutes.
     assert!(start.elapsed().as_secs() < 20);
 }
+
+#[test]
+fn end_tags_without_effect_do_not_remove_the_limit() {
+    // In a table cell, the parser ignores the end tag of an element that started outside the table.
+    // The elements stay open, but the counter of the limit goes back to zero.
+    let source = format!(
+        "<p>{}</p><table><tr><td>{}</table>{}",
+        (0..300).map(|id| format!("<b id=x{id}>")).collect::<String>(),
+        "</b>".repeat(300),
+        "<p>字".repeat(1000)
+    );
+    let made = super::html::parse(&source).below(0).count();
+    assert!(made < source.len(), "{} bytes became {made} elements", source.len());
+}
+
+#[test]
+fn a_chapter_has_an_absolute_limit_and_keeps_its_text() {
+    let count = super::html::MAX_NODES;
+    let sources = [
+        "<p>字".repeat(count),
+        "字<!---->".repeat(count),
+        // The limit comes inside an element whose content stays out. The text after it is not a part of that element.
+        "<style></style>字".repeat(count),
+        format!("<br>{}", "<style></style>字".repeat(count)),
+        format!("<video>{}</video>{}", "<i></i>".repeat(count), "字".repeat(count)),
+    ];
+    for (index, source) in sources.iter().enumerate() {
+        let nodes = super::html::parse(source).below(0).count();
+        assert!(nodes < count + 1000, "source {index}: {nodes} nodes");
+        let text = clean("a", source).text;
+        assert_eq!(text.matches('字').count(), count, "source {index}");
+    }
+    let words = format!("{}<p>one<p>t<b>w</b>o", "<br>".repeat(count));
+    assert_eq!(clean("a", &words).text.trim(), "one\ntwo");
+}
+
+#[test]
+fn copies_of_a_long_attribute_have_a_limit() {
+    // One unclosed element, and a copy of it in each paragraph.
+    let long = "k".repeat(100_000);
+    let paragraphs = "<p>字".repeat(20_000);
+    let unit = clean("a", &format!("<p><font class={long}>{paragraphs}"));
+    assert!(unit.size() < 100_000_000, "{} bytes", unit.size());
+    assert_eq!(unit.text.matches('字').count(), 20_000);
+    let unit = clean("a", &format!("<p><a href={long}>{paragraphs}"));
+    assert!(unit.size() < 100_000_000, "{} bytes", unit.size());
+
+    let contents = format!("<nav><ol><p><a href={long}>{}</ol></nav>", "<li>字".repeat(20_000));
+    let toc = super::package::nav_toc(&contents, "nav.xhtml");
+    let size: usize = toc
+        .iter()
+        .filter_map(|entry| entry.target.as_ref())
+        .map(|target| target.0.len())
+        .sum();
+    assert!(!toc.is_empty() && size < 100_000_000, "{size} bytes");
+}
+
+#[test]
+fn many_chapters_with_copies_are_too_large_for_one_book() {
+    let chapter = format!("<p><font class={}>{}", "k".repeat(100_000), "<p>字".repeat(1000));
+    let names: Vec<String> = (0..8).map(|id| format!("{id}.xhtml")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), chapter.as_bytes())).collect();
+    let bytes = book(&files);
+    assert!(bytes.len() < 1_000_000);
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.epub");
+    std::fs::write(&file, bytes).unwrap();
+    let spine: Vec<String> = names.iter().map(|name| format!("OEBPS/{name}")).collect();
+    assert_eq!(super::read_units(&file, &spine).unwrap_err().code, "tooLarge");
+    assert_eq!(super::read_units(&file, &spine[..1]).unwrap().len(), 1);
+}
