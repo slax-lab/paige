@@ -8,11 +8,16 @@
 
 ## 状态
 
-项目刚开始，还没有可以使用的版本。
+正在开发第一版。进度见[计划](docs/plan.md)。
 
 ## 开发
 
-先读 [AGENTS.md](AGENTS.md)。检查需要 Node.js 22 以上版本：
+先读 [AGENTS.md](AGENTS.md)。需要 Rust 和 Node.js 22 以上版本。
 
-    node scripts/check.mjs
-    node --test scripts/check.test.mjs
+    npm install
+    npm run check
+
+在浏览器里开发，用真实内核和一个本机测试账号：
+
+    cargo run -p paige-dev -- /tmp/paige-data 4100 http://127.0.0.1:8787 signed-in
+    npm run dev

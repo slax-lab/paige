@@ -1,0 +1,307 @@
+// The contract between the interface and the core. Change this file and the Rust code in the same commit.
+// See docs/spec.md for the behaviour.
+
+/** A position in the source content. Offsets are UTF-16 offsets in the plain text of the unit. */
+export interface Place {
+  unit: string;
+  start: number;
+  end: number;
+  quote: string;
+}
+
+// ---- Books ----
+
+export interface Book {
+  id: string;
+  title: string;
+  author: string;
+  language: string;
+  description?: string;
+  /** A path for `resourceUrl`. */
+  cover?: string;
+  groupId?: string;
+  /** The content pack for this book. */
+  packId?: string;
+  addedAt: number;
+  openedAt?: number;
+  /** From 0 to 1. */
+  progress: number;
+  /** `false` while the file is still on another device. */
+  ready: boolean;
+}
+
+export interface TocItem {
+  title: string;
+  unit: string;
+  /** The offset of the target in the unit. */
+  start: number;
+  children: TocItem[];
+}
+
+export interface BookDetail {
+  book: Book;
+  /** The reading order. `length` is the UTF-16 length of the plain text. */
+  units: { unit: string; length: number; title?: string }[];
+  toc: TocItem[];
+  place?: Place;
+  /** `rtl` books turn pages from right to left. */
+  direction: "ltr" | "rtl";
+}
+
+export interface UnitContent {
+  /** Clean HTML of the body. Images and links have the attributes `data-src` and `data-unit` + `data-start`, or `data-href` for a web link. */
+  html: string;
+  /** Clean CSS of the book. Fonts and images have the form `url("paige:<path>")`. */
+  css: string;
+  language?: string;
+}
+
+export interface SearchHit {
+  place: Place;
+  before: string;
+  after: string;
+}
+
+// ---- Library ----
+
+export interface Group {
+  id: string;
+  name: string;
+  order: number;
+}
+
+export interface OnlineBook {
+  /** The source of the book: `gutenberg` or the ID of an OPDS source. */
+  sourceId: string;
+  title: string;
+  author: string;
+  language?: string;
+  description?: string;
+  coverUrl?: string;
+  /** An address of an EPUB file. Not set for a catalog folder. */
+  downloadUrl?: string;
+  /** An address of another catalog page. */
+  catalogUrl?: string;
+}
+
+export interface OnlinePage {
+  items: OnlineBook[];
+  next?: string;
+}
+
+export interface Source {
+  id: string;
+  name: string;
+  url: string;
+  hasPassword: boolean;
+}
+
+export interface BookInfo {
+  title: string;
+  author: string;
+  description?: string;
+  coverUrl?: string;
+  year?: number;
+}
+
+// ---- Notes ----
+
+export type HighlightColor = "yellow" | "green" | "blue" | "pink";
+
+export interface Highlight {
+  id: string;
+  bookId: string;
+  place: Place;
+  color: HighlightColor;
+  note: string;
+  createdAt: number;
+}
+
+export interface Bookmark {
+  id: string;
+  bookId: string;
+  place: Place;
+  title: string;
+  createdAt: number;
+}
+
+// ---- AI ----
+
+export type AiSource =
+  | { type: "claude" }
+  | { type: "codex" }
+  | { type: "anthropic"; model: string }
+  | { type: "openai"; baseUrl: string; model: string };
+
+/** Who answers: this computer, another computer of the account, the trial quota, or nobody now. */
+export interface AiRoute {
+  via: "local" | "computer" | "trial" | "none";
+  /** The name of the service or the computer. */
+  name?: string;
+  trialLeft?: number;
+}
+
+export interface Question {
+  id: string;
+  bookId: string;
+  /** Not set for a question about the whole book. */
+  place?: Place;
+  question: string;
+  answer: string;
+  status: "answering" | "done" | "queued" | "failed" | "stopped";
+  errorCode?: string;
+  /** Who answered, for example "Claude" or "MacBook Pro · Claude". */
+  answeredBy?: string;
+  createdAt: number;
+}
+
+// ---- Learning ----
+
+export interface Chapter {
+  id: string;
+  title: string;
+  units: string[];
+  /** The story before this chapter. Empty for the first chapter. */
+  recap: string;
+  ideas: { title: string; text: string; place?: Place }[];
+}
+
+export interface Exercise {
+  id: string;
+  bookId: string;
+  chapterId: string;
+  type: "choice" | "open";
+  question: string;
+  options?: string[];
+  /** The index of the correct option, or the reference answer. */
+  answer: number | string;
+  explanation: string;
+  place?: Place;
+}
+
+export interface Pack {
+  id: string;
+  title: string;
+  chapters: Chapter[];
+}
+
+export interface BookLearning {
+  bookId: string;
+  chapters: { id: string; title: string; read: boolean; exercises: number; answered: number; ringDone: boolean }[];
+  questions: number;
+  correct: number;
+  /** Exercises that wait for a review now. */
+  due: number;
+  /** Exercises whose last answer was wrong. */
+  weak: number;
+}
+
+// ---- Account ----
+
+export type AccountState =
+  | { status: "signedOut" }
+  | {
+      status: "signedIn";
+      accountId: string;
+      email: string;
+      deviceId: string;
+      /** A pending device can read, but it cannot sync or use the trial quota. */
+      approved: boolean;
+      trialLeft: number;
+      /** `true` directly after the first sign-in on this device. */
+      firstRun: boolean;
+      /** `true` when the last request to the account server failed. */
+      offline: boolean;
+    };
+
+export interface Device {
+  id: string;
+  name: string;
+  computer: boolean;
+  approved: boolean;
+  current: boolean;
+  online: boolean;
+  lastSeenAt?: number;
+}
+
+export interface SyncState {
+  status: "idle" | "syncing" | "offline" | "pending" | "failed";
+  lastSyncAt?: number;
+  errorCode?: string;
+}
+
+type None = Record<string, never>;
+
+export interface Commands {
+  "library.list": { args: None; result: Book[] };
+  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null }; result: Book };
+  "library.delete": { args: { ids: string[] }; result: null };
+  "library.groups": { args: None; result: Group[] };
+  "library.saveGroup": { args: { id?: string; name: string }; result: Group };
+  /** Keeps the books of the group. */
+  "library.deleteGroup": { args: { id: string }; result: null };
+
+  /** `sourceId` "gutenberg", or an OPDS source. `url` opens a catalog page or the next page. */
+  "sources.search": { args: { sourceId: string; query?: string; url?: string }; result: OnlinePage };
+  /** Downloads and imports. Sends the event `sources.progress`. */
+  "sources.download": { args: { book: OnlineBook }; result: Book };
+  "sources.list": { args: None; result: Source[] };
+  "sources.save": { args: { id?: string; name: string; url: string; username?: string; password?: string }; result: Source };
+  "sources.delete": { args: { id: string }; result: null };
+  "sources.lookup": { args: { title: string; author: string }; result: BookInfo[] };
+  "sources.applyInfo": { args: { bookId: string; info: BookInfo }; result: Book };
+
+  "book.open": { args: { id: string }; result: BookDetail };
+  "book.unit": { args: { id: string; unit: string }; result: UnitContent };
+  "book.search": { args: { id: string; query: string }; result: SearchHit[] };
+  /** `progress` is from 0 to 1. `seconds` is the reading time since the last call. */
+  "book.savePlace": { args: { id: string; place: Place; progress: number; seconds: number }; result: null };
+
+  "notes.list": { args: { bookId?: string }; result: { highlights: Highlight[]; bookmarks: Bookmark[] } };
+  "notes.saveHighlight": { args: { id?: string; bookId: string; place: Place; color: HighlightColor; note: string }; result: Highlight };
+  "notes.saveBookmark": { args: { bookId: string; place: Place; title: string }; result: Bookmark };
+  "notes.delete": { args: { kind: "highlight" | "bookmark"; id: string }; result: null };
+
+  "ai.sources": { args: None; result: { claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean } };
+  /** `key` is only for the API types. It goes to the key store of the system. */
+  "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
+  "ai.route": { args: None; result: AiRoute };
+  /** Returns immediately. The event `ai.answer` brings the text. */
+  "ai.ask": { args: { bookId: string; place?: Place; question: string }; result: Question };
+  "ai.stop": { args: { id: string }; result: null };
+  "ai.retry": { args: { id: string }; result: Question };
+  "ai.questions": { args: { bookId?: string }; result: Question[] };
+  "ai.deleteQuestion": { args: { id: string }; result: null };
+
+  "learn.pack": { args: { bookId: string }; result: Pack | null };
+  "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };
+  /** The exercises that wait now, for one book or for all books. */
+  "learn.due": { args: { bookId?: string; limit?: number }; result: Exercise[] };
+  "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number } };
+  "learn.readChapter": { args: { bookId: string; chapterId: string }; result: null };
+  "learn.overview": { args: None; result: BookLearning[] };
+
+  "account.state": { args: None; result: AccountState };
+  "account.requestCode": { args: { email: string }; result: null };
+  "account.signIn": { args: { email: string; code: string }; result: AccountState };
+  "account.signOut": { args: None; result: null };
+  "account.delete": { args: { code: string }; result: null };
+  "account.devices": { args: None; result: Device[] };
+  "account.approve": { args: { deviceId: string }; result: null };
+  /** Rejects a pending device or removes an approved device. */
+  "account.removeDevice": { args: { deviceId: string }; result: null };
+  /** The address of the account server. For test builds. */
+  "account.server": { args: { url?: string }; result: { url: string } };
+
+  "sync.state": { args: None; result: SyncState };
+  "sync.now": { args: None; result: SyncState };
+}
+
+export interface Events {
+  "records.changed": { kinds: string[]; remote: boolean };
+  "sources.progress": { downloadUrl: string; received: number; total?: number };
+  /** `text` is the whole answer so far. */
+  "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
+  "account.changed": AccountState;
+  "sync.changed": SyncState;
+}

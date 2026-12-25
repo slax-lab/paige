@@ -1,0 +1,20 @@
+//! The Paige core. It has no interface and no platform code. See docs/spec.md.
+
+mod account;
+mod ai;
+mod app;
+mod book;
+mod error;
+mod learn;
+mod library;
+mod notes;
+mod place;
+mod sources;
+mod store;
+mod sync;
+
+pub use account::{AccountState, open_for_test};
+pub use app::{App, Config, Event};
+pub use error::{Error, Result};
+pub use place::Place;
+pub use store::{Record, Store};

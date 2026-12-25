@@ -1,0 +1,97 @@
+//! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
+//! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]
+//! It also serves the built interface from `dist`, so one process is one device.
+
+use std::convert::Infallible;
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::IntoResponse;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use paige_core::{App, Config, Error};
+use serde_json::Value;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt};
+use tower_http::services::ServeDir;
+use tower_http::set_header::SetResponseHeaderLayer;
+
+/// The same policy as `src-tauri/tauri.conf.json`, so browser tests find violations.
+const POLICY: &str = "default-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; \
+    style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'self' blob:; \
+    base-uri 'none'; form-action 'none'";
+
+type Failure = (StatusCode, Json<Error>);
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [data, port, server, rest @ ..] = &args[..] else {
+        return Err("usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]".into());
+    };
+    let computer = !rest.iter().any(|arg| arg == "phone");
+    let app = App::new(Config {
+        data: data.into(),
+        server: server.clone(),
+        device_name: if computer {
+            "Test computer".into()
+        } else {
+            "Test phone".into()
+        },
+        computer,
+    })?;
+
+    if rest.iter().any(|arg| arg == "signed-in") {
+        paige_core::open_for_test(&app)?;
+    }
+
+    let core = Router::new()
+        .route("/call/{name}", post(call))
+        .route("/import/{file_name}", post(import))
+        .route("/book/{id}/{*path}", get(resource))
+        .route("/events", get(events))
+        .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
+        .with_state(app);
+    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
+    let router = Router::new()
+        .nest("/core", core)
+        .fallback_service(ServeDir::new("dist"))
+        .layer(policy);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.parse()?)).await?;
+    println!("ready {}", listener.local_addr()?);
+    axum::serve(listener, router).await?;
+    Ok(())
+}
+
+fn failure(error: Error) -> Failure {
+    (StatusCode::BAD_REQUEST, Json(error))
+}
+
+async fn call(
+    State(app): State<App>,
+    Path(name): Path<String>,
+    Json(args): Json<Value>,
+) -> Result<Json<Value>, Failure> {
+    app.call(&name, args).await.map(Json).map_err(failure)
+}
+
+async fn import(State(app): State<App>, Path(file_name): Path<String>, body: Bytes) -> Result<Json<Value>, Failure> {
+    app.import(&file_name, body.into()).await.map(Json).map_err(failure)
+}
+
+async fn resource(
+    State(app): State<App>,
+    Path((id, path)): Path<(String, String)>,
+) -> Result<impl IntoResponse, Failure> {
+    let (kind, content) = app.resource(&id, &path).await.map_err(failure)?;
+    Ok(([(header::CONTENT_TYPE, kind)], content))
+}
+
+async fn events(State(app): State<App>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let events = BroadcastStream::new(app.subscribe())
+        .filter_map(|event| Event::default().json_data(event.ok()?).ok())
+        .map(Ok);
+    Sse::new(events).keep_alive(KeepAlive::default())
+}
