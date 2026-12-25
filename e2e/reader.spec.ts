@@ -536,3 +536,25 @@ test("quotation marks are wide in Chinese and narrow in English, in each font", 
     for (const gap of await gaps(["d “y", "s” t"])) expect(gap).toBeLessThan(0.9);
   }
 });
+
+test("a drawing in a book does not load an outside address", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const asked: string[] = [];
+  await page.route("https://outside.invalid/**", (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  const shape = (name: string, value: string) => `<rect x="0" y="0" width="90" height="90" ${name}="${value}"/>`;
+  const drawing = [
+    shape("mask", "\\75rl(https://outside.invalid/mask-escape.svg#a)"),
+    shape("mask", "image-set('https://outside.invalid/mask-set.png' 1x)"),
+    shape("fill", "\\75rl(https://outside.invalid/fill.svg#a)"),
+    shape("clip-path", "\\75rl(https://outside.invalid/clip.svg#a)"),
+    `<path d="M0 0L50 50" stroke="red" marker-end="\\75rl(https://outside.invalid/marker.svg#a)"/>`,
+  ].join("");
+  const body = `<p>第一段</p><svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">${drawing}</svg>`;
+  await importBook(one, epub({ title: "外部地址", chapters: { "a.xhtml": { title: "一", body } } }));
+  await openBook(page, one, "外部地址");
+  await page.waitForTimeout(800);
+  expect(asked).toEqual([]);
+});
