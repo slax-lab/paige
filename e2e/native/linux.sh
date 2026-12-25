@@ -13,15 +13,19 @@ node e2e/native/books.mjs "$out/books" >/dev/null
 if [ "$(uname)" = Linux ]; then address=172.17.0.1; else address=127.0.0.1; fi
 PAIGE_LISTEN=$address:0 PAIGE_DATABASE="$out/server.db" target/debug/paige-server >"$out/server.log" 2>/dev/null &
 server=$!
-trap 'kill $server' EXIT
+# A container does not always see new lines in a shared file, so they go to its standard input.
+mkfifo "$out/server.pipe"
+tail -n +1 -f "$out/server.log" >"$out/server.pipe" &
+lines=$!
+trap 'kill $server $lines' EXIT
 until port=$(sed -n 's/^ready .*:\([0-9]*\)$/\1/p' "$out/server.log") && [ -n "$port" ]; do kill -0 $server && sleep 0.2; done
 
 docker build -q --platform linux/amd64 --target test -t paige-linux-test packaging/linux >/dev/null
-docker run --rm --shm-size=1g --add-host=host.docker.internal:host-gateway -v "$PWD/e2e/native:/work/native:ro" \
+docker run --rm -i --shm-size=1g --add-host=host.docker.internal:host-gateway -v "$PWD/e2e/native:/work/native:ro" \
   -v "$PWD/dist-packages/linux:/packages:ro" -v "$out:/out" paige-linux-test bash -euc '
     if [ "$1" = deb ]; then
-      apt-get update -qq
-      apt-get install -y -qq /packages/*.deb >/tmp/install.log 2>&1 || { cat /tmp/install.log; exit 1; }
+      apt-get update -qq </dev/null
+      apt-get install -y -qq /packages/*.deb </dev/null >/tmp/install.log 2>&1 || { cat /tmp/install.log; exit 1; }
       dpkg -s paige | grep -E "^(Version|Depends)"
       cat /usr/share/applications/*aige.desktop
       app=/usr/bin/paige
@@ -34,5 +38,6 @@ docker run --rm --shm-size=1g --add-host=host.docker.internal:host-gateway -v "$
       app=/tmp/squashfs-root/AppRun
     fi
     export LANG=C.UTF-8 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
-    dbus-run-session xvfb-run -s "-screen 0 1280x860x24" node native/linux.mjs "$app" /out "http://$(getent ahostsv4 host.docker.internal | awk "NR == 1 { print \$1 }"):$2"
-  ' _ "$kind" "$port"
+    dbus-run-session bash -euc "printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null; exec \"\$@\"" _ \
+      xvfb-run -s "-screen 0 1280x860x24" node native/linux.mjs "$app" /out "http://$(getent ahostsv4 host.docker.internal | awk "NR == 1 { print \$1 }"):$2"
+  ' _ "$kind" "$port" <"$out/server.pipe"

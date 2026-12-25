@@ -9,6 +9,7 @@ import path from "node:path";
 import { connect, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs";
+import { checkSecrets } from "./secrets.mjs";
 import { startServer } from "./server.mjs";
 import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
 
@@ -80,6 +81,7 @@ try {
   screenshot("shelf.png");
   share(books.tables);
   await checkTables(app);
+  await checkSecrets(app, path.join(data, "Library/Application Support", id));
 } finally {
   if (process.env.PAIGE_KEEP_SIMULATOR === undefined) {
     simctl("shutdown", device);

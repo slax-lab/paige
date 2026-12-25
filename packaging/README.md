@@ -26,6 +26,8 @@
 
 应用只有临时签名。从网上下载的应用第一次打开时，macOS 会拦截。打开“系统设置 → 隐私与安全性”，点击“仍要打开”。本机打包的应用不受影响。
 
+每次打包的临时签名都不同。更新应用后，macOS 可能询问是否允许小舒读取钥匙串，选“始终允许”。
+
 ## Windows
 
 安装程序没有签名。SmartScreen 提示时，点击“更多信息 → 仍要运行”。没有 WebView2 的系统会联网下载它。
@@ -60,11 +62,19 @@ GNOME 默认没有托盘，需要 AppIndicator 扩展。没有托盘图标时，
 
 修改 `project.yml` 后，在 `src-tauri/gen/apple` 里运行 `xcodegen generate`。
 
+`packaging/ios.sh` 需要与 Xcode 的 SDK 版本相同的模拟器系统。提示 `Xcode Simulator SDK … is not installed` 时，运行 `xcodebuild -downloadPlatform iOS`。
+
 ## 图标
 
 `packaging/icon/draw.mjs` 用代码画图标。修改后运行 `packaging/icon/build.sh`，它会更新所有平台的图标。
 
+## 安卓的许可列表
+
+关于页列出应用使用的全部开源软件。修改 `src-tauri/gen/android` 的依赖后，先运行 `packaging/android.sh`，再运行 `node scripts/licences-android.mjs`。
+
 ## 原生检查
+
+检查需要真实的账号服务，先运行 `cargo build -p paige-server`。
 
 | 平台 | 命令 |
 | --- | --- |
