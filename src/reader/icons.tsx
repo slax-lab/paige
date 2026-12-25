@@ -1,0 +1,32 @@
+const paths = {
+  back: "M15 5l-7 7 7 7",
+  close: "M6 6l12 12M18 6L6 18",
+  contents: "M4 6h16M4 12h16M4 18h10",
+  notes: "M5 4h14v16l-4-3H5zM9 9h6M9 13h4",
+  chapter: "M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14",
+  ask: "M5 5h14v11h-7l-4 4v-4H5zM10 9.2a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9M12 13.9v.1",
+  search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15.5 15.5L20 20",
+  layout: "M3 18l5-12 5 12M4.7 14h6.6M14.5 18l3-7 3 7M15.6 15.7h3.8",
+  bookmark: "M7 4h10v16l-5-4-5 4z",
+  returning: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2",
+  minus: "M6 12h12",
+  plus: "M6 12h12M12 6v12",
+};
+
+export function Icon({ name, filled }: { name: keyof typeof paths; filled?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="22"
+      height="22"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={paths[name]} />
+    </svg>
+  );
+}

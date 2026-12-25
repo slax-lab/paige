@@ -35,7 +35,8 @@ function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
 async function startDevice(options: Options): Promise<Device> {
   const data = await mkdtemp(path.join(tmpdir(), "paige-e2e-"));
   const flags = [options.phone && "phone", options.signedIn && "signed-in"].filter((flag) => typeof flag === "string");
-  const child = spawn("target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
+  // PAIGE_DEV is the path of a release build, for measurements.
+  const child = spawn(process.env.PAIGE_DEV ?? "target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9" },
   });

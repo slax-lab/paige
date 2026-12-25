@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Pack, TocItem } from "../commands";
+import type { Position } from "./engine";
+import { footnote, isNoteLink } from "./footnotes";
+import { currentEntry, flatten } from "./panels";
+import { ChapterEnds, ReadingTime } from "./progress";
+import { readSettings } from "./settings";
+import { locate, TextMap } from "./textMap";
+import { typeset } from "./typeset";
+
+function element(html: string): HTMLElement {
+  const root = document.createElement("div");
+  root.innerHTML = html;
+  document.body.replaceChildren(root);
+  return root;
+}
+
+test("offsets and text nodes agree in both directions", () => {
+  const root = element("<p>一二<b>三</b></p><p></p><p>四😀五</p>");
+  const map = new TextMap(root);
+  expect(map.text).toBe("一二三四😀五");
+  for (let offset = 0; offset < map.text.length; offset++) {
+    const range = map.range(offset, offset + 1);
+    expect(map.offsetOf(range.startContainer, range.startOffset)).toBe(offset);
+    expect(range.toString()).toBe(map.text[offset]);
+  }
+  // A selection can start and end in elements.
+  expect(map.offsetOf(root, 0)).toBe(0);
+  expect(map.offsetOf(root, 2)).toBe(3);
+  expect(map.offsetOf(root, 3)).toBe(map.text.length);
+});
+
+test("a range ends in the paragraph of its last character", () => {
+  const map = new TextMap(element("<p>一二</p><p>三四</p>"));
+  const range = map.range(0, 2);
+  expect(range.endContainer).toBe(range.startContainer);
+});
+
+test("a place never contains half of an emoji", () => {
+  const map = new TextMap(element(`<p>${"😀".repeat(30)}</p>`));
+  expect(map.place("a", 1, 3)).toEqual({ unit: "a", start: 0, end: 4, quote: "😀😀" });
+  expect(() => encodeURIComponent(map.place("a", 1).quote)).not.toThrow();
+  expect(map.place("a", 21).start).toBe(20);
+});
+
+test("a place moves to the nearest copy of its quote", () => {
+  const place = (start: number, end: number, quote: string) => ({ unit: "a", start, end, quote });
+  expect(locate("从前慢慢走", place(2, 4, "慢慢"))).toEqual({ start: 2, end: 4 });
+  expect(locate("a....a....a", place(8, 9, "a"))).toEqual({ start: 10, end: 11 });
+  expect(locate("xabc", place(1, 1, "bc"))).toEqual({ start: 2, end: 2 });
+  expect(locate("abc", place(9, 12, "z"))).toEqual({ start: 3, end: 3 });
+});
+
+test("typesetting does not change the text", () => {
+  const root = element("<p>他说：「好。」（笑）用Rust写了100行「『代码』」。</p><pre>中a。」</pre>");
+  const before = root.textContent;
+  typeset(root, { squeeze: true, space: true });
+  expect(root.textContent).toBe(before);
+  const wrapped = (name: string) => [...root.querySelectorAll(`.reader-${name}`)].map((item) => item.textContent);
+  expect(wrapped("squeeze-end")).toEqual(["：", "。", "」", "』", "」"]);
+  expect(wrapped("squeeze-start")).toEqual(["『"]);
+  expect(wrapped("space")).toEqual(["用", "t", "了", "0"]);
+  expect(root.querySelector("pre")?.children).toHaveLength(0);
+});
+
+test("damaged settings become the default settings", () => {
+  const defaults = readSettings(null);
+  for (const text of ["{", "null", "1", '{"size":900,"font":"x","mode":1,"justify":"no"}']) {
+    expect(readSettings(text)).toEqual(defaults);
+  }
+  expect(readSettings('{"size":22,"mode":"scroll","sepia":true}')).toMatchObject({ size: 22, mode: "scroll", sepia: true });
+});
+
+test("finds footnote links without a label from the book", () => {
+  const link = (html: string) => isNoteLink(element(html).querySelector("a") as HTMLElement);
+  expect(link('<p>text<a data-note="">more</a></p>')).toBe(true);
+  expect(link("<p>text<sup><a>12</a></sup></p>")).toBe(true);
+  expect(link("<p>text<a>[3]</a></p>")).toBe(true);
+  expect(link("<p>text<a>①</a></p>")).toBe(true);
+  expect(link("<p>see page <a>12</a></p>")).toBe(false);
+  expect(link("<p>see <a>Chapter 2</a></p>")).toBe(false);
+  // The note itself links back to the text.
+  expect(link("<p><a>[3]</a> The note</p>")).toBe(false);
+});
+
+test("reads the note at the target and leaves out the link back", () => {
+  const html = '<div class="book-body"><p>正文</p><ol><li>一<p>甲 <a data-unit="a" data-start="0">↩</a></p></li><li>二</li></ol></div>';
+  const note = (start: number) => footnote({ html, css: "" }, start, "b")?.textContent?.trim();
+  expect(note(3)).toBe("一甲");
+  expect(note(6)).toBe("二");
+  const long = `<div class="book-body"><p>${"长".repeat(4000)}</p></div>`;
+  expect(footnote({ html: long, css: "" }, 0, "b")).toBeUndefined();
+});
+
+test("finds the entry of the contents for a position", () => {
+  const item = (title: string, unit: string, start: number, children: TocItem[] = []): TocItem => ({ title, unit, start, children });
+  const toc = [item("Part", "b", 0, [item("One", "b", 0), item("Two", "b", 50)]), item("Three", "c", 0)];
+  const units = ["a", "b", "c", "d"].map((unit) => ({ unit, length: 100 }));
+  const entries = flatten(toc);
+  const title = (index: number, offset: number) =>
+    entries[currentEntry(entries, { units } as Parameters<typeof currentEntry>[1], index, offset)]?.title;
+  expect([title(0, 0), title(1, 49), title(1, 50), title(3, 9)]).toEqual([undefined, "One", "Two", "Three"]);
+});
+
+test("a long pause is not reading time", () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const time = new ReadingTime();
+  vi.advanceTimersByTime(20_500);
+  time.tick();
+  vi.advanceTimersByTime(3_600_000);
+  time.tick();
+  expect(time.take()).toBe(200);
+  vi.advanceTimersByTime(60_000);
+  time.tick(false);
+  expect(time.take()).toBe(0);
+  vi.useRealTimers();
+});
+
+const requests: string[] = [];
+beforeEach(() => {
+  requests.length = 0;
+  vi.stubGlobal("fetch", async (_: string, { body }: { body: string }) => {
+    requests.push(JSON.parse(body).chapterId);
+    return Response.json(null);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function read(pack: Pack | null, steps: [index: number, atEnd: boolean, reason: Position["reason"]][]) {
+  const ends = new ChapterEnds("b", ["cover", "one", "two"], pack);
+  for (const [index, atEnd, reason] of steps) {
+    ends.move({ index, atEnd, reason, start: 0, end: 0, page: 0, pages: 1, progress: 0 });
+  }
+  return requests;
+}
+
+test("a chapter ends when the reader reads its last page, not after a jump", () => {
+  expect(read(null, [[1, true, "jump"]])).toEqual([]);
+  expect(read(null, [[1, false, "jump"], [1, true, "turn"], [1, true, "turn"], [2, false, "turn"]])).toEqual(["one"]);
+});
+
+test("a chapter with one page ends with the next page, and the last one immediately", () => {
+  expect(read(null, [[1, true, "jump"], [2, true, "turn"]])).toEqual(["one", "two"]);
+});
+
+test("a content pack decides what a chapter is", () => {
+  const chapter = { id: "ch1", title: "", units: ["one", "two"], recap: "", ideas: [] };
+  const pack = { id: "p", title: "", chapters: [chapter] };
+  expect(read(pack, [[0, true, "jump"], [1, false, "turn"], [1, true, "turn"], [2, true, "turn"]])).toEqual(["ch1"]);
+});
