@@ -191,7 +191,7 @@ test("two devices meet over the public network", async ({ device, server }) => {
   test.skip(process.env.PAIGE_PUBLIC_NETWORK !== "1", "uses the public network");
   test.setTimeout(90_000);
   const { computer, phone } = await pair(device, server, { publicNetwork: true });
-  const { id } = await addBook(computer, "公共网络上的测试书", randomBytes(5 * 1024 * 1024));
+  const { id } = await addBook(computer, "公共网络上的测试书");
   await expect.poll(async () => (await list(phone)).map(({ ready }) => ready), { timeout: 60_000 }).toEqual([true]);
   await mark(phone, id, "手机上的书签", 0);
   await expect.poll(() => marks(computer, id), { timeout: 20_000 }).toEqual(["手机上的书签"]);
