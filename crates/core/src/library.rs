@@ -1,12 +1,429 @@
-use serde_json::Value;
+//! The bookshelf: books, groups and covers. See docs/spec.md sections 4 and 12.
 
-use crate::app::unknown;
-use crate::{App, Error, Result};
+mod import;
 
-pub async fn call(_app: &App, action: &str, _args: Value) -> Result<Value> {
-    Err(unknown(action))
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
+
+use crate::app::{args, reply, unknown};
+use crate::{App, Error, Record, Result};
+
+pub use import::import;
+
+/// A cover that the user selected online. The other covers are paths in the EPUB file.
+pub const ONLINE_COVER: &str = "paige-cover/";
+
+/// The records that belong to one book. `data.bookId` names the book.
+const PARTS: [&str; 5] = ["highlight", "bookmark", "qa", "attempt", "review"];
+
+/// The data of a `book` record. The ID is the first 32 characters of `file`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookRecord {
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// A path for `App::resource`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    /// The SHA-256 of the EPUB file, in hexadecimal.
+    pub file: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_id: Option<String>,
+    #[serde(default)]
+    pub added_at: u64,
 }
 
-pub async fn import(_app: &App, _file_name: &str, _bytes: Vec<u8>) -> Result<Value> {
-    Err(Error::new("notReady", "import does not exist yet"))
+/// The fields of a `progress` record that the shelf shows.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProgressRecord {
+    #[serde(default)]
+    progress: f64,
+    #[serde(default)]
+    opened_at: Option<u64>,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Book {
+    id: String,
+    #[serde(flatten)]
+    record: BookRecord,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opened_at: Option<u64>,
+    progress: f64,
+    ready: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct GroupRecord {
+    name: String,
+    #[serde(default)]
+    order: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct CoverRecord {
+    #[serde(rename = "type")]
+    kind: String,
+    /// Base64.
+    data: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Update {
+    id: String,
+    title: Option<String>,
+    author: Option<String>,
+    description: Option<String>,
+    /// `Some(None)` takes the book out of its group.
+    #[serde(default, deserialize_with = "present")]
+    group_id: Option<Option<String>>,
+}
+
+fn present<'de, D: Deserializer<'de>>(value: D) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+
+#[derive(Deserialize)]
+struct Ids {
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct Id {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct SaveGroup {
+    id: Option<String>,
+    name: String,
+}
+
+pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
+    let app = app.clone();
+    let action = action.to_string();
+    // All commands read the database or the disk.
+    tokio::task::spawn_blocking(move || match action.as_str() {
+        "list" => reply(list(&app)?),
+        "update" => update(&app, args(value)?),
+        "delete" => reply(delete(&app, &args::<Ids>(value)?.ids)?),
+        "groups" => reply(groups(&app)?),
+        "saveGroup" => save_group(&app, args(value)?),
+        "deleteGroup" => reply(delete_group(&app, &args::<Id>(value)?.id)?),
+        _ => Err(unknown(&action)),
+    })
+    .await
+    .map_err(|_| Error::new("storage", "the library stopped"))?
+}
+
+/// The path of the EPUB file with this SHA-256.
+pub fn file_path(app: &App, file: &str) -> Result<PathBuf> {
+    // The value can come from another device, and it becomes a part of a path.
+    if file.len() != 64 || !file.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(Error::new("badRecord", "the file of the book has a wrong name"));
+    }
+    Ok(app.account_directory()?.join("books").join(format!("{file}.epub")))
+}
+
+fn list(app: &App) -> Result<Vec<Book>> {
+    let store = app.store()?;
+    let mut progress: HashMap<String, ProgressRecord> = store.list("progress")?.into_iter().collect();
+    let groups: HashSet<String> = store
+        .list::<GroupRecord>("group")?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    let books = store.list::<BookRecord>("book")?;
+    Ok(books
+        .into_iter()
+        .map(|(id, record)| {
+            let progress = progress.remove(&id);
+            to_book(app, id, record, progress, &groups)
+        })
+        .collect())
+}
+
+/// Reads one book in the form of `Book` in src/commands.ts.
+pub fn book(app: &App, id: &str) -> Result<Value> {
+    let store = app.store()?;
+    let record: BookRecord = store.get("book", id)?.ok_or_else(|| Error::not_found("the book"))?;
+    let progress = store.get("progress", id).unwrap_or_default();
+    let groups = store
+        .list::<GroupRecord>("group")?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    reply(to_book(app, id.into(), record, progress, &groups))
+}
+
+fn to_book(
+    app: &App,
+    id: String,
+    mut record: BookRecord,
+    progress: Option<ProgressRecord>,
+    groups: &HashSet<String>,
+) -> Book {
+    let ready = file_path(app, &record.file).is_ok_and(|path| path.is_file());
+    // Another device can delete the group and not know about this book.
+    record.group_id = record.group_id.filter(|group| groups.contains(group));
+    record.cover = record.cover.filter(|cover| ready || cover.starts_with(ONLINE_COVER));
+    let (progress, opened_at) = progress.map_or((0.0, None), |found| (found.progress, found.opened_at));
+    Book {
+        id,
+        record,
+        opened_at,
+        progress: progress.clamp(0.0, 1.0),
+        ready,
+    }
+}
+
+/// Changes a book record that exists.
+fn edit(app: &App, id: &str, change: impl FnOnce(&mut BookRecord)) -> Result<Value> {
+    let mut record: BookRecord = app
+        .store()?
+        .get("book", id)?
+        .ok_or_else(|| Error::not_found("the book"))?;
+    let before = record.clone();
+    change(&mut record);
+    if record != before {
+        app.put("book", id, &record)?;
+    }
+    book(app, id)
+}
+
+fn update(app: &App, update: Update) -> Result<Value> {
+    let title = update.title.map(|title| title.trim().to_string());
+    if title.as_ref().is_some_and(String::is_empty) {
+        return Err(Error::new("emptyName", "a book needs a title"));
+    }
+    if let Some(Some(group)) = &update.group_id
+        && app.store()?.get::<GroupRecord>("group", group)?.is_none()
+    {
+        return Err(Error::not_found("the group"));
+    }
+    edit(app, &update.id, |book| {
+        if let Some(title) = title {
+            book.title = title;
+        }
+        if let Some(author) = update.author {
+            book.author = author.trim().into();
+        }
+        if let Some(text) = update.description {
+            book.description = Some(text.trim().to_string()).filter(|text| !text.is_empty());
+        }
+        if let Some(group) = update.group_id {
+            book.group_id = group;
+        }
+    })
+}
+
+/// What an online service knows about a book.
+pub struct Info {
+    pub title: String,
+    pub author: String,
+    pub description: Option<String>,
+    /// The media type and the content of an image.
+    pub cover: Option<(&'static str, Vec<u8>)>,
+}
+
+/// Replaces the title and the author, and the description and the cover if the service has them.
+pub fn apply(app: &App, id: &str, info: Info) -> Result<Value> {
+    if app.store()?.get::<BookRecord>("book", id)?.is_none() {
+        return Err(Error::not_found("the book"));
+    }
+    let mut cover = None;
+    if let Some((kind, bytes)) = info.cover {
+        let record = CoverRecord {
+            kind: kind.into(),
+            data: BASE64_STANDARD.encode(bytes),
+        };
+        app.put("cover", id, &record)?;
+        // A new path for each cover, so the interface does not show the old image from its cache.
+        cover = Some(format!("{ONLINE_COVER}{}", new_id()?));
+    }
+    edit(app, id, |book| {
+        if !info.title.trim().is_empty() {
+            book.title = info.title.trim().into();
+        }
+        if !info.author.trim().is_empty() {
+            book.author = info.author.trim().into();
+        }
+        if info.description.is_some() {
+            book.description = info.description;
+        }
+        if cover.is_some() {
+            book.cover = cover;
+        }
+    })
+}
+
+/// Reads a cover that the user selected online.
+pub fn online_cover(app: &App, book_id: &str) -> Result<(String, Vec<u8>)> {
+    let cover: CoverRecord = app
+        .store()?
+        .get("cover", book_id)?
+        .ok_or_else(|| Error::not_found("the cover"))?;
+    // The record can come from another device. Only images go to the interface.
+    let bytes = BASE64_STANDARD
+        .decode(cover.data)
+        .map_err(|_| Error::new("badRecord", "the cover is damaged"))?;
+    let kind = image_type(&bytes).ok_or_else(|| Error::new("badRecord", "the cover is not an image"))?;
+    Ok((kind.into(), bytes))
+}
+
+/// The media type of an image. SVG is not in the list, because it can contain scripts.
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Deletes the books and everything that belongs to them. The other devices receive the deleted records.
+fn delete(app: &App, ids: &[String]) -> Result<()> {
+    let store = app.store()?;
+    let books: Vec<&String> = ids
+        .iter()
+        .filter(|id| matches!(store.get::<Value>("book", id), Ok(Some(_))))
+        .collect();
+    if books.is_empty() {
+        return Ok(());
+    }
+    // The book is the last record. If the app stops before that, the user can delete the book again.
+    for kind in PARTS {
+        for (id, data) in store.list::<Value>(kind)? {
+            if books.iter().any(|book| data["bookId"] == ***book) {
+                store.delete(kind, &id)?;
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for id in books {
+        files.extend(store.get::<BookRecord>("book", id).ok().flatten().map(|book| book.file));
+        for kind in ["progress", "cover"] {
+            if store.get::<Value>(kind, id)?.is_some() {
+                store.delete(kind, id)?;
+            }
+        }
+        store.delete("book", id)?;
+    }
+    let kinds: Vec<&str> = PARTS.into_iter().chain(["progress", "cover", "book"]).collect();
+    app.changed(&kinds, false);
+    files.iter().try_for_each(|file| remove_file(app, file))
+}
+
+fn remove_file(app: &App, file: &str) -> Result<()> {
+    match std::fs::remove_file(file_path(app, file)?) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Removes the files of books that another device deleted. The deleted record has only the ID,
+/// and the ID is the start of the file name.
+pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
+    let deleted: Vec<&str> = changed
+        .iter()
+        .filter(|record| record.kind == "book" && record.deleted && record.id.len() == 32)
+        .map(|record| record.id.as_str())
+        .collect();
+    if deleted.is_empty() {
+        return Ok(());
+    }
+    let Ok(files) = std::fs::read_dir(app.account_directory()?.join("books")) else {
+        return Ok(());
+    };
+    for file in files.flatten() {
+        let name = file.file_name();
+        if name
+            .to_str()
+            .and_then(|name| name.get(..32))
+            .is_some_and(|id| deleted.contains(&id))
+        {
+            std::fs::remove_file(file.path())?;
+        }
+    }
+    Ok(())
+}
+
+fn groups(app: &App) -> Result<Vec<Value>> {
+    let mut groups = app.store()?.list::<GroupRecord>("group")?;
+    groups.sort_by(|a, b| (a.1.order, &a.0).cmp(&(b.1.order, &b.0)));
+    Ok(groups.into_iter().map(|(id, group)| group_json(&id, &group)).collect())
+}
+
+fn group_json(id: &str, group: &GroupRecord) -> Value {
+    json!({ "id": id, "name": group.name, "order": group.order })
+}
+
+fn save_group(app: &App, group: SaveGroup) -> Result<Value> {
+    let name = group.name.trim();
+    if name.is_empty() {
+        return Err(Error::new("emptyName", "a group needs a name"));
+    }
+    let store = app.store()?;
+    let all = store.list::<GroupRecord>("group")?;
+    if all
+        .iter()
+        .any(|(id, other)| other.name == name && Some(id) != group.id.as_ref())
+    {
+        return Err(Error::new("nameExists", "a group with this name exists"));
+    }
+    let (id, order) = match group.id {
+        Some(id) => {
+            let old = all.iter().find(|(other, _)| *other == id);
+            let order = old.ok_or_else(|| Error::not_found("the group"))?.1.order;
+            (id, order)
+        }
+        None => {
+            let last = all.iter().map(|(_, group)| group.order).max().unwrap_or(0);
+            (new_id()?, last.saturating_add(1))
+        }
+    };
+    let record = GroupRecord {
+        name: name.into(),
+        order,
+    };
+    app.put("group", &id, &record)?;
+    Ok(group_json(&id, &record))
+}
+
+fn delete_group(app: &App, id: &str) -> Result<()> {
+    let store = app.store()?;
+    for (book_id, mut book) in store.list::<BookRecord>("book")? {
+        if book.group_id.as_deref() == Some(id) {
+            book.group_id = None;
+            store.put("book", &book_id, &book)?;
+        }
+    }
+    store.delete("group", id)?;
+    app.changed(&["book", "group"], false);
+    Ok(())
+}
+
+pub fn new_id() -> Result<String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| Error::new("storage", "the system has no random numbers"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests;
