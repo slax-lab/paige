@@ -115,6 +115,7 @@ const zh = {
 
   errors: {
     badBook: "这不是 EPUB 文件，或者文件已损坏。",
+    notReady: "这本书的文件还在你的另一台设备上。",
     drm: "这本书有版权保护，无法打开。",
     tooLarge: "文件太大。一本书最大 200 MB。",
     signedOut: "请先登录。",
@@ -265,6 +266,7 @@ const en: typeof zh = {
 
   errors: {
     badBook: "This is not an EPUB file, or the file is damaged.",
+    notReady: "The file of this book is still on your other device.",
     drm: "This book is copy-protected and cannot be opened.",
     tooLarge: "The file is too large. A book can have up to 200 MB.",
     signedOut: "Sign in first.",
