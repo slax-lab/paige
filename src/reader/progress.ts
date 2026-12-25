@@ -31,7 +31,10 @@ interface Saver {
   /** Runs after each page turn. While it runs, the next turn belongs to the same quick series. */
   timer?: number;
   next?: { place: Place; progress: number };
-  /** The last two places of this device. The core can still write the last one. */
+  /**
+   * The places of this device that the core can still have: the last one that it confirmed, and all after it.
+   * An answer of the core can be older than the last confirmation, so the place before it stays too.
+   */
   sent: Place[];
 }
 
@@ -48,9 +51,12 @@ export function useSavePlace(bookId: string) {
     const { next } = saver;
     if (!next) return;
     saver.next = undefined;
-    saver.sent = [...saver.sent.slice(-1), next.place];
-    // The next page turn saves again, so an error here needs no message.
-    call("book.savePlace", { id: bookId, ...next, seconds: saver.time.take() }).catch(() => undefined);
+    saver.sent.push(next.place);
+    call("book.savePlace", { id: bookId, ...next, seconds: saver.time.take() }).then(
+      () => saver.sent.splice(0, saver.sent.indexOf(next.place) - 1),
+      // The next page turn saves again, so an error here needs no message.
+      () => undefined,
+    );
   };
 
   useEffect(() => {

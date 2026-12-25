@@ -174,9 +174,14 @@ test("reading another book on another device brings no offer", async ({ page, de
   await expect(foot).toContainText("第 2 /");
   await page.waitForTimeout(1000);
   // The next places are not saved yet when the news about the other book arrives.
-  await page.route("**/core/call/book.savePlace", (route) => route.abort());
+  let stopped = 0;
+  await page.route("**/core/call/book.savePlace", (route) => {
+    stopped++;
+    return route.abort();
+  });
   await page.keyboard.press("PageDown");
   await page.keyboard.press("PageDown");
+  await expect.poll(() => stopped).toBe(2);
   const place = { unit: "1.xhtml", start: 500, end: 500, quote: "" };
   await computer.call("book.savePlace", { id: other, place, progress: 0.4, seconds: 1 });
   type Shelf = { id: string; progress: number }[];
