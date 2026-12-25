@@ -43,6 +43,7 @@ const zh = {
 
   // Exercises
   step: (now: number, all: number) => `第 ${now} 题，共 ${all} 题`,
+  choose: (options: number) => `${options} 选 1`,
   yourAnswer: "你的回答（可以只在心里想）",
   showAnswer: "看参考答案",
   reference: "参考答案",
@@ -189,6 +190,7 @@ const en: typeof zh = {
   exercisesAgain: "Do them again",
 
   step: (now, all) => `Exercise ${now} of ${all}`,
+  choose: (options) => `choose 1 of ${options}`,
   yourAnswer: "Your answer (or just think of it)",
   showAnswer: "Show the answer",
   reference: "Answer",

@@ -1,3 +1,4 @@
+import type { Locator, Page } from "@playwright/test";
 import type { BookLearning, Pack } from "../src/commands";
 import { type Device, expect, test } from "./device";
 
@@ -319,27 +320,92 @@ test("a new practice starts with its first exercise", async ({ page, device }) =
   await expect(page.getByRole("button", { name: "桥那边的菜园" })).toBeVisible();
 });
 
-test("on a phone, the book stays visible above the exercises, and each step comes into view", async ({ page, device }, info) => {
-  test.skip(info.project.name !== "phone", "only a phone shows the panel over the book");
-  const here = await device({ signedIn: true, firstRun: true, packs: "packs" });
-  await page.goto(here.url);
-  const panel = page.locator(".reader-panel");
-  await expect(panel.locator(".learn-chapter section").first()).toBeVisible();
-  const { height } = page.viewportSize() ?? { height: 0 };
-  // The panel rises when it opens.
-  await expect.poll(async () => (await panel.boundingBox())?.y ?? 0).toBeGreaterThan(height * 0.45);
+/** Is the whole element in the visible part of the panel? */
+async function inPanel(page: Page, name: string) {
+  const outer = await page.locator(".reader-panel-body").boundingBox();
+  const inner = await page.locator(".reader-panel-body").locator(name).last().boundingBox();
+  if (!outer || !inner) return false;
+  return inner.y >= outer.y - 1 && inner.y + inner.height <= outer.y + outer.height + 1;
+}
 
-  const body = page.locator(".reader-panel-body");
-  const inside = async (name: string) => {
-    const [outer, inner] = [await body.boundingBox(), await body.locator(name).boundingBox()];
-    if (!outer || !inner) return false;
-    return inner.y >= outer.y - 1 && inner.y + inner.height <= outer.y + outer.height + 1;
-  };
-  await panel.getByRole("button", { name: "现在就做" }).click();
-  await expect.poll(() => inside(".learn-exercise-question")).toBe(true);
-  await panel.locator(".learn-options button").first().click();
-  await expect.poll(() => inside(".learn-result .primary")).toBe(true);
-  await panel.getByRole("button", { name: "下一题" }).click();
-  await expect(panel.getByText("第 2 题")).toBeVisible();
-  await expect.poll(() => inside(".learn-exercise-question")).toBe(true);
-});
+for (const size of [undefined, { width: 320, height: 568 }, { width: 640, height: 360 }, { width: 852, height: 393 }]) {
+  const name = size ? `${size.width} × ${size.height}` : "the usual size";
+  test(`on a phone, the recap leaves the book visible, and an exercise has the space it needs (${name})`, async ({
+    page,
+    device,
+  }, info) => {
+    test.skip(info.project.name !== "phone", "only a phone shows the panel over the book");
+    if (size) await page.setViewportSize(size);
+    const here = await device({ signedIn: true, firstRun: true, packs: "packs" });
+    await page.goto(here.url);
+    const panel = page.locator(".reader-panel");
+    await expect(panel.locator(".learn-chapter section").first()).toBeVisible();
+    const window = page.viewportSize() ?? { width: 0, height: 0 };
+    /** The part of the window that the panel covers. */
+    const covered = async () => {
+      const box = await panel.boundingBox();
+      return box ? (box.width * box.height) / (window.width * window.height) : 1;
+    };
+    // In a very low window, half of the height is too little for the recap.
+    const most = window.height < 380 ? 0.8 : 0.55;
+    await expect.poll(covered).toBeLessThan(most);
+    await panel.getByRole("button", { name: "现在就做" }).click();
+
+    // Four choices and one open question.
+    for (let number = 1; number <= 4; number++) {
+      await expect(panel.getByText(`第 ${number} 题，共 5 题 · 4 选 1`)).toBeVisible();
+      await expect.poll(() => inPanel(page, ".learn-exercise-question")).toBe(true);
+      await expect.poll(() => inPanel(page, ".learn-options button")).toBe(true);
+      await panel.locator(".learn-options button").first().click();
+      await expect.poll(() => inPanel(page, ".learn-result .primary")).toBe(true);
+      await panel.getByRole("button", { name: "下一题" }).click();
+    }
+    await panel.getByRole("button", { name: "看参考答案" }).click();
+    await expect.poll(() => inPanel(page, ".learn-reference")).toBe(true);
+    await expect.poll(() => inPanel(page, ".learn-reference + .learn-row")).toBe(true);
+    await panel.getByRole("button", { name: "答对了" }).click();
+    await panel.getByRole("button", { name: "看结果" }).click();
+    await panel.getByRole("button", { name: "做完了" }).click();
+    await expect.poll(covered).toBeLessThan(most);
+  });
+}
+
+/** Does no panel lie over the start of the element? */
+function uncovered(element: Locator) {
+  return element.evaluate((node) => {
+    const box = node.getBoundingClientRect();
+    return !document.elementFromPoint(box.left + 2, box.top + box.height / 2)?.closest(".reader-panel");
+  });
+}
+
+for (const low of [false, true]) {
+  const name = low ? " (a phone on its side)" : "";
+  test(`the quotation of an idea and of an exercise has a mark on the page${name}`, async ({ page, device }, info) => {
+    test.skip(low && info.project.name !== "phone", "only a phone has such a low window");
+    if (low) await page.setViewportSize({ width: 852, height: 393 });
+    const here = await device({ signedIn: true, firstRun: true, packs });
+    await page.goto(here.url);
+    const panel = page.locator(".reader-panel");
+    const mark = page.locator('.reader-mark[data-style="found"]').first();
+    await panel.getByText("先看要点").click();
+    await panel.locator(".learn-list .learn-quote").first().click();
+    await expect(mark).toBeInViewport();
+    await expect.poll(() => uncovered(mark)).toBe(true);
+
+    // The next page turn removes the mark. On a phone, the panel closed with the jump.
+    await page.keyboard.press("ArrowRight");
+    await expect(mark).toHaveCount(0);
+    await expect(async () => {
+      if (!(await panel.isVisible())) {
+        if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "本章" }).click({ timeout: 300 });
+      }
+      await expect(panel).toBeVisible({ timeout: 300 });
+    }).toPass();
+    await panel.getByRole("button", { name: /^(现在就做|做题，一共 \d 道)$/ }).click();
+    await panel.locator(".learn-options button").first().click();
+    await panel.locator(".learn-result").getByRole("button", { name: "看原文" }).click();
+    await expect(mark).toBeInViewport();
+    await expect.poll(() => uncovered(mark)).toBe(true);
+  });
+}
