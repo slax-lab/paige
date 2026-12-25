@@ -3,10 +3,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 
-function request(port, text) {
+function request(port, action, script = "") {
   return new Promise((resolve, reject) => {
     const parts = [];
-    const socket = net.connect(port, "127.0.0.1", () => socket.end(text));
+    const socket = net.connect(port, "127.0.0.1", () => socket.write(`${action} ${Buffer.byteLength(script)}\n${script}`));
     socket.on("data", (part) => parts.push(part));
     socket.on("end", () => resolve(Buffer.concat(parts)));
     socket.on("error", reject);
@@ -29,7 +29,7 @@ export function connect(port = 4199) {
   /** Runs JavaScript in the page. `source` is an expression. A promise is not possible. */
   async function evaluate(source) {
     const script = `(() => { try { return JSON.stringify({ value: (${source}) ?? null }) } catch (error) { return JSON.stringify({ error: String(error) }) } })()`;
-    const reply = (await request(port, `eval\n${script}`)).toString();
+    const reply = (await request(port, "eval", script)).toString();
     if (!reply) throw new Error("the page does not answer");
     const { value, error } = JSON.parse(JSON.parse(reply));
     if (error) throw new Error(`${source}: ${error}`);
