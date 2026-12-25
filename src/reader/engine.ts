@@ -71,7 +71,7 @@ export class Engine {
     this.observer = new ResizeObserver(() => this.relayout());
     this.observer.observe(host);
     host.addEventListener("scroll", this.scrolled, { passive: true });
-    document.fonts.addEventListener("loadingdone", this.relayout);
+    document.fonts.addEventListener("loadingdone", this.fontsChanged);
   }
 
   destroy() {
@@ -80,7 +80,7 @@ export class Engine {
     clearTimeout(this.idle);
     this.observer.disconnect();
     this.options.host.removeEventListener("scroll", this.scrolled);
-    document.fonts.removeEventListener("loadingdone", this.relayout);
+    document.fonts.removeEventListener("loadingdone", this.fontsChanged);
     for (const view of this.views.values()) view.remove();
     this.views.clear();
   }
@@ -138,8 +138,13 @@ export class Engine {
     this.size = size;
     this.margin = margin;
     this.options.host.dataset.mode = paged ? "paged" : "scroll";
-    this.relayout();
+    this.fontsChanged();
   }
+
+  private fontsChanged = () => {
+    for (const view of this.views.values()) view.tune();
+    this.relayout();
+  };
 
   relayout = () => {
     const { host } = this.options;

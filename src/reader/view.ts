@@ -1,7 +1,7 @@
 import { resourceUrl } from "../api";
 import type { Place, UnitContent } from "../commands";
 import { locate, TextMap } from "./textMap";
-import { findNeeds, typeset } from "./typeset";
+import { isHanText, needsSpace, tune, typeset } from "./typeset";
 
 export type MarkStyle = "yellow" | "green" | "blue" | "pink" | "question" | "found" | "chosen";
 
@@ -64,6 +64,8 @@ export class UnitView {
   private readonly layer = document.createElement("div");
   private readonly tables: HTMLElement[];
   private readonly releaseSheet: () => void;
+  /** The book has its own fonts, so not all text has the same font. */
+  private readonly ownFonts: boolean;
   /** The marks of this chapter, with their positions in the text of this book file. */
   private marks: { mark: Mark; start: number; end: number }[] = [];
   private boxes = new Map<string, Box[]>();
@@ -86,8 +88,10 @@ export class UnitView {
     this.layer.className = "reader-marks";
     this.element.append(this.content, this.layer);
     host.append(this.element);
-    const needs = findNeeds(this.content);
+    const space = needsSpace(this.content);
     this.content.innerHTML = html;
+    // The language in the file is often wrong.
+    this.content.dataset.script = isHanText(this.content.textContent ?? "") ? "han" : "latin";
 
     for (const image of this.content.querySelectorAll<HTMLElement | SVGImageElement>("[data-src]")) {
       const address = resourceUrl(bookId, image.dataset.src ?? "");
@@ -117,8 +121,22 @@ export class UnitView {
       if (/^\s*\u3000/.test(paragraph.textContent?.slice(0, 8) ?? "")) paragraph.classList.add("reader-indented");
     }
     this.tables = [...this.content.querySelectorAll("table")];
-    typeset(this.content, needs);
+    typeset(this.content, space);
     this.map = new TextMap(this.content);
+    this.ownFonts = css.includes("font-family") || html.includes("font-family");
+    this.tune();
+  }
+
+  /** Measures the fonts again. */
+  tune() {
+    tune(this.content);
+    if (!this.ownFonts) return;
+    const family = getComputedStyle(this.content).fontFamily;
+    const signs = '[class^="reader-squeeze"], [class^="reader-open"], [class^="reader-close"]';
+    const parents = new Set([...this.content.querySelectorAll(signs)].map((sign) => sign.parentElement as HTMLElement));
+    parents.delete(this.content);
+    for (const parent of parents) parent.removeAttribute("style");
+    for (const parent of [...parents].filter((item) => getComputedStyle(item).fontFamily !== family)) tune(parent);
   }
 
   remove() {
@@ -246,7 +264,9 @@ export class UnitView {
         };
         const last = boxes[boxes.length - 1];
         const sameLine = last && Math.min(last.bottom, box.bottom) - Math.max(last.top, box.top) > (box.bottom - box.top) / 2;
-        if (last && sameLine && box.left < last.right + 8 && box.right > last.left - 8) {
+        // The space next to a quotation mark is not part of its box.
+        const near = (box.bottom - box.top) * 0.6;
+        if (last && sameLine && box.left < last.right + near && box.right > last.left - near) {
           last.left = Math.min(last.left, box.left);
           last.right = Math.max(last.right, box.right);
           last.top = Math.min(last.top, box.top);

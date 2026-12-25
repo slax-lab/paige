@@ -73,6 +73,8 @@ export class ChapterEnds {
     private readonly bookId: string,
     private readonly units: string[],
     private readonly pack: Pack | null,
+    /** Only for a chapter of a content pack. */
+    private readonly onFinish: (unit: string) => void = () => {},
   ) {}
 
   move(position: Position) {
@@ -94,6 +96,7 @@ export class ChapterEnds {
     const chapterId = chapter?.id ?? unit;
     if (this.done.has(chapterId)) return;
     this.done.add(chapterId);
+    if (chapter) this.onFinish(unit);
     call("learn.readChapter", { bookId: this.bookId, chapterId }).catch(() => this.done.delete(chapterId));
   }
 }

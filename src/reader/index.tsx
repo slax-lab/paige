@@ -35,12 +35,14 @@ type Popup =
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
 
+// Chinese fonts draw poor Latin letters, and Latin fonts draw wrong Chinese dashes. So the script decides.
+const latin = 'Charter, "Iowan Old Style", Georgia, "Noto Serif", var(--serif)';
 const fonts = {
-  book: "var(--serif)",
-  serif: "var(--serif)",
-  sans: "var(--sans)",
-  kai: '"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)',
-};
+  book: ["var(--serif)", latin],
+  serif: ["var(--serif)", latin],
+  sans: ['"PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", var(--sans)', "var(--sans)"],
+  kai: ['"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)', latin],
+} as const;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
@@ -104,6 +106,10 @@ function OpenBook(props: {
   /** The places before each jump. */
   const [history, setHistory] = useState<Place[]>([]);
   const [turnsAfterJump, setTurnsAfterJump] = useState(0);
+  /** A door to the recap or to the exercises. It closes after a few pages. */
+  const [hint, setHint] = useState<{ type: "recap" | "review"; unit: string; turns: number }>();
+  /** The chapter panel shows this unit instead of the current one. */
+  const [reviewed, setReviewed] = useState<string>();
   const save = useSavePlace(bookId);
   const lastColor = useRef<HighlightColor>("yellow");
   const latest = useRef({ position, popup, panel, bars });
@@ -128,7 +134,10 @@ function OpenBook(props: {
 
   const pack = useData(() => call("learn.pack", { bookId }), [], [bookId]);
   const ends = useMemo(
-    () => new ChapterEnds(bookId, detail.units.map((unit) => unit.unit), pack.data ?? null),
+    () =>
+      new ChapterEnds(bookId, detail.units.map((unit) => unit.unit), pack.data ?? null, (unit) =>
+        setHint({ type: "review", unit, turns: 0 }),
+      ),
     [bookId, detail, pack.data],
   );
   const moved = useRef((_: Position) => {});
@@ -139,9 +148,25 @@ function OpenBook(props: {
       const start = engine.current?.place(next.start);
       if (start) save(start, next.progress);
     }
-    if (next.reason === "turn") setTurnsAfterJump((count) => count + 1);
+    if (next.reason === "turn") {
+      setTurnsAfterJump((count) => count + 1);
+      setHint((old) => (old && old.turns < 2 ? { ...old, turns: old.turns + 1 } : undefined));
+    }
     ends.move(next);
   };
+
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !position || !pack.data) return;
+    opened.current = true;
+    const unit = detail.units[position.index]?.unit ?? "";
+    if (pack.data.chapters.some((chapter) => chapter.recap && chapter.units.includes(unit))) {
+      setHint({ type: "recap", unit, turns: 0 });
+    }
+  }, [position, pack.data, detail]);
+  useEffect(() => {
+    if (panel !== "chapter") setReviewed(undefined);
+  }, [panel]);
 
   /** The engine has its first place. */
   const started = useRef(false);
@@ -562,7 +587,8 @@ function OpenBook(props: {
           style={{
             ["--book-size" as string]: `${settings.size}px`,
             ["--book-line" as string]: settings.lineHeight,
-            ["--book-font" as string]: fonts[settings.font],
+            ["--book-font" as string]: fonts[settings.font][0],
+            ["--book-font-latin" as string]: fonts[settings.font][1],
             ["--book-align" as string]: settings.justify ? "justify" : "start",
           }}
           onPointerDown={() => {
@@ -623,6 +649,20 @@ function OpenBook(props: {
           <button type="button" className="reader-return" onClick={goBack}>
             <Icon name="returning" />
             {text.goBack}
+          </button>
+        )}
+        {hint && !bars && !panel && !popup && (!history.length || turnsAfterJump >= 5) && (
+          <button
+            type="button"
+            className="reader-return"
+            onClick={() => {
+              setReviewed(hint.unit);
+              setPanel("chapter");
+              setHint(undefined);
+            }}
+          >
+            <Icon name="chapter" />
+            {hint.type === "recap" ? text.showRecap : text.reviewChapter}
           </button>
         )}
         {message && (
@@ -723,7 +763,7 @@ function OpenBook(props: {
               )}
               {panel === "layout" && <LayoutPanel />}
               {panel === "ask" && <AskPanel bookId={bookId} place={asked} onGoTo={jump} />}
-              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={unit} onGoTo={jump} />}
+              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={reviewed ?? unit} onGoTo={jump} />}
             </div>
           </aside>
         </>
