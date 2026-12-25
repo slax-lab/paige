@@ -42,26 +42,34 @@
 
 ## 验证
 
-以下结果来自 2026-12-25 的骨架界面。真实界面的登录、打开书和翻页还没有在原生外壳里检查。
+以下结果来自 2026-12-25 的真实界面。每个检查都连接一个真实的 `paige-server`，依次做这些事：登录、打开书、翻页、划线、重新启动、回到原处、翻过一张 30 行的表格。
 
 | 平台 | 命令 | 结果 |
 | --- | --- | --- |
-| macOS arm64 | `node e2e/native/macos.mjs` | 11 项通过 |
-| macOS 通用包 | `packaging/macos.sh` | 签名和 dmg 校验通过，应用启动 |
-| 安卓 | `node e2e/native/android.mjs` | 13 项通过，连续 4 次 |
-| 安卓发布包 | `packaging/android.sh` | 在模拟器中安装并启动 |
-| Linux deb 和 AppImage | `e2e/native/linux.sh` | 全部通过 |
-| Nix（aarch64） | `nix build` | 构建成功，应用启动 |
-| iOS 模拟器 | `node e2e/native/ios.mjs` | 9 项通过 |
-| Windows | `packaging/windows.sh` | 只生成了安装包 |
+| macOS arm64 | `node e2e/native/macos.mjs` | 通过，包括钥匙串 |
+| 安卓模拟器 arm64 | `node e2e/native/android.mjs` | 通过，包括平板尺寸、音量键、返回键和 63 MB 的书 |
+| iOS 模拟器 | `node e2e/native/ios.mjs` | 通过，包括钥匙串和安全区域 |
+| Linux deb | `e2e/native/linux.sh deb` | 通过，包括 GNOME 密钥环 |
+| Linux AppImage | `e2e/native/linux.sh appimage` | 通过，包括 GNOME 密钥环 |
+| Nix（aarch64） | `nix build` | 骨架界面：构建成功，应用启动 |
+| Windows | `cargo xwin check` | 只编译，没有启动 |
 
-安卓检查发现一个问题：点击网页链接后，应用停止响应。原因是打开链接的调用在主线程等待主线程。现在另一个线程打开链接。
+原生检查发现并修复了这些问题：
+
+- 安卓上，点击网页链接后应用停止响应。打开链接的调用在主线程等待主线程，现在另一个线程打开链接。
+- 安卓上，150 个汉字的文件名超过 255 字节，书不能导入。现在应用缩短文件名。
+- 安卓上，`content://0@…` 形式的地址可以读取应用自己的文件。现在应用按完整的提供者判断。
+- iOS 应用不能链接，因为同步需要两个系统库。
+- WebKit 重新打开书时早一页。原因是一页的第一个字在上一页末尾还有一个空的位置。
+- 设置页里隐藏的单选按钮让整个窗口滚动。
 
 ## 限制
 
 - Windows 应用还没有启动过。`packages.yml` 会在 `windows-latest` 上安装并检查它。
-- macOS 的 Intel 部分只构建，没有启动。
-- macOS 的托盘、菜单、复制粘贴和真实拖放需要解锁的屏幕，还没有检查。
+- macOS 的 Intel 部分只构建，没有启动。打包用的 Mac 没有 Rosetta。
+- 托盘、菜单、复制粘贴和真实拖放需要解锁的屏幕，步骤在[手工测试](../../docs/manual-test.md)第 7 节。
+- 安卓的密钥保存在应用的私有目录，没有使用系统的 Keystore。
+- macOS 的临时签名随每次打包改变。更新应用后，macOS 可能询问是否允许小舒读取钥匙串。
 - GNOME 没有 AppIndicator 扩展时不显示托盘。再次启动应用会显示窗口。
 - 安卓最低版本是 7.0，系统 WebView 需要 105 或更新。
 - 真实 iPhone 需要自己的签名团队，还没有检查。
