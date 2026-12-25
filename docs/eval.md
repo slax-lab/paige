@@ -66,6 +66,7 @@
 | 7. 切换账号后看不到上一个账号的内容 | 已测 | `e2e/account.spec.ts`、`e2e/reader-sync.spec.ts` |
 | 8. 恶意 EPUB 不能运行脚本、读取包外文件或联网 | 已测 | `crates/core/src/book/tests.rs`、`e2e/reader.spec.ts` |
 | 9. 第 10 节的性能目标 | 已测 | 四项都达到，2026-12-25 在 Mac 上测量，数字见“大书的性能”。手机、Windows 和 Linux 上没有测量 |
+| 10. 不联网的选词释义 | 已测 | `e2e/reader-dictionary.spec.ts` 在 Chromium 和 WebKit 上通过。安装包和真机上没有测试 |
 
 ## 3. 内容包
 

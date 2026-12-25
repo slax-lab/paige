@@ -21,7 +21,7 @@ import {
   type SearchState,
   UNDO_TIME,
 } from "./panels";
-import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu } from "./popups";
+import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu, singleWord } from "./popups";
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import "./reader.css";
 import { useSettings } from "./settings";
@@ -926,6 +926,7 @@ function OpenBook(props: {
         {popup?.type === "selection" && (
           <SelectionMenu
             anchor={popup.anchor}
+            word={singleWord(popup.place.quote)}
             onColor={(color) => saveHighlight(popup.place, color, "")}
             onNote={() => editNote(popup.place, popup.anchor)}
             onCopy={() => copy(popup.place)}

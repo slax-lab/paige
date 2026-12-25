@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Highlight, HighlightColor } from "../commands";
+import { call } from "../api";
+import type { DictionaryEntry, Highlight, HighlightColor } from "../commands";
 import { useText } from "../ui/text";
 import { Icon } from "./icons";
 import { texts } from "./text";
@@ -71,8 +72,49 @@ export function Colors({ value, onSelect }: { value?: HighlightColor; onSelect: 
   );
 }
 
+/** The English word in a selection of exactly one word. A selection by hand often has a sign next to the word. */
+export function singleWord(text: string): string | undefined {
+  // Books use invisible hyphens (U+00AD) and a hyphen that does not break (U+2011).
+  const clean = text.replaceAll("\u00ad", "").replaceAll("\u2011", "-");
+  return /^[^\p{L}\p{N}]*([A-Za-z]+(?:['’-][A-Za-z]+)*)[^\p{L}\p{N}]*$/u.exec(clean)?.[1];
+}
+
+/** The meaning of a word. Without an entry there is nothing to see, because the menu is useful without it. */
+function Meaning({ word }: { word: string }) {
+  const [entry, setEntry] = useState<DictionaryEntry | null>(null);
+  useEffect(() => {
+    let current = true;
+    setEntry(null);
+    call("dictionary.lookup", { word }).then(
+      (found) => current && setEntry(found),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [word]);
+  if (!entry) return null;
+  return (
+    <div className="reader-meaning">
+      {entry.word !== word.toLowerCase() && <strong lang="en">{entry.word}</strong>}
+      {entry.chinese.map((line) => (
+        <p key={line} lang="zh">
+          {line}
+        </p>
+      ))}
+      {entry.english.map((line) => (
+        <p key={line} lang="en">
+          {line}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function SelectionMenu(props: {
   anchor: Anchor;
+  /** The selected word, if the selection is one English word. */
+  word?: string;
   highlight?: Highlight;
   onColor: (color: HighlightColor) => void;
   onNote: () => void;
@@ -81,7 +123,7 @@ export function SelectionMenu(props: {
   onRemove?: () => void;
 }) {
   const text = useText(texts);
-  const { anchor, highlight, onColor, onNote, onCopy, onAsk, onRemove } = props;
+  const { anchor, word, highlight, onColor, onNote, onCopy, onAsk, onRemove } = props;
   const items: [string, () => void][] = [
     [text.writeNote, onNote],
     [text.copy, onCopy],
@@ -105,6 +147,7 @@ export function SelectionMenu(props: {
           </button>
         ))}
       </div>
+      {word && <Meaning word={word} />}
     </Popover>
   );
 }
