@@ -15,7 +15,6 @@ fn shelf() -> Shelf {
         device_name: "Test".into(),
         computer: true,
         key_store: false,
-        online: None,
     })
     .unwrap();
     open_for_test(&app).unwrap();

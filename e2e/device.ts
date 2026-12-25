@@ -22,6 +22,8 @@ interface Options {
   firstRun?: boolean;
   /** The address of the account server. */
   server?: string;
+  /** The address of a stand-in for Project Gutenberg and Open Library. */
+  online?: string;
   /** A directory of content packs. */
   packs?: string;
   /** A directory of stand-ins for `claude` and `codex`. */
@@ -47,10 +49,13 @@ async function startDevice(options: Options): Promise<Device> {
     options.signedIn && "signed-in",
     options.firstRun && "first-run",
   ].filter((flag) => typeof flag === "string");
-  const child = spawn("target/debug/paige-dev", [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
+  // PAIGE_DEV is the path of a release build, for measurements.
+  const program = process.env.PAIGE_DEV ?? "target/debug/paige-dev";
+  const child = spawn(program, [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
     stdio: ["ignore", "pipe", "inherit"],
     env: {
       ...process.env,
+      PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9",
       ...(options.packs && { PAIGE_PACKS: options.packs }),
       ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
       ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),

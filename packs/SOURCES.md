@@ -7,6 +7,7 @@
 | 内容包 | 命令 | book.epub 的 SHA-256 |
 | --- | --- | --- |
 | `nahan` | `node packs/build/build.mjs nahan` | `5a6f4367bcb9f6f838785202e17a868167ab884a0e210ab1f7d173c52c2ba671` |
+| `alice` | `node packs/build/build.mjs alice` | `185eeeda01823e56c5451ab76fdbd59e0de29a1ef9b8d6a1b19733e84893de65` |
 
 封面由本项目用文字排版制作，字体是思源黑体（SIL Open Font License）。
 
@@ -66,3 +67,47 @@
 | 社戏 | 枯柏树 | 枯桕树 |
 
 作者的用词习惯保持原样，例如用“他”称呼女子，用“那里”表示“哪里”，以及“豫备”“模胡”。
+
+## alice：Alice’s Adventures in Wonderland
+
+### 来源
+
+- 底本：[英文维基文库的 1866 年版](https://en.wikisource.org/wiki/Alice's_Adventures_in_Wonderland_(1866))。它按 Macmillan 公司 1866 年在伦敦出版的书录入，12 章共 192 页，每一页都有两人校对。取用日期：2026-12-25。
+- 比对本一：[Project Gutenberg 第 11 号电子书](https://www.gutenberg.org/ebooks/11)。取用日期：2026-12-25。它只用来比对。
+- 比对本二：[英文维基文库的 1907 年版](https://en.wikisource.org/wiki/Alice's_Adventures_in_Wonderland_(1907))，Charles Robinson 插图。取用日期：2026-12-25。它只用来比对。
+
+取用的 1866 年版修订号，按第 1 章到第 12 章排列：6036302、11225668、11225671、11226900、11228061、11233051、11236001、11241297、11245889、11246168、11246365、11246554。
+
+### 公有领域的理由
+
+Lewis Carroll（Charles Lutwidge Dodgson）于 1898 年 1 月 14 日去世。这本书在 1865 年首次出版，在各国都已进入公有领域。本书不含插图。
+
+### 比对
+
+- 12 章全部逐词比对了三个文本，没有发现缺段。标点、引号方向和分段另外各比对了一次。
+- 1866 年版和后来的版本有约 140 处用词不同，例如 1866 年版的“the owl and the oyster”在后来的版本里是“the Owl and the Panther”。这些地方保留 1866 年版的文字。
+- 有疑问的地方查看了 40 多页扫描图。
+
+### 文字改动
+
+- 直引号改为弯引号，章名改为每个主要单词首字母大写。
+- 删去书末的“THE END.”和印刷厂名，删去第 1 章末尾的一行星号。其他星号改为分隔线。
+- 诗句整段的斜体不保留。老鼠的故事保留弯曲的形状，但行数比原书少。
+- 正文有两处提到插图（第 9 章和第 11 章），保留原文。
+- 下面这些地方是录入错误或原书的排印错误，已经改正：
+
+| 章 | 底本 | 本书 |
+| --- | --- | --- |
+| 1 | by this time'? | by this time? |
+| 2 | the next question is. Who；to a mouse—A mouse | the next question is, Who；to a mouse—a mouse |
+| 3 | I'll be judge. I'll be jury；One two, three | I’ll be judge, I’ll be jury；One, two, three |
+| 4 | under the window she；carthorse | under the window, she；cart-horse |
+| 6 | your little boy. | your little boy, |
+| 7 | But when do you come；in all my life? | But when you come；in all my life! |
+| 8 | Look out now. Five! | Look out now, Five! |
+| 9 | When I'm a Duchess 前缺引号；Every thing's；every body | 补上引号；Everything’s；everybody |
+| 10 | e—e—evening.；if you like,' | e—e—evening,；if you like,” |
+| 11 | in a low voice.；took them, quite away | in a low voice,；took them quite away |
+| 12 | liked them best.；notebook | liked them best,；note-book |
+
+- 第 6 章和第 12 章各有一处分段在换页时丢失，已经按扫描图补上。

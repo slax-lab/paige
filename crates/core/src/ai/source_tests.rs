@@ -27,7 +27,6 @@ impl Computer {
             device_name: "Test computer".into(),
             computer: true,
             key_store: false,
-            ..Default::default()
         })
         .unwrap();
         open_for_test(&app).unwrap();
@@ -486,7 +485,6 @@ async fn a_phone_cannot_select_a_source() {
         device_name: "Test phone".into(),
         computer: false,
         key_store: false,
-        ..Default::default()
     })
     .unwrap();
     open_for_test(&app).unwrap();

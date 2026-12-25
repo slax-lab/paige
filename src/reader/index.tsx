@@ -1,6 +1,802 @@
-import type { Place } from "../commands";
+import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CallError, call } from "../api";
+import type { BookDetail, Highlight, HighlightColor, Place, TocItem, UnitContent } from "../commands";
+import { AskPanel, ChapterPanel } from "../learn";
+import { useText } from "../ui/text";
+import { useData } from "../ui/useData";
+import { Engine, type Position } from "./engine";
+import { footnote, isNoteLink } from "./footnotes";
+import { Icon } from "./icons";
+import { openExternal } from "./openExternal";
+import {
+  ContentsPanel,
+  currentEntry,
+  flatten,
+  type GoTo,
+  LayoutPanel,
+  NotesPanel,
+  SearchPanel,
+  type SearchState,
+} from "./panels";
+import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu } from "./popups";
+import { ChapterEnds, useSavePlace } from "./progress";
+import "./reader.css";
+import { useSettings } from "./settings";
+import { texts } from "./text";
+import type { Mark } from "./view";
+
+type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout";
+
+type Popup =
+  | { type: "selection"; place: Place; anchor: Anchor }
+  | { type: "highlight"; id: string; anchor: Anchor }
+  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor }
+  | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
+  | { type: "image"; src: string; alt: string }
+  | { type: "link"; href: string };
+
+const fonts = {
+  book: "var(--serif)",
+  serif: "var(--serif)",
+  sans: "var(--sans)",
+  kai: '"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)',
+};
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
 
 /** `place` changes when the user opens a note or a question from another page. */
-export function Reader(_props: { bookId: string; place?: Place; onClose: () => void }) {
-  return null;
+export function Reader({ bookId, place, onClose }: { bookId: string; place?: Place; onClose: () => void }) {
+  const text = useText(texts);
+  const [detail, setDetail] = useState<BookDetail>();
+  const [error, setError] = useState<string>();
+  const [slow, setSlow] = useState(false);
+
+  const open = useCallback(() => {
+    let active = true;
+    setError(undefined);
+    const timer = setTimeout(() => active && setSlow(true), 300);
+    call("book.open", { id: bookId }).then(
+      (next) => active && setDetail(next),
+      (reason: CallError) => active && setError(reason.code),
+    );
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [bookId]);
+  useEffect(open, [open]);
+
+  if (error) {
+    return (
+      <div className="reader-message">
+        <p role="alert">{text.errors[error] ?? text.errors.other}</p>
+        <button type="button" onClick={onClose}>
+          {text.back}
+        </button>
+      </div>
+    );
+  }
+  if (!detail) return <div className="reader-message">{slow && <p className="muted">{text.opening}</p>}</div>;
+  return <OpenBook detail={detail} place={place} onClose={onClose} onError={setError} />;
+}
+
+function OpenBook(props: {
+  detail: BookDetail;
+  place?: Place;
+  onClose: () => void;
+  onError: (code: string) => void;
+}) {
+  const { detail, onClose } = props;
+  const { id: bookId, title } = detail.book;
+  const text = useText(texts);
+  const settings = useSettings();
+  const host = useRef<HTMLDivElement>(null);
+  const engine = useRef<Engine>(null);
+  const [position, setPosition] = useState<Position>();
+  const [bars, setBars] = useState(false);
+  const [panel, setPanel] = useState<PanelName>();
+  const [popup, setPopup] = useState<Popup>();
+  const [asked, setAsked] = useState<Place>();
+  const [found, setFound] = useState<Place>();
+  const [search, setSearch] = useState<SearchState>({ query: "" });
+  const [message, setMessage] = useState<string>();
+  /** The places before each jump. */
+  const [history, setHistory] = useState<Place[]>([]);
+  const [turnsAfterJump, setTurnsAfterJump] = useState(0);
+  const save = useSavePlace(bookId);
+  const lastColor = useRef<HighlightColor>("yellow");
+  const latest = useRef({ position, popup, panel, bars });
+  latest.current = { position, popup, panel, bars };
+
+  // ---- The text ----
+
+  const loadUnit = useMemo(() => {
+    const known = new Map<string, Promise<UnitContent>>();
+    return (unit: string) => {
+      const running = known.get(unit) ?? call("book.unit", { id: bookId, unit });
+      known.delete(unit);
+      known.set(unit, running);
+      running.catch(() => known.delete(unit));
+      for (const old of known.keys()) {
+        if (known.size <= 6) break;
+        known.delete(old);
+      }
+      return running;
+    };
+  }, [bookId]);
+
+  const pack = useData(() => call("learn.pack", { bookId }), [], [bookId]);
+  const ends = useMemo(
+    () => new ChapterEnds(bookId, detail.units.map((unit) => unit.unit), pack.data ?? null),
+    [bookId, detail, pack.data],
+  );
+  const moved = useRef((_: Position) => {});
+  moved.current = (next) => {
+    setPosition(next);
+    if (next.reason !== "layout") {
+      setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
+      const start = engine.current?.place(next.start);
+      if (start) save(start, next.progress);
+    }
+    if (next.reason === "turn") setTurnsAfterJump((count) => count + 1);
+    ends.move(next);
+  };
+
+  /** The engine has its first place. */
+  const started = useRef(false);
+  useEffect(() => {
+    if (!host.current) return;
+    const reader = new Engine({
+      host: host.current,
+      detail,
+      load: loadUnit,
+      onMove: (next) => moved.current(next),
+      onError: () => setMessage(text.failed),
+    });
+    engine.current = reader;
+    return () => {
+      reader.destroy();
+      engine.current = null;
+      started.current = false;
+    };
+  }, [detail, loadUnit]);
+
+  useEffect(() => {
+    engine.current?.configure({ paged: settings.mode === "paged", size: settings.size, margin: settings.margin });
+  }, [settings, detail, loadUnit]);
+
+  useEffect(() => {
+    const first = !started.current;
+    started.current = true;
+    if (props.place) {
+      if (!first) remember();
+      if (props.place.end > props.place.start) setFound(props.place);
+      void engine.current?.goTo(props.place);
+    } else if (first) {
+      const start = detail.place ?? { unit: detail.units[0]?.unit ?? "", start: 0 };
+      void engine.current?.goTo(start);
+    }
+  }, [props.place, detail]);
+
+  const remember = useCallback(() => {
+    const { position } = latest.current;
+    const here = position && engine.current?.place(position.start);
+    if (!here) return;
+    setHistory((old) => [...old.slice(-19), here]);
+    setTurnsAfterJump(0);
+  }, []);
+
+  const phone = () => window.innerWidth < 720;
+
+  const jump: GoTo = useCallback(
+    (target) => {
+      remember();
+      if (phone()) setPanel(undefined);
+      setBars(false);
+      void engine.current?.goTo(target);
+    },
+    [remember],
+  );
+
+  const goBack = () => {
+    const target = history[history.length - 1];
+    if (!target) return;
+    setHistory(history.slice(0, -1));
+    setTurnsAfterJump(0);
+    void engine.current?.goTo(target);
+  };
+
+  // ---- Notes and questions ----
+
+  const notes = useData(() => call("notes.list", { bookId }), ["highlight", "bookmark"], [bookId]);
+  const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
+  const highlights = notes.data?.highlights ?? [];
+  const bookmarks = notes.data?.bookmarks ?? [];
+
+  const marks = useMemo(() => {
+    const all: Mark[] = [];
+    for (const { id, place, color, note } of notes.data?.highlights ?? []) {
+      all.push({ id, place, style: color, sign: note ? "note" : undefined });
+    }
+    for (const { id, place } of questions.data ?? []) {
+      if (place) all.push({ id, place, style: "question", sign: "question" });
+    }
+    if (found) all.push({ id: "found", place: found, style: "found" });
+    if (asked && panel === "ask") all.push({ id: "asked", place: asked, style: "chosen" });
+    if (popup?.type === "note" && !popup.highlight) all.push({ id: "new", place: popup.place, style: "chosen" });
+    return all;
+  }, [notes.data, questions.data, found, asked, panel, popup]);
+  useEffect(() => engine.current?.setMarks(marks), [marks, detail, loadUnit]);
+
+  const attempt = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+      setMessage(undefined);
+    } catch {
+      setMessage(text.failed);
+    }
+  };
+
+  const saveHighlight = (place: Place, color: HighlightColor, note: string, id?: string) => {
+    lastColor.current = color;
+    document.getSelection()?.removeAllRanges();
+    setPopup(undefined);
+    void attempt(() => call("notes.saveHighlight", { id, bookId, place, color, note }));
+  };
+
+  const remove = (kind: "highlight" | "bookmark", id: string) => {
+    setPopup(undefined);
+    void attempt(() => call("notes.delete", { kind, id }));
+  };
+
+  const ask = (place?: Place) => {
+    document.getSelection()?.removeAllRanges();
+    setPopup(undefined);
+    setAsked(place);
+    setPanel("ask");
+    setBars(false);
+  };
+
+  const copy = (place: Place) => {
+    // The quote of a long selection is shorter than the selection.
+    const chosen = popup?.type === "selection" ? document.getSelection()?.toString() : undefined;
+    void attempt(() => navigator.clipboard.writeText(chosen || place.quote));
+    document.getSelection()?.removeAllRanges();
+    setPopup(undefined);
+  };
+
+  const unit = position ? (detail.units[position.index]?.unit ?? "") : "";
+  const pageBookmarks = bookmarks.filter(
+    ({ place }) => position && place.unit === unit && place.start >= position.start && place.start < Math.max(position.end, position.start + 1),
+  );
+
+  const toggleBookmark = () => {
+    if (pageBookmarks.length) {
+      for (const { id } of pageBookmarks) remove("bookmark", id);
+      return;
+    }
+    const place = position && engine.current?.place(position.start);
+    if (place) void attempt(() => call("notes.saveBookmark", { bookId, place, title: chapterTitle || title }));
+  };
+
+  // ---- Contents ----
+
+  const entries = useMemo(() => flatten(detail.toc), [detail]);
+  const current = position ? currentEntry(entries, detail, position.index, position.start) : -1;
+  const chapterTitle = entries[current]?.title ?? (position && detail.units[position.index]?.title) ?? "";
+  const titleOf = useCallback(
+    (place: Place) => {
+      const index = detail.units.findIndex((item) => item.unit === place.unit);
+      return entries[currentEntry(entries, detail, index, place.start)]?.title ?? detail.units[index]?.title ?? "";
+    },
+    [detail, entries],
+  );
+
+  // ---- Input ----
+
+  const turn = useCallback((step: 1 | -1, animate = false) => {
+    setBars(false);
+    setFound(undefined);
+    void engine.current?.turn(step, animate);
+  }, []);
+
+  useEffect(() => {
+    const volume = (event: Event) => turn((event as CustomEvent<string>).detail === "up" ? -1 : 1);
+    const key = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        setPanel("search");
+        return;
+      }
+      if (event.key === "Escape") {
+        const { popup, panel, bars } = latest.current;
+        if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
+        if (popup) setPopup(undefined);
+        else if (panel) setPanel(undefined);
+        else setBars(!bars);
+        return;
+      }
+      if (event.altKey || event.metaKey || event.ctrlKey || isTyping(event.target)) return;
+      if (document.querySelector("dialog[open]")) return;
+      // Space and the arrow keys belong to a control that has the focus.
+      const control = event.target instanceof HTMLElement && event.target.closest("button, [role=radio], .reader-panel");
+      if (control && [" ", "Enter"].includes(event.key)) return;
+      const rtl = detail.direction === "rtl";
+      const paged = settings.mode === "paged";
+      let step: 1 | -1 | undefined;
+      if (event.key === "ArrowRight") step = rtl ? -1 : 1;
+      else if (event.key === "ArrowLeft") step = rtl ? 1 : -1;
+      else if (event.key === "PageDown" || (event.key === " " && !event.shiftKey)) step = 1;
+      else if (event.key === "PageUp" || event.key === " ") step = -1;
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (paged) step = event.key === "ArrowDown" ? 1 : -1;
+        else host.current?.scrollBy(0, event.key === "ArrowDown" ? 60 : -60);
+        event.preventDefault();
+      }
+      if (!step) return;
+      event.preventDefault();
+      turn(step);
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("paige:volume", volume);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("paige:volume", volume);
+    };
+  }, [turn, detail, settings.mode]);
+
+  // The selection of text. On phones the handles change it after the finger is up, so this follows the selection itself.
+  const pressed = useRef(false);
+  const hadPopup = useRef(false);
+  useEffect(() => {
+    let timer = 0;
+    const show = () => {
+      if (pressed.current) return;
+      const chosen = engine.current?.selection();
+      if (!chosen) return;
+      setBars(false);
+      setPopup({ type: "selection", place: chosen.place, anchor: chosen.rect });
+    };
+    const change = () => {
+      clearTimeout(timer);
+      if (document.getSelection()?.isCollapsed !== false) {
+        setPopup((old) => (old?.type === "selection" ? undefined : old));
+      } else timer = window.setTimeout(show, 200);
+    };
+    // A mouse that stays at the edge with selected text turns the page, so a selection can continue there.
+    let edge = 0;
+    const move = (event: PointerEvent) => {
+      const frame = host.current?.getBoundingClientRect();
+      const selecting = pressed.current && document.getSelection()?.isCollapsed === false;
+      const step = !frame || !selecting ? 0 : event.clientX > frame.right - 30 ? 1 : event.clientX < frame.left + 30 ? -1 : 0;
+      if (!step) {
+        clearTimeout(edge);
+        edge = 0;
+      } else if (!edge) {
+        edge = window.setTimeout(() => turn(step === 1 === (detail.direction !== "rtl") ? 1 : -1), 700);
+      }
+    };
+    const up = () => {
+      pressed.current = false;
+      clearTimeout(edge);
+      edge = 0;
+      clearTimeout(timer);
+      timer = window.setTimeout(show, 30);
+    };
+    if (settings.mode === "paged") window.addEventListener("pointermove", move);
+    document.addEventListener("selectionchange", change);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("selectionchange", change);
+      clearTimeout(edge);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [settings.mode, detail, turn]);
+
+  // Swipes. The listeners are not passive, because a horizontal swipe must not move the page of the browser.
+  const swiped = useRef(false);
+  useEffect(() => {
+    const element = host.current;
+    if (!element || settings.mode !== "paged") return;
+    let start: { x: number; y: number; time: number } | undefined;
+    let moving = false;
+    const down = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      const selecting = document.getSelection()?.isCollapsed === false;
+      moving = false;
+      swiped.current = false;
+      start = touch && event.touches.length === 1 && !selecting
+        ? { x: touch.clientX, y: touch.clientY, time: event.timeStamp }
+        : undefined;
+    };
+    const move = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!start || !touch) return;
+      // A long press selects text.
+      if (document.getSelection()?.isCollapsed === false) {
+        start = undefined;
+        if (moving) engine.current?.settle();
+        return;
+      }
+      const [x, y] = [touch.clientX - start.x, touch.clientY - start.y];
+      if (!moving && Math.abs(x) > 10 && Math.abs(x) > Math.abs(y)) {
+        // A wide table or code block scrolls first.
+        const box = event.target instanceof Element && event.target.closest("table, pre");
+        if (box && box.scrollWidth > box.clientWidth + 1) {
+          start = undefined;
+          return;
+        }
+        moving = true;
+      }
+      if (!moving) return;
+      event.preventDefault();
+      swiped.current = true;
+      engine.current?.drag(x);
+    };
+    const up = (event: TouchEvent) => {
+      const touch = event.changedTouches[0];
+      if (!moving || !start || !touch) return;
+      const x = touch.clientX - start.x;
+      const fast = Math.abs(x) / Math.max(1, event.timeStamp - start.time) > 0.3;
+      moving = false;
+      if (Math.abs(x) < element.clientWidth / 4 && !(fast && Math.abs(x) > 20)) engine.current?.settle();
+      else turn((x < 0) === (detail.direction !== "rtl") ? 1 : -1, true);
+    };
+    const cancel = () => {
+      if (moving) engine.current?.settle();
+      moving = false;
+    };
+    // A trackpad sends many events for one movement. Only the first one turns the page.
+    let quiet = 0;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      const distance = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+      const next = event.timeStamp - quiet > 180;
+      quiet = event.timeStamp;
+      if (next && Math.abs(distance) > 2) turn(distance > 0 ? 1 : -1);
+    };
+    element.addEventListener("touchstart", down, { passive: true });
+    element.addEventListener("touchmove", move, { passive: false });
+    element.addEventListener("touchend", up);
+    element.addEventListener("touchcancel", cancel);
+    element.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      element.removeEventListener("touchstart", down);
+      element.removeEventListener("touchmove", move);
+      element.removeEventListener("touchend", up);
+      element.removeEventListener("touchcancel", cancel);
+      element.removeEventListener("wheel", wheel);
+    };
+  }, [settings.mode, detail, turn]);
+
+  const openLink = async (link: HTMLElement) => {
+    const { href, unit: target, start = "0" } = link.dataset;
+    if (href) return setPopup({ type: "link", href });
+    if (!target) return;
+    const goal = { unit: target, start: Number(start) };
+    if (isNoteLink(link)) {
+      const anchor = link.getBoundingClientRect();
+      const content = await loadUnit(target).then((unit) => footnote(unit, goal.start, bookId), () => undefined);
+      if (content) return setPopup({ type: "footnote", content, anchor, target: goal });
+    }
+    jump(goal);
+  };
+
+  const click = (event: MouseEvent<HTMLDivElement>) => {
+    if (swiped.current || hadPopup.current || document.getSelection()?.isCollapsed === false) return;
+    const target = event.target as Element;
+    const link = target.closest<HTMLElement>("a[data-unit], a[data-href]");
+    if (link) return void openLink(link);
+
+    const image = target.closest("img");
+    if (image?.dataset.note !== undefined) {
+      const content = image.dataset.note || image.alt;
+      if (content) return setPopup({ type: "footnote", content, anchor: image.getBoundingClientRect() });
+    }
+
+    const mark = engine.current?.marksAt(event.clientX, event.clientY).find((item) => !["found", "chosen"].includes(item.style));
+    if (mark) {
+      const { clientX: x, clientY: y } = event;
+      if (mark.style === "question") return ask(mark.place);
+      return setPopup({ type: "highlight", id: mark.id, anchor: { left: x, right: x, top: y - 12, bottom: y + 12 } });
+    }
+    if (image && image.naturalWidth > 80 && !image.classList.contains("reader-broken")) {
+      return setPopup({ type: "image", src: image.src, alt: image.alt });
+    }
+
+    const frame = event.currentTarget.getBoundingClientRect();
+    const share = (event.clientX - frame.left) / frame.width;
+    if (settings.mode === "paged" && !bars && (share < 0.3 || share > 0.7)) {
+      turn(share < 0.3 === (detail.direction === "rtl") ? 1 : -1);
+    } else setBars(!bars);
+  };
+
+  // ---- The page ----
+
+  const togglePanel = (name: PanelName) => {
+    if (name === "ask") setAsked(undefined);
+    setPanel(panel === name ? undefined : name);
+    if (phone()) setBars(false);
+  };
+  const chosen = popup?.type === "highlight" ? highlights.find((item) => item.id === popup.id) : undefined;
+  const percent = position ? `${(position.progress * 100).toFixed(position.progress < 0.1 ? 1 : 0)}%` : "";
+  const panelTitle = panel && { contents: text.contents, notes: text.notes, chapter: text.chapter, ask: text.ask, search: text.search, layout: text.layout }[panel];
+  const tool = (name: PanelName) => (
+    <button
+      type="button"
+      className="plain reader-tool"
+      key={name}
+      aria-expanded={panel === name}
+      onClick={() => togglePanel(name)}
+    >
+      <Icon name={name} />
+      <span>{text[name]}</span>
+    </button>
+  );
+  const iconTool = (name: PanelName) => (
+    <button
+      type="button"
+      className="plain reader-icon"
+      aria-label={text[name]}
+      title={text[name]}
+      aria-expanded={panel === name}
+      onClick={() => togglePanel(name)}
+    >
+      <Icon name={name} />
+    </button>
+  );
+
+  return (
+    <div className="reader" data-paper={settings.sepia ? "sepia" : undefined} data-panel={panel}>
+      <div className="reader-stage" data-bars={bars || undefined}>
+        <div
+          ref={host}
+          className="reader-host"
+          data-font={settings.font}
+          style={{
+            ["--book-size" as string]: `${settings.size}px`,
+            ["--book-line" as string]: settings.lineHeight,
+            ["--book-font" as string]: fonts[settings.font],
+            ["--book-align" as string]: settings.justify ? "justify" : "start",
+          }}
+          onPointerDown={() => {
+            pressed.current = true;
+            swiped.current = false;
+            // The click that closes a menu does not turn the page.
+            hadPopup.current = latest.current.popup !== undefined;
+            if (hadPopup.current) setPopup(undefined);
+          }}
+          onClick={click}
+        />
+
+        <div className="reader-head small" aria-hidden="true">
+          {chapterTitle}
+        </div>
+        <div className="reader-foot small">
+          <span>{position && settings.mode === "paged" && text.page(position.page + 1, position.pages)}</span>
+          <span data-testid="percent">{percent}</span>
+        </div>
+
+        {bars && (
+          <>
+            <header className="reader-bar reader-top">
+              <button type="button" className="plain reader-icon" aria-label={text.back} title={text.back} onClick={onClose}>
+                <Icon name="back" />
+              </button>
+              <h1>{title}</h1>
+              {iconTool("search")}
+              <button
+                type="button"
+                className="plain reader-icon"
+                aria-label={pageBookmarks.length ? text.removeBookmark : text.addBookmark}
+                title={pageBookmarks.length ? text.removeBookmark : text.addBookmark}
+                aria-pressed={pageBookmarks.length > 0}
+                onClick={toggleBookmark}
+              >
+                <Icon name="bookmark" filled={pageBookmarks.length > 0} />
+              </button>
+              {iconTool("layout")}
+            </header>
+            <footer className="reader-bar reader-bottom">
+              <ProgressBar
+                detail={detail}
+                toc={detail.toc}
+                titleOf={titleOf}
+                value={position?.progress ?? 0}
+                onSelect={(progress) => {
+                  remember();
+                  void engine.current?.goToProgress(progress);
+                }}
+              />
+              <div className="reader-tools">{(["contents", "notes", "chapter", "ask"] as const).map(tool)}</div>
+            </footer>
+          </>
+        )}
+
+        {history.length > 0 && turnsAfterJump < 5 && !popup && (
+          <button type="button" className="reader-return" onClick={goBack}>
+            <Icon name="returning" />
+            {text.goBack}
+          </button>
+        )}
+        {message && (
+          <button type="button" className="reader-toast" role="alert" onClick={() => setMessage(undefined)}>
+            {message}
+          </button>
+        )}
+
+        {popup?.type === "selection" && (
+          <SelectionMenu
+            anchor={popup.anchor}
+            onColor={(color) => saveHighlight(popup.place, color, "")}
+            onNote={() => setPopup({ ...popup, type: "note" })}
+            onCopy={() => copy(popup.place)}
+            onAsk={() => ask(popup.place)}
+          />
+        )}
+        {popup?.type === "highlight" && chosen && (
+          <SelectionMenu
+            anchor={popup.anchor}
+            highlight={chosen}
+            onColor={(color) => saveHighlight(chosen.place, color, chosen.note, chosen.id)}
+            onNote={() => setPopup({ type: "note", place: chosen.place, highlight: chosen, anchor: popup.anchor })}
+            onCopy={() => copy(chosen.place)}
+            onAsk={() => ask(chosen.place)}
+            onRemove={() => remove("highlight", chosen.id)}
+          />
+        )}
+        {popup?.type === "note" && (
+          <NoteEditor
+            anchor={popup.anchor}
+            note={popup.highlight?.note ?? ""}
+            color={popup.highlight?.color ?? lastColor.current}
+            onSave={(note, color) => saveHighlight(popup.place, color, note, popup.highlight?.id)}
+            onCancel={() => setPopup(undefined)}
+          />
+        )}
+        {popup?.type === "footnote" && (
+          <Footnote
+            anchor={popup.anchor}
+            content={popup.content}
+            onGoTo={
+              popup.target &&
+              (() => {
+                const { target } = popup;
+                setPopup(undefined);
+                if (target) jump(target);
+              })
+            }
+          />
+        )}
+        {popup?.type === "image" && <ImageZoom {...popup} onClose={() => setPopup(undefined)} />}
+        {popup?.type === "link" && (
+          <ExternalLink
+            href={popup.href}
+            onClose={() => setPopup(undefined)}
+            onOpen={() => {
+              setPopup(undefined);
+              void attempt(() => openExternal(popup.href));
+            }}
+          />
+        )}
+      </div>
+
+      {panel && (
+        <>
+          <div className="reader-shade" onClick={() => setPanel(undefined)} aria-hidden="true" />
+          <aside className="reader-panel" aria-label={panelTitle}>
+            <header>
+              <h2>{panelTitle}</h2>
+              <button type="button" className="plain reader-icon" aria-label={text.close} onClick={() => setPanel(undefined)}>
+                <Icon name="close" />
+              </button>
+            </header>
+            <div className="reader-panel-body">
+              {panel === "contents" && <ContentsPanel entries={entries} current={current} onGoTo={jump} />}
+              {panel === "notes" && (
+                <NotesPanel
+                  detail={detail}
+                  highlights={highlights}
+                  bookmarks={bookmarks}
+                  titleOf={titleOf}
+                  onGoTo={jump}
+                  onRemove={remove}
+                />
+              )}
+              {panel === "search" && (
+                <SearchPanel
+                  bookId={bookId}
+                  state={search}
+                  onChange={setSearch}
+                  titleOf={titleOf}
+                  onGoTo={(place) => {
+                    setFound(place);
+                    jump(place);
+                  }}
+                />
+              )}
+              {panel === "layout" && <LayoutPanel />}
+              {panel === "ask" && <AskPanel bookId={bookId} place={asked} onGoTo={jump} />}
+              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={unit} onGoTo={jump} />}
+            </div>
+          </aside>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ProgressBar(props: {
+  detail: BookDetail;
+  toc: TocItem[];
+  value: number;
+  titleOf: (place: Place) => string;
+  onSelect: (progress: number) => void;
+}) {
+  const text = useText(texts);
+  const { detail, toc, titleOf, value, onSelect } = props;
+  const [dragged, setDragged] = useState<number>();
+  const { starts, total } = useMemo(() => {
+    const starts = new Map<string, number>();
+    let total = 0;
+    for (const unit of detail.units) {
+      starts.set(unit.unit, total);
+      total += unit.length;
+    }
+    return { starts, total: Math.max(1, total) };
+  }, [detail]);
+  const marks = useMemo(() => {
+    // Books with one part have their chapters one level lower.
+    const chapters = toc.length === 1 && toc[0]?.children.length ? toc[0].children : toc;
+    const all = chapters.map((item) => ((starts.get(item.unit) ?? 0) + item.start) / total);
+    // Marks closer than half a percent look like a gray line.
+    return all.filter((mark, index) => mark > 0 && mark - (all[index - 1] ?? 0) > 0.005);
+  }, [toc, starts, total]);
+  const shown = dragged ?? value;
+
+  const titleAt = (progress: number) => {
+    const target = Math.min(total - 1, progress * total);
+    let found = detail.units[0];
+    for (const unit of detail.units) if ((starts.get(unit.unit) ?? 0) <= target) found = unit;
+    if (!found) return "";
+    return titleOf({ unit: found.unit, start: target - (starts.get(found.unit) ?? 0), end: 0, quote: "" });
+  };
+  const select = () => {
+    if (dragged === undefined) return;
+    onSelect(dragged);
+    setDragged(undefined);
+  };
+
+  return (
+    <div className="reader-progress" dir={detail.direction}>
+      <div className="reader-progress-title small">
+        <span>{titleAt(shown)}</span>
+        <span>{Math.round(shown * 100)}%</span>
+      </div>
+      <div className="reader-progress-line" style={{ ["--value" as string]: shown }}>
+        {marks.map((mark) => (
+          <i key={mark} style={{ insetInlineStart: `${mark * 100}%` }} />
+        ))}
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.001}
+          value={shown}
+          aria-label={text.progress}
+          aria-valuetext={`${titleAt(shown)} ${Math.round(shown * 100)}%`}
+          onChange={(event) => setDragged(Number(event.target.value))}
+          onPointerUp={select}
+          onKeyUp={select}
+          onBlur={select}
+        />
+      </div>
+    </div>
+  );
 }

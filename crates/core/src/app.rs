@@ -31,8 +31,6 @@ pub struct Config {
     pub computer: bool,
     /// `true` keeps secrets in the key store of the system. Tests use `false`, which keeps them in a file.
     pub key_store: bool,
-    /// Replaces Project Gutenberg and Open Library. Only for tests with a local server.
-    pub online: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

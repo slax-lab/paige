@@ -1,0 +1,48 @@
+const zh = {
+  language: "语言",
+  languages: { zh: "中文", en: "English" },
+  appearance: "外观",
+  themes: { system: "跟随系统", light: "浅色", dark: "深色", eink: "墨水屏" },
+  themeNote: { eink: "只用黑白，没有动画，适合电子纸屏幕。" },
+  catalogs: "书库",
+  catalogsNote: "在“找书”里搜索和下载这些书库的书。书库会出现在你的其他设备上，密码不会。",
+  noCatalogs: "还没有添加书库。",
+  addCatalog: "添加书库",
+  edit: (name: string) => `修改“${name}”`,
+  remove: (name: string) => `删除“${name}”`,
+  editShort: "修改",
+  removeShort: "删除",
+  withPassword: "已保存密码",
+  about: "关于",
+  app: "小舒 Paige",
+  version: (version: string) => `版本 ${version}`,
+  services: "公版书来自 Project Gutenberg，书的信息来自 Open Library。",
+  licences: "使用的开源软件",
+  licencesNote: "小舒使用下面这些开源软件。感谢它们的作者。",
+};
+
+const en: typeof zh = {
+  language: "Language",
+  languages: { zh: "中文", en: "English" },
+  appearance: "Appearance",
+  themes: { system: "Same as system", light: "Light", dark: "Dark", eink: "E-ink" },
+  themeNote: { eink: "Only black and white and no motion, for electronic paper." },
+  catalogs: "Book catalogs",
+  catalogsNote:
+    "Search and download from these catalogs in “Find books”. The catalogs appear on your other devices. The passwords do not.",
+  noCatalogs: "You have no catalogs yet.",
+  addCatalog: "Add a catalog",
+  edit: (name) => `Edit “${name}”`,
+  remove: (name) => `Delete “${name}”`,
+  editShort: "Edit",
+  removeShort: "Delete",
+  withPassword: "Password saved",
+  about: "About",
+  app: "Paige 小舒",
+  version: (version) => `Version ${version}`,
+  services: "Free books come from Project Gutenberg. Book information comes from Open Library.",
+  licences: "Open-source software",
+  licencesNote: "Paige uses this open-source software. Thank you to its authors.",
+};
+
+export const texts = { zh, en };

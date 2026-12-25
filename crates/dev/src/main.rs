@@ -52,10 +52,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         computer,
         key_store: false,
-        online: std::env::var("PAIGE_ONLINE").ok(),
     })?;
 
     app.use_stand_ins(StandIns {
+        online: std::env::var("PAIGE_ONLINE").ok(),
         programs: Some(std::env::var_os("PAIGE_PROGRAMS").unwrap_or_default().into()),
         anthropic: std::env::var("PAIGE_ANTHROPIC").ok(),
         packs: std::env::var_os("PAIGE_PACKS").map(Into::into),
