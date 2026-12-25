@@ -342,8 +342,39 @@ function OpenBook(props: {
     };
   }, [bookId]);
 
-  const continueNote = async (draft: NoteDraft) => {
+  /** The highlights that the user deleted in this opening of the book. */
+  const deleted = useRef(new Set<string>());
+  // The undo of a deletion also brings the offer back.
+  const offers = unsaved.filter(({ id, note }) => {
+    const current = highlights.find((item) => item.id === id);
+    return current ? current.note !== note.trim() : !id || !deleted.current.has(id);
+  });
+
+  const isAt = (draft: NoteDraft, place: Place) => samePlace(draft.place, place) && draft.place.end === place.end;
+  const draftOf = ({ place, highlight }: Popup & { type: "note" }, note: string, color: HighlightColor): NoteDraft => {
+    const saved = highlight && { note: highlight.note, color: highlight.color };
+    return { id: highlight?.id, place, color, note, saved };
+  };
+
+  /** Opens the editor. It continues the unsaved text for this place, so no offer stays that could replace a newer note later. */
+  const editNote = (place: Place, anchor: Anchor, highlight?: Highlight) => {
+    const draft = unsaved.find((item) => (highlight && item.id === highlight.id) || isAt(item, place));
+    if (!draft) return setPopup({ type: "note", place, highlight, anchor });
     setUnsaved((old) => old.filter((item) => item !== draft));
+    const { note, color, saved } = draft;
+    // The note can change after the user wrote this text, for example on another device. Then the user sees both texts.
+    const newer = highlight?.note && highlight.note !== saved?.note && highlight.note !== note.trim();
+    setPopup({
+      type: "note",
+      place,
+      highlight,
+      anchor,
+      draft: newer ? `${highlight.note}\n\n${note}` : note,
+      color: highlight && color === saved?.color ? highlight.color : color,
+    });
+  };
+
+  const continueNote = async (draft: NoteDraft) => {
     setBars(false);
     if (phone()) setPanel(undefined);
     if (!engine.current?.boxOf(draft.place)) {
@@ -355,8 +386,7 @@ function OpenBook(props: {
     const middle = { left: frame.left, right: frame.right, top: frame.top + frame.height / 2, bottom: frame.top + frame.height / 2 };
     // Another device can delete the highlight. Then the note becomes a new one.
     const highlight = highlights.find((item) => item.id === draft.id);
-    const anchor = engine.current?.boxOf(draft.place) ?? middle;
-    setPopup({ type: "note", place: draft.place, highlight, anchor, draft: draft.note, color: draft.color });
+    editNote(draft.place, engine.current?.boxOf(draft.place) ?? middle, highlight);
   };
 
   /** The user must never write a note again, so an error opens the editor with the text. */
@@ -368,16 +398,22 @@ function OpenBook(props: {
       .settled()
       .then(() => call("notes.saveHighlight", { id, bookId, place: from.place, color, note }))
       .then(
-        () => setMessage(undefined),
+        () => {
+          setMessage(undefined);
+          setUnsaved((old) => old.filter((item) => !isAt(item, from.place)));
+        },
         () => {
           setMessage(text.failed);
           setPopup({ ...from, draft: note, color, failed: true });
+          // The user can leave the editor now, and continue later.
+          if (note.trim()) setUnsaved((old) => [...old.filter((item) => !isAt(item, from.place)), draftOf(from, note, color)]);
         },
       );
   };
 
   const remove = (kind: "highlight" | "bookmark", id: string) => {
     setPopup(undefined);
+    deleted.current.add(id);
     void attempt(() => call("notes.delete", { kind, id }));
   };
 
@@ -390,6 +426,7 @@ function OpenBook(props: {
   };
   const removeInText = (item: Highlight) => {
     setPopup(undefined);
+    deleted.current.add(item.id);
     void attempt(async () => {
       await call("notes.delete", { kind: "highlight", id: item.id });
       offerUndo(item, false);
@@ -852,12 +889,12 @@ function OpenBook(props: {
               {text.elsewhere[1]}
             </button>
           )}
-          {position && notes.data && unsaved[0] && !elsewhere && !popup && (
-            <button type="button" className="reader-unsaved" onClick={() => unsaved[0] && void continueNote(unsaved[0])}>
+          {position && notes.data && offers[0] && !elsewhere && !popup && (
+            <button type="button" className="reader-unsaved" onClick={() => offers[0] && void continueNote(offers[0])}>
               {text.continueNote}
             </button>
           )}
-          {position && !bars && !panel && !popup && !returned && !elsewhere && !unsaved.length && (
+          {position && !bars && !panel && !popup && !returned && !elsewhere && !offers.length && (
             <ChapterHint
               pack={pack.data}
               unit={unit}
@@ -887,7 +924,7 @@ function OpenBook(props: {
           <SelectionMenu
             anchor={popup.anchor}
             onColor={(color) => saveHighlight(popup.place, color, "")}
-            onNote={() => setPopup({ ...popup, type: "note" })}
+            onNote={() => editNote(popup.place, popup.anchor)}
             onCopy={() => copy(popup.place)}
             onAsk={() => ask(popup.place)}
           />
@@ -897,7 +934,7 @@ function OpenBook(props: {
             anchor={popup.anchor}
             highlight={chosen}
             onColor={(color) => saveHighlight(chosen.place, color, chosen.note, chosen.id)}
-            onNote={() => setPopup({ type: "note", place: chosen.place, highlight: chosen, anchor: popup.anchor })}
+            onNote={() => editNote(chosen.place, popup.anchor, chosen)}
             onCopy={() => copy(chosen.place)}
             onAsk={() => ask(chosen.place)}
             onRemove={() => removeInText(chosen)}
@@ -912,7 +949,11 @@ function OpenBook(props: {
             failed={popup.failed}
             color={popup.color ?? popup.highlight?.color ?? lastColor.current}
             savedColor={popup.highlight?.color}
-            onDraft={(note, color) => drafts.keep({ id: popup.highlight?.id, place: popup.place, color, note })}
+            onDraft={(note, color) => {
+              // The core replaces the old text for this place, or removes it.
+              setUnsaved((old) => old.filter((item) => !isAt(item, popup.place)));
+              drafts.keep(draftOf(popup, note, color));
+            }}
             onSave={(note, color) => saveNote(popup, note, color)}
             onClose={() => setPopup(undefined)}
           />

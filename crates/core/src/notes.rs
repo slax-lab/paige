@@ -61,6 +61,15 @@ struct Draft {
     place: Place,
     color: Color,
     note: String,
+    /// The highlight when the user started to write. The interface compares it with the current one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    saved: Option<Saved>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Saved {
+    color: Color,
+    note: String,
 }
 
 impl Draft {
@@ -342,6 +351,14 @@ mod tests {
         draft("b2", 1, "四").await;
         assert_eq!(texts("b1").await, ["一二 ", "三"]);
         assert_eq!(app.store().unwrap().changes(0, 100).unwrap(), synced);
+
+        let old = json!({ "note": "旧", "color": "green" });
+        let mut other = json!({ "bookId": "b1", "place": place(5, 7), "color": "pink", "note": "新", "saved": old });
+        app.call("notes.saveDraft", other.clone()).await.unwrap();
+        let list = app.call("notes.drafts", json!({ "bookId": "b1" })).await.unwrap();
+        assert_eq!(list[2]["saved"], old);
+        other["note"] = json!("");
+        app.call("notes.saveDraft", other).await.unwrap();
 
         // A highlight without the note does not save the text.
         save(&app, "b1", None, "").await.unwrap();

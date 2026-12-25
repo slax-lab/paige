@@ -124,6 +124,8 @@ export interface NoteDraft {
   place: Place;
   color: HighlightColor;
   note: string;
+  /** The highlight when the user started to write. A difference to the current one means that the note changed after that. */
+  saved?: { note: string; color: HighlightColor };
 }
 
 export interface Bookmark {
