@@ -20,17 +20,17 @@ export const press = (app, key) =>
   app.evaluate(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true })), 1)`);
 
 /** Signs in on the real page. A new user starts in the middle of a book. */
-export async function signIn(app, server) {
+export async function signIn(app, server, email = EMAIL) {
   await app.wait(`!!document.querySelector(".account-server")`);
   await app.evaluate(`(document.querySelector(".account-server").open = true, 1)`);
   await app.wait(`!!document.querySelector(".account-server input").value`);
   await fill(app, ".account-server input", server.url);
   await click(app, ".account-server button[type=submit]");
   await app.wait(`!!document.querySelector(".account-server [role=status]")`);
-  await fill(app, "input[type=email]", EMAIL);
+  await fill(app, "input[type=email]", email);
   await click(app, ".account-card form button[type=submit]");
   await app.wait(`!document.querySelector("input[type=email]") && !!document.querySelector(".account-card form input")`);
-  await fill(app, ".account-card form input", await server.code(EMAIL));
+  await fill(app, ".account-card form input", await server.code(email));
   await app.wait(`${foot}?.includes("%")`);
   console.log("ok sign-in, and the first book opens in the middle");
 }

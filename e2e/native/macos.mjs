@@ -2,13 +2,14 @@
 // `npx tauri build --debug --features e2e --bundles app`. It also needs `cargo build -p paige-server`.
 // The screen can be locked.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { connect, freePort, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs";
+import { checkSecrets } from "./secrets.mjs";
 import { startServer } from "./server.mjs";
 import { checkShell, receiveFiles } from "./shell.mjs";
 
@@ -122,6 +123,26 @@ try {
   await checkTables(app);
   await snapshot("table.png");
   await quit();
+
+  // The real key store of this Mac. The check uses only the entries of its own account and removes them.
+  const entry = (...names) => spawnSync("security", ["find-generic-password", "-s", "Paige", ...names], { stdio: "ignore" }).status === 0;
+  if (entry()) {
+    console.log("SKIPPED the key store: this Mac has entries of a real Paige");
+  } else {
+    fs.rmSync(path.join(work, "account"), { recursive: true });
+    try {
+      start("account", { PAIGE_KEY_STORE: "1" });
+      await drawFrames();
+      await signIn(app, server, "keys@example.com");
+      await quit();
+      start("account", { PAIGE_KEY_STORE: "1" });
+      await drawFrames();
+      await checkSecrets(app, path.join(work, "account"), (name) => entry("-a", name));
+      await quit();
+    } finally {
+      while (entry()) execFileSync("security", ["delete-generic-password", "-s", "Paige"], { stdio: "ignore" });
+    }
+  }
   server.stop();
 } finally {
   running.kill();

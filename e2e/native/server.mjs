@@ -22,6 +22,7 @@ export async function startServer(directory, program = path.join(import.meta.dir
   });
   async function code(email) {
     for (let i = 0; i < 50 && !codes.has(email); i++) await sleep(200);
+    if (!codes.has(email)) throw new Error("the server sent no code");
     return codes.get(email);
   }
   return { url, port: Number(new URL(url).port), code, stop: () => running.kill() };

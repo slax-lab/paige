@@ -42,7 +42,8 @@ export async function launch(driver, capabilities, environment) {
       if (last && !(last instanceof Error)) return last;
       await sleep(200);
     }
-    throw new Error(`no result in time: ${source} (${last})`);
+    const page = await evaluate("document.body.innerText.slice(0, 500)").catch(String);
+    throw new Error(`no result in time: ${source} (${last})\nThe page shows: ${page}`);
   }
   /** Clicks the first button or link with one of these texts. */
   const click = (...texts) =>
