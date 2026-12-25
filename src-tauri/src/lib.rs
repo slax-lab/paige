@@ -153,7 +153,6 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
         computer: cfg!(desktop),
         // Tests must not touch the key store of the user.
         key_store: test_data().is_none(),
-        online: None,
     };
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
