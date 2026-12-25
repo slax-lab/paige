@@ -145,7 +145,7 @@ export type AiSource =
 /** Who answers: this computer, another computer of the account, the trial quota, or nobody now. */
 export interface AiRoute {
   via: "local" | "computer" | "trial" | "none";
-  /** The name of the service or the computer. */
+  /** The name of the service or the computer. With `none`, a computer that is online but has no AI. */
   name?: string;
   trialLeft?: number;
 }

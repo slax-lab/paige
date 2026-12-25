@@ -19,7 +19,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
     const name = url.split("/").at(-1) ?? "";
     calls.push([name, JSON.parse(init.body)]);
-    const reply = name === "ai.questions" ? questions : (replies[name] ?? null);
+    const saved = replies[name] ?? null;
+    const reply = name === "ai.questions" ? questions : typeof saved === "function" ? await saved() : saved;
     const failed = !!reply && typeof reply === "object" && "code" in reply;
     return Response.json(reply, { status: failed ? 400 : 200 });
   });
@@ -89,6 +90,11 @@ test("the panel tells where the question goes", async () => {
     [{ via: "computer", name: "书房" }, false, "问题由你的电脑“书房”回答"],
     [{ via: "trial", trialLeft: 3 }, false, "问题发给小舒的试用服务，还可以问 3 次"],
     [{ via: "none" }, false, "现在没有电脑在线。问题会先排队，电脑上线后回答。"],
+    [
+      { via: "none", name: "书房" },
+      false,
+      "你的电脑“书房”在线，但还没有选择 AI。请在那台电脑的“设置”里选择，问题会先排队。",
+    ],
     [{ via: "none" }, true, "这台电脑还没有选择 AI。可以在“设置”里选择，问题会先排队。"],
   ] as const) {
     replies["ai.route"] = route;
@@ -97,6 +103,37 @@ test("the panel tells where the question goes", async () => {
     await screen.findByText(expected);
     cleanup();
   }
+});
+
+test("a waiting question says why it waits, and follows the computer", async () => {
+  questions = [{ id: "w", bookId: "b", question: "？", answer: "", status: "queued", createdAt: 1 }];
+  replies["ai.sources"] = { computer: false };
+  replies["ai.route"] = { via: "none" };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("在排队。现在没有电脑在线，电脑上线后会回答。答案会出现在这里。");
+  await listening();
+  for (const [route, expected] of [
+    [{ via: "none", name: "书房" }, "在排队。你的电脑“书房”在线，但还没有选择 AI。选好以后会回答。"],
+    [{ via: "computer", name: "书房" }, "在排队。你的电脑“书房”已经在线，很快会回答。"],
+  ] as const) {
+    replies["ai.route"] = route;
+    act(() => send("sync.changed", { status: "idle" }));
+    await screen.findByText(expected);
+  }
+});
+
+test("many events make one request for the route at a time", async () => {
+  const answers: (() => void)[] = [];
+  replies["ai.route"] = () => new Promise((resolve) => answers.push(() => resolve({ via: "none" })));
+  replies["ai.sources"] = { computer: false };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await listening();
+  for (let count = 0; count < 5; count++) act(() => send("sync.changed", { status: "offline" }));
+  expect(answers).toHaveLength(1);
+  // The first answer appears, although an event came in the meantime. One more request then gets the news.
+  answers[0]?.();
+  await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。");
+  await waitFor(() => expect(answers).toHaveLength(2));
 });
 
 test("each state of a question has its own action", async () => {
@@ -110,7 +147,7 @@ test("each state of a question has its own action", async () => {
   render(<AskPanel bookId="b" onGoTo={onGoTo} />);
   await screen.findByText("额度用完了。请等额度恢复，或换一个 AI。");
   screen.getByText("已停止。");
-  screen.getByText("在排队。电脑上线后会回答，答案会出现在这里。");
+  await screen.findByText("在排队。这台电脑很快会回答。");
   fireEvent.click(screen.getAllByRole("button", { name: "再问一次" })[0] as HTMLElement);
   await waitFor(() => expect(calls).toContainEqual(["ai.retry", { id: "f" }]));
   fireEvent.click(screen.getAllByRole("button", { name: "银线" })[0] as HTMLElement);

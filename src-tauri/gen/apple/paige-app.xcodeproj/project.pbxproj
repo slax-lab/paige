@@ -10,6 +10,7 @@
 		0684AF53426235C66271DC4D /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = FCBADFDBE0607164FB1C886A /* QuartzCore.framework */; };
 		1F25456AC844654738179202 /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B201775CAF2769C235E36CA /* libapp.a */; };
 		2345D1B690701D036552FA1B /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C32815BBB01C081FA394DC4B /* WebKit.framework */; };
+		40D0DBB9AEB406E8FCBB7F82 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5E4E38FE12F421D17F9FBE93 /* SystemConfiguration.framework */; };
 		8F3A3D0A1C2F1E67E5F2F4AB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D867F0F3B038521EEBCC79BD /* Assets.xcassets */; };
 		8FDF78C11B95A7ED59B1AACA /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 006FB7C05BAD7B09C913D2E7 /* InfoPlist.strings */; };
 		901CFF08F3AA22BD270386A0 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A774931467AF9A88A0698991 /* LaunchScreen.storyboard */; };
@@ -20,6 +21,7 @@
 		DE075442383491CDC1998AF4 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9BEA7530297E099F0BD2E4B7 /* UIKit.framework */; };
 		EA3BE012A8D745EDA2F0BC0F /* assets in Resources */ = {isa = PBXBuildFile; fileRef = EB8011DF801B424DFB1B3FCD /* assets */; };
 		F649F8141A6EC0E086FE664F /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = D961E623AF6F6E2D5D8CAA04 /* main.mm */; };
+		F93A5C857F131844464AD374 /* libresolv.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = 5D2AEF728E76EA240176BEF5 /* libresolv.tbd */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -29,7 +31,9 @@
 		40F6331AE0047C3C2E098682 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		46C3E9BD36ABBC35A4C3DB4C /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		5C4F5CC1F53EAC1B1D9F6DD9 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		5D2AEF728E76EA240176BEF5 /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
 		5E3B9BC62D19D91A1C59B9E1 /* paige-app_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "paige-app_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		5E4E38FE12F421D17F9FBE93 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 		69D94E7797E4A734FDCC9FDE /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		70F8469B2E09B7537DD31711 /* desktop.rs */ = {isa = PBXFileReference; path = desktop.rs; sourceTree = "<group>"; };
 		72C21A7C46E122ABF86E4674 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
@@ -60,6 +64,8 @@
 				A2C50012F8D31350B7011CA9 /* MetalKit.framework in Frameworks */,
 				0684AF53426235C66271DC4D /* QuartzCore.framework in Frameworks */,
 				B013810DFC67E13B22A4AA47 /* Security.framework in Frameworks */,
+				40D0DBB9AEB406E8FCBB7F82 /* SystemConfiguration.framework in Frameworks */,
+				F93A5C857F131844464AD374 /* libresolv.tbd in Frameworks */,
 				DE075442383491CDC1998AF4 /* UIKit.framework in Frameworks */,
 				2345D1B690701D036552FA1B /* WebKit.framework in Frameworks */,
 			);
@@ -134,10 +140,12 @@
 			children = (
 				E845F8FF2CA1188348843561 /* CoreGraphics.framework */,
 				2B201775CAF2769C235E36CA /* libapp.a */,
+				5D2AEF728E76EA240176BEF5 /* libresolv.tbd */,
 				A25048AFAF21132E11576B1B /* Metal.framework */,
 				46C3E9BD36ABBC35A4C3DB4C /* MetalKit.framework */,
 				FCBADFDBE0607164FB1C886A /* QuartzCore.framework */,
 				72C21A7C46E122ABF86E4674 /* Security.framework */,
+				5E4E38FE12F421D17F9FBE93 /* SystemConfiguration.framework */,
 				9BEA7530297E099F0BD2E4B7 /* UIKit.framework */,
 				C32815BBB01C081FA394DC4B /* WebKit.framework */,
 			);

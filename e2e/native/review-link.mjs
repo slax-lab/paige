@@ -21,6 +21,10 @@ try {
     .invoke("plugin:opener|open_url", { url: "http://127.0.0.1:9/" }).then(() => "opened", (error) => String(error))`);
   assert.equal(result, "opened");
   console.log("ok a web link opens");
+  const refused = await app.run(`return await window.__TAURI_INTERNALS__
+    .invoke("plugin:opener|open_url", { url: "file:///etc/hosts" }).then(() => "opened", (error) => String(error))`);
+  assert.match(refused, /not allowed/i);
+  console.log("ok a file link does not open");
 } finally {
   running.kill();
   fs.rmSync(work, { recursive: true, force: true });
