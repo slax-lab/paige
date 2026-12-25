@@ -1,6 +1,6 @@
 // A small WebDriver client. It gives the same functions as app.mjs, but it needs no test build.
 // The Linux check uses it with WebKitWebDriver.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { freePort, sleep } from "./app.mjs";
 
@@ -49,9 +49,19 @@ export async function launch(driver, capabilities, environment) {
   const click = (...texts) =>
     wait(`(() => { const found = [...document.querySelectorAll("button, a, [role=button]")].find((item) => ${JSON.stringify(texts)}.some((text) => (item.textContent + " " + item.ariaLabel).includes(text))); found?.click(); return !!found })()`);
   const snapshot = async (file) => fs.writeFileSync(file, Buffer.from(await send("GET", `${session}/screenshot`), "base64"));
+  /**
+   * Ends the app as its menu does. The driver answers before the app has ended, and once an app without a page stayed.
+   * So the app must end by itself before the driver ends.
+   */
   const quit = async () => {
+    const app = spawnSync("ps", ["-o", "pid=", "--ppid", String(running.pid)], { encoding: "utf8" }).stdout.trim().split("\n")[0];
+    const runs = () => app !== "" && fs.existsSync(`/proc/${app}`);
+    if (runs()) evaluate(`(window.__TAURI_INTERNALS__.invoke("call", { name: "shell.quit", args: {} }), 1)`).catch(() => {});
+    for (let i = 0; i < 40 && runs(); i++) await sleep(250);
+    const stays = runs();
     await send("DELETE", session).catch(() => {});
     running.kill();
+    if (stays) throw new Error(`the app ${app} did not quit`);
   };
   return { evaluate, run, wait, click, snapshot, quit };
 }

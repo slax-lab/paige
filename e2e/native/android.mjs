@@ -36,7 +36,10 @@ async function until(what, test) {
 /** Opens the running app again. `am start -W` can wait for ever here. */
 async function comeBack() {
   shell(`am start -n ${activity}`);
-  await until("the app is in front", front);
+  await until("the app is in front", front).catch((error) => {
+    screenshot("not-in-front.png");
+    throw new Error(`${error.message}; in front: ${resumed()}\n${shell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|Not Responding'")}`);
+  });
 }
 
 /** Puts a file into the downloads and returns its content URI, like a file manager does. */

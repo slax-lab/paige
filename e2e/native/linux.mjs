@@ -63,9 +63,20 @@ const window = () => {
     return "";
   }
 };
+/** The app can end or hang without any output, so this tells everything that the system knows. */
+function tell(pid) {
+  const print = (command) => console.log(spawnSync("sh", ["-c", command], { encoding: "utf8" }).stdout);
+  print("ps -eo pid,ppid,etimes,stat,wchan:24,args | cut -c1-160");
+  print(`for task in /proc/${pid}/task/*; do echo "$(cat $task/comm): $(cat $task/wchan)"; done 2>/dev/null`);
+  print("xdotool search --name '' 2>/dev/null | while read -r id; do echo \"window $id of $(xdotool getwindowpid $id): $(xdotool getwindowname $id)\"; done");
+  screen(path.join(out, "no-window.png"));
+}
 // The window of the app before this one can stay for a moment. It must not count as the window of the new app.
 for (let i = 0; i < 40 && window(); i++) await sleep(250);
-assert.equal(window(), "", "the window of the app before is gone");
+if (window()) {
+  tell(execFileSync("xdotool", ["getwindowpid", window().split("\n")[0]]).toString().trim());
+  assert.fail("the window of the app before is gone");
+}
 const first = spawn(binary, [], { env: { ...environment, RUST_BACKTRACE: "1" }, stdio: "inherit" });
 process.on("exit", () => first.kill());
 const ended = () => first.exitCode !== null || first.signalCode !== null;
@@ -75,13 +86,8 @@ for (let i = 0; i < 60 && !shown && !ended(); i++) {
   shown = window();
 }
 if (ended() || !shown) {
-  // The app can end or hang without any output, so this tells everything that the system knows.
-  const tell = (command) => spawnSync("sh", ["-c", command], { encoding: "utf8" }).stdout;
   console.log(ended() ? `the app ended with code ${first.exitCode}, signal ${first.signalCode}` : `the app ${first.pid} runs, but it shows no window`);
-  console.log(tell(`ps -eo pid,ppid,etimes,stat,wchan:24,args | cut -c1-160`));
-  console.log(tell(`for task in /proc/${first.pid}/task/*; do echo "$(cat $task/comm): $(cat $task/wchan)"; done 2>/dev/null`));
-  console.log("windows:", tell("xdotool search --name '' 2>/dev/null | while read -r id; do echo \"$id $(xdotool getwindowname $id)\"; done"));
-  screen(path.join(out, "no-window.png"));
+  tell(first.pid);
   assert.fail("the app shows its window");
 }
 await sleep(1000);
