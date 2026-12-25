@@ -305,6 +305,9 @@ fn identifier(root: &Node) -> String {
     found.or(all.first()).map(|node| node.text()).unwrap_or_default()
 }
 
+/// The shelf shows one line. A damaged file can have thousands.
+const MAX_AUTHORS: usize = 50;
+
 fn metadata(root: &Node) -> Metadata {
     let first = |name: &str| {
         root.all(name)
@@ -314,15 +317,18 @@ fn metadata(root: &Node) -> Metadata {
     };
     let language = first("language").unwrap_or_default();
     // EPUB 3 has the role in `<meta refines="#creator" property="role">aut</meta>`.
-    let metas = root.all("meta");
+    let mut roles: HashMap<&str, String> = HashMap::new();
+    for meta in root.all("meta") {
+        if let Some(id) = meta.attribute("refines").and_then(|target| target.strip_prefix('#'))
+            && meta.attribute("property") == Some("role")
+        {
+            roles.entry(id).or_insert_with(|| meta.text());
+        }
+    }
     let role = |node: &Node| {
-        let id = format!("#{}", node.attribute("id").unwrap_or("?"));
-        let refined = metas
-            .iter()
-            .find(|meta| meta.attribute("refines") == Some(&id) && meta.attribute("property") == Some("role"));
         node.attribute("role")
             .map(str::to_string)
-            .or_else(|| refined.map(|meta| meta.text()))
+            .or_else(|| roles.get(node.attribute("id")?).cloned())
     };
     let creators = root.all("creator");
     let authors: Vec<String> = creators
@@ -330,6 +336,7 @@ fn metadata(root: &Node) -> Metadata {
         .filter(|node| role(node).is_none_or(|role| role.is_empty() || role == "aut"))
         .map(|node| node.text())
         .filter(|name| !name.is_empty())
+        .take(MAX_AUTHORS)
         .collect();
     let separator = if language.to_ascii_lowercase().starts_with("zh") {
         "、"

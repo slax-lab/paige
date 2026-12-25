@@ -91,18 +91,18 @@ impl KeepRunning {
 }
 
 pub fn plugins(builder: Builder<Wry>) -> Builder<Wry> {
-    let builder = if crate::test_data().is_none() {
-        builder.plugin(tauri_plugin_single_instance::init(|handle, args, directory| {
-            open_arguments(handle, args.into_iter().skip(1), directory.into());
-            show(handle);
-        }))
-    } else {
-        builder
-    };
+    let builder = builder.on_menu_event(on_menu);
+    if crate::test_data().is_some() {
+        return builder;
+    }
+    let one_process = tauri_plugin_single_instance::init(|handle, args, directory| {
+        open_arguments(handle, args.into_iter().skip(1), directory.into());
+        show(handle);
+    });
     let window_state = tauri_plugin_window_state::Builder::default()
         .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
         .build();
-    builder.plugin(window_state).on_menu_event(on_menu)
+    builder.plugin(one_process).plugin(window_state)
 }
 
 /// The commands `shell.*`. The browser version does not have them.

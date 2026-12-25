@@ -37,8 +37,10 @@ impl Codes {
     /// Makes a new code. The old code of this address stops working.
     pub fn create(&mut self, email: &str, purpose: Purpose, pause: u64, now: u64) -> Result<String, Fault> {
         self.codes.retain(|_, code| now < code.sent_at + LIFE_MS);
-        if self.codes.get(email).is_some_and(|code| now < code.sent_at + pause) {
-            return Err(Fault::TOO_SOON);
+        if let Some(last) = self.codes.get(email).filter(|code| now < code.sent_at + pause) {
+            // `TOO_SOON` tells the user to take the last code, so that code must still work.
+            let works = last.tries < MAX_TRIES && last.purpose == purpose;
+            return Err(if works { Fault::TOO_SOON } else { Fault::NOT_YET });
         }
         if self.codes.len() >= MAX_ENTRIES || !self.sent.allow(email, MAX_PER_DAY, DAY_MS, now) {
             return Err(Fault::TOO_MANY);
@@ -178,7 +180,17 @@ mod tests {
         let mut codes = Codes::default();
         let code = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
         codes.check(EMAIL, Purpose::SignIn, &code, 1).unwrap();
-        assert_eq!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 2), Err(Fault::TOO_SOON));
+        // The last code is no help here, so the user must wait.
+        assert_eq!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 2), Err(Fault::NOT_YET));
+        assert!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, PAUSE_MS).is_ok());
+    }
+
+    #[test]
+    fn a_code_for_another_purpose_is_no_help() {
+        let mut codes = Codes::default();
+        codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
+        assert_eq!(codes.create(EMAIL, Purpose::Delete, PAUSE_MS, 1), Err(Fault::NOT_YET));
+        assert_eq!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 1), Err(Fault::TOO_SOON));
     }
 
     #[test]

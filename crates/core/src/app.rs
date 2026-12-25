@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,7 @@ struct Inner {
     ai: ai::State,
     learn: learn::State,
     sources: sources::State,
+    books: Mutex<()>,
     stand_ins: RwLock<Arc<StandIns>>,
 }
 
@@ -91,6 +92,7 @@ impl App {
                 ai: ai::State::default(),
                 learn: learn::State::default(),
                 sources: sources::State::default(),
+                books: Mutex::default(),
                 stand_ins: RwLock::default(),
             }),
             opening: None,
@@ -150,6 +152,12 @@ impl App {
 
     pub(crate) fn learn(&self) -> &learn::State {
         &self.inner.learn
+    }
+
+    /// Hold this during each change of a book record together with its file.
+    /// Otherwise an import and a delete at the same time leave a book without a file.
+    pub(crate) fn lock_books(&self) -> MutexGuard<'_, ()> {
+        self.inner.books.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn sources(&self) -> &sources::State {

@@ -35,6 +35,7 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
             .map(|byte| format!("{byte:02x}"))
             .collect();
         let id = &file[..32];
+        let _books = app.lock_books();
         let store = app.store()?;
         if default && store.is_known("book", id)? {
             return reply(book(app, id)?);

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png, sampleBook } from "./epub";
+import { select } from "./select";
 
 /** Opens a book and waits for its text. */
 async function openBook(page: Page, device: Device, title: string | RegExp = /呐喊/) {
@@ -52,21 +53,6 @@ function visibleText(page: Page): Promise<string> {
     }
     return text.trim();
   });
-}
-
-/** Selects the first visible copy of a text. The browser reports it in the same way as a selection by hand. */
-async function select(page: Page, text: string) {
-  await page.evaluate((wanted) => {
-    const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const index = (node as Text).data.indexOf(wanted);
-      const box = node.parentElement?.getBoundingClientRect();
-      if (index < 0 || !box || box.left < 0 || box.left > innerWidth) continue;
-      document.getSelection()?.setBaseAndExtent(node, index, node, index + wanted.length);
-      return;
-    }
-    throw new Error(`${wanted} is not on the page`);
-  }, text);
 }
 
 test("the pages show the whole text without gaps", async ({ page, device }) => {
@@ -581,6 +567,18 @@ test("a book font does not change the letters of the app", async ({ page, device
     getComputedStyle(document.documentElement).fontFamily + getComputedStyle(document.body).fontFamily,
   ]);
   expect(global.filter((name) => app.includes(name))).toEqual([]);
+});
+
+test("a book can use its own font under its private name", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const css = `@font-face{font-family:Mine;src:url(f.ttf)} @font-face{font-family:Other;src:url(g.ttf)} p{font-family:Mine,serif}`;
+  const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
+  await importBook(one, epub({ title: "字体", css, chapters, files: { "f.ttf": "x", "g.ttf": "y" } }));
+  await openBook(page, one, "字体");
+  // The file is not a font, so the browser reports an error. It asks only for a font that the text uses.
+  const fonts = () =>
+    page.evaluate(() => [...document.fonts].map((font) => `${font.family.replace(/["']/g, "")} ${font.status}`).sort());
+  await expect.poll(fonts).toEqual(["b-Mine error", "b-Other unloaded"]);
 });
 
 async function writeNote(page: Page, device: Device) {

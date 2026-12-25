@@ -1,3 +1,68 @@
 # 验收
 
-还没有开始。发布前按[规格](spec.md)第 13 节逐条填写证据。
+本页记录第一版的证据。状态有三种：
+
+- **已测**：自动测试在 Chromium 和 WebKit 里通过，使用真实的内核。
+- **待平台检查**：功能已有，还要在安装包里检查。
+- **未完成**：还有已知问题。
+
+测试名称对应 `e2e/*.spec.ts` 里的标题。本页在交付前更新一次。
+
+## 1. 功能清单
+
+| 功能 | 状态 | 证据 |
+| --- | --- | --- |
+| iOS、安卓、Windows、macOS、Linux | 待平台检查 | `packaging/`、`e2e/native/` |
+| 墨水屏：无动画、高对比 | 已测 | the settings change the language and the appearance |
+| 墨水屏：音量键翻页 | 待平台检查 | 页面已处理事件，需要在安卓上按键 |
+| 大书的性能 | 待平台检查 | 5.2 MB、102 万字的书：打开 267 毫秒，导入 36 毫秒，搜索 13 毫秒，翻页中位数 5 毫秒。电脑很忙时，最慢的一次翻页是 52 毫秒，要在空闲时重测 |
+| 界面中文、英文 | 已测 | the settings change the language and the appearance |
+| 导入：文件、拖拽 | 已测 | imports many files；takes files from a drop and from the system |
+| 导入：系统分享、打开方式 | 待平台检查 | 安卓和 iOS 已声明文件类型 |
+| 书架：封面、最近阅读、进度 | 已测 | searches, sorts and groups books |
+| 分组、搜索、排序、删除 | 已测 | searches, sorts and groups books；deletes books only after a confirmation |
+| Project Gutenberg | 已测 | finds a book at Project Gutenberg；另用真实服务手工核对一次 |
+| 书籍信息 | 已测 | looks up a book and replaces only the selected parts |
+| OPDS 书源 | 已测 | adds a catalog with a password |
+| 字体、字号、行距、边距 | 已测 | the place stays when the window, the text size and the mode change |
+| 日间、夜间、护眼 | 已测 | 主题：白、深色、米黄、墨水屏 |
+| 翻页、滚动 | 已测 | all ways to turn a page work；scroll mode continues over the chapters |
+| 中文标点、避头尾 | 已测 | quotation marks are wide in Chinese；旧系统的 WebView 可能不挤压标点 |
+| 图片放大、表格、代码 | 已测 | nothing on a narrow page is wider than the page |
+| 目录、进度条、回到原处 | 已测 | contents, search and bookmarks lead to the text；the progress bar moves through the book |
+| 记住位置 | 未完成 | the book opens at the last place；在一台设备上打开书，会覆盖另一台设备更新的位置 |
+| 书内搜索 | 已测 | contents, search and bookmarks lead to the text |
+| 脚注弹出 | 已测 | footnotes open next to the text |
+| 书签 | 已测 | contents, search and bookmarks lead to the text |
+| 划线、批注 | 已测 | highlights and notes are saved；a click on the page does not lose the text of a note |
+| 笔记汇总 | 已测 | the notes of all books are in one place and open the book |
+| 邮箱验证码登录 | 已测 | a new user signs in with a code from the mail；真实邮件服务没有测试 |
+| 新设备由电脑批准 | 已测 | a computer approves a new device without the settings |
+| 多设备同步 | 未完成 | books and notes go in both directions；被移除的设备可能保留旧连接 |
+| 电脑提供 AI 和同步 | 已测 | the computer answers a question from the phone |
+| 在外面连接家里的电脑 | 待平台检查 | 使用 iroh，还没有在真实网络上测试 |
+| 没有网络也能读书 | 已测 | the app opens without the account server；edits without a connection meet later |
+| 注销账号 | 未完成 | a deleted account leaves nothing on this device；断网注销失败后可能丢失本机数据 |
+| 选中文字提问 | 已测 | the user selects text in the book and asks about it；`claude` 和 `codex` 各用真实账号核对过 |
+| 手机用文字提问 | 已测 | the computer answers a question from the phone；a question on a phone without a computer waits |
+| 问答有记录，关联原文 | 未完成 | 换账号后，下一个用户能看到没有发出的问题 |
+| 试用额度 | 已测 | 内核测试；浏览器测试还没有写 |
+| 官方内容包的前情提要 | 已测 | the recap waits before a chapter |
+| 出题和安排 | 未完成 | exercises appear after a chapter, come back later；“再做一次”不显示题目 |
+| 学习记录 | 已测 | the panel of a chapter shows the recap, the ideas and the exercises |
+
+表里的行数多于清单的 36 项，因为有的功能需要分开检查。
+
+## 2. 规格第 13 节
+
+交付前逐条填写。
+
+## 3. 内容包
+
+3 个内容包共 192 道题。337 处引文由内核核对位置。另一位读者读完全部题目，没有发现错误答案。其中发现的 3 处引文差异已改正，`packs/build/check.mjs` 现在也检查文字里的引文。
+
+## 4. 没有验证的部分
+
+- 真实的邮件服务、试用额度背后的真实模型服务。
+- 两个不同网络之间的同步。
+- 真实的手机和墨水屏设备。
