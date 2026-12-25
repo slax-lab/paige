@@ -48,7 +48,7 @@
 | 问答有记录，关联原文 | 已测 | the notes of all books are in one place and open the book；换账号后看不到上一个用户没有发出的问题 |
 | 试用额度 | 已测 | 浏览器测试使用真实的账号服务和模型服务的替身 |
 | 官方内容包的前情提要 | 已测 | the recap waits before a chapter |
-| 出题和安排 | 未完成 | exercises appear after a chapter, come back later；“再做一次”不显示题目 |
+| 出题和安排 | 已测 | exercises appear after a chapter, come back later；a new practice starts with its first exercise |
 | 学习记录 | 已测 | the panel of a chapter shows the recap, the ideas and the exercises |
 
 表里的行数多于清单的 36 项，因为有的功能需要分开检查。
