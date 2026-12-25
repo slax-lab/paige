@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Collects the licences of all Rust and npm parts in the app. The interface shows them on the about page.
+// Collects the licences of all Rust, npm, Java and Kotlin parts in the app. The interface shows them on the about page.
 // vite.config.ts runs this for each build, so a part with a licence that is not on the list stops the build.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -109,6 +109,11 @@ function npmParts() {
     });
 }
 
+/** The Java and Kotlin parts of the Android app. scripts/licences-android.mjs writes the list. */
+function androidParts() {
+  return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "licences/android.json"), "utf8"));
+}
+
 /** Two parts that no list of packages has: they come with the compiler and inside of libsqlite3-sys. */
 function otherParts() {
   const rust = { name: "Rust standard library", licence: "MIT OR Apache-2.0", source: "https://github.com/rust-lang/rust" };
@@ -124,7 +129,8 @@ const standard = (id) => path.join(import.meta.dirname, "licences", `${id}.txt`)
 const isLicence = (name) => /^(un)?licen[cs]e|^copying|^notice|^copyright/i.test(name) && !name.endsWith(".spdx");
 
 /** The licence files of the part. A part without a file gets the standard text of its licence. */
-function readTexts({ name, licence, authors, directory }) {
+function readTexts({ name, licence, authors, directory, notices }) {
+  if (notices) return [fs.readFileSync(standard("Apache-2.0"), "utf8"), ...notices];
   const files = fs
     .readdirSync(directory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && isLicence(entry.name))
@@ -143,7 +149,7 @@ function readTexts({ name, licence, authors, directory }) {
 
 /** Returns the parts, and each different text once. */
 export function collect() {
-  const parts = [...rustParts(), ...npmParts()];
+  const parts = [...rustParts(), ...npmParts(), ...androidParts()];
   const refused = parts.filter(({ licence }) => !choose(licence ?? ""));
   if (refused.length > 0) {
     const lines = refused.map(({ name, version, licence }) => `  ${name} ${version}: ${licence ?? "no licence"}`);
