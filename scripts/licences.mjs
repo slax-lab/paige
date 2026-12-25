@@ -12,6 +12,8 @@ export const allowed = [
   "0BSD",
   "Apache-2.0",
   "BSD-3-Clause",
+  // For the list of root certificates in webpki-roots. It covers data, and it only asks to pass on its text.
+  "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
   // MPL-2.0 covers only its own files: we use them without changes, and the about page links to their source.
