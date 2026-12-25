@@ -14,10 +14,10 @@ import { licences } from "./licences";
 import "./settings.css";
 import { texts } from "./text";
 
-export function Settings(_props: { account: AccountState }) {
+export function Settings({ account }: { account: AccountState }) {
   return (
     <div className="settings">
-      <AccountSettings />
+      <AccountSettings account={account} />
       <AiSettings />
       <Catalogs />
       <Appearance />

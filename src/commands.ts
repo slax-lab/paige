@@ -307,5 +307,7 @@ export interface Events {
   /** `text` is the whole answer so far. */
   "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
   "account.changed": AccountState;
+  /** The list of `account.devices` changed. */
+  "devices.changed": null;
   "sync.changed": SyncState;
 }

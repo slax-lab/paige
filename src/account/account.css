@@ -1,0 +1,142 @@
+.account-page {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  min-height: 100%;
+  padding: calc(var(--gap-5) + env(safe-area-inset-top)) var(--gap-4) calc(var(--gap-5) + env(safe-area-inset-bottom));
+}
+
+.account-card,
+.account-card form {
+  display: grid;
+  gap: var(--gap-4);
+  width: 100%;
+  min-width: 0;
+}
+
+.account-card {
+  max-width: 380px;
+  overflow-wrap: anywhere;
+}
+
+.account-brand {
+  color: var(--moss);
+  font: 600 var(--text-large) / 1.4 var(--serif);
+}
+
+.account-note {
+  padding: var(--gap-3) var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.account-field {
+  display: grid;
+  gap: var(--gap-1);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.account-field input {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.account-field .account-code {
+  font-size: var(--text-title);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+}
+
+.account-row,
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+.account-actions {
+  justify-content: flex-end;
+}
+
+.account-card .account-row {
+  justify-content: space-between;
+}
+
+.account-card .account-row .plain {
+  padding: 0;
+  color: var(--moss);
+}
+
+.account-card .account-row .plain:disabled {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.account-server summary {
+  cursor: pointer;
+}
+
+.account-server form {
+  margin-top: var(--gap-3);
+}
+
+.account-email {
+  overflow-wrap: anywhere;
+}
+
+.account-consequences {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.account-devices {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-devices li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+  padding: var(--gap-3) 0;
+  border-bottom: var(--border) solid var(--line);
+}
+
+.account-devices li > div {
+  display: grid;
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* It stays above every page, also above a book. */
+.account-notice {
+  position: fixed;
+  z-index: 20;
+  right: calc(var(--gap-4) + env(safe-area-inset-right));
+  bottom: calc(var(--gap-4) + env(safe-area-inset-bottom));
+  display: grid;
+  gap: var(--gap-3);
+  width: min(400px, calc(100vw - 2 * var(--gap-4)));
+  padding: var(--gap-4);
+  overflow-wrap: anywhere;
+  border: var(--border) solid var(--line);
+  border-radius: calc(1.5 * var(--radius));
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+/* The bar of the app is at the bottom of a narrow window. */
+@media (max-width: 719px) {
+  .account-notice {
+    bottom: calc(var(--touch) + var(--gap-5) + env(safe-area-inset-bottom));
+  }
+}
