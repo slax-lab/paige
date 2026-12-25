@@ -60,11 +60,7 @@ fn book(chapters: usize, characters: usize, pictures: usize) -> Vec<u8> {
     for id in 0..chapters {
         items += &format!("<item id=\"c{id}\" href=\"c{id}.xhtml\" media-type=\"application/xhtml+xml\"/>");
         refs += &format!("<itemref idref=\"c{id}\"/>");
-        add(
-            &format!("c{id}.xhtml"),
-            chapter(id, characters).as_bytes(),
-            packed,
-        );
+        add(&format!("c{id}.xhtml"), chapter(id, characters).as_bytes(), packed);
     }
     let package = format!(
         "<package><metadata><title>T</title></metadata><manifest>{items}</manifest><spine>{refs}</spine></package>"
