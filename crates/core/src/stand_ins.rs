@@ -10,4 +10,8 @@ pub struct StandIns {
     pub anthropic: Option<String>,
     /// The time that a computer waits before it answers a question from the queue.
     pub queue_wait: Option<Duration>,
+    /// Replaces the official content packs. An empty path means no packs.
+    pub packs: Option<PathBuf>,
+    /// How far the clock of the review schedule is ahead.
+    pub clock_ahead: Duration,
 }

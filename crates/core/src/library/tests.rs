@@ -168,7 +168,7 @@ async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
     let changes = store.changes(before, 100).unwrap();
     assert_eq!(
         changes.len(),
-        8,
+        PARTS.len() + 3,
         "one deleted record for each part, for the other devices"
     );
     assert!(changes.iter().all(|record| record.deleted));

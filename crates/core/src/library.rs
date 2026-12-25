@@ -13,13 +13,13 @@ use serde_json::{Value, json};
 use crate::app::{args, reply, unknown};
 use crate::{App, Error, Record, Result};
 
-pub use import::import;
+pub use import::{import, import_default};
 
 /// A cover that the user selected online. The other covers are paths in the EPUB file.
 pub const ONLINE_COVER: &str = "paige-cover/";
 
 /// The records that belong to one book. `data.bookId` names the book.
-const PARTS: [&str; 5] = ["highlight", "bookmark", "qa", "attempt", "review"];
+const PARTS: [&str; 6] = ["highlight", "bookmark", "qa", "attempt", "review", "chapter"];
 
 /// The data of a `book` record. The ID is the first 32 characters of `file`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

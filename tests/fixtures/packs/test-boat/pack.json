@@ -1,0 +1,127 @@
+{
+  "id": "test-boat",
+  "title": "The Paper Boat",
+  "author": "Test Author",
+  "language": "en",
+  "version": 1,
+  "source": "Our own text for tests.",
+  "startChapter": "b1",
+  "chapters": [
+    {
+      "id": "b1",
+      "title": "1. The Fold",
+      "units": [
+        "text/b1-1.xhtml"
+      ],
+      "recap": "",
+      "ideas": [
+        {
+          "title": "A new use",
+          "text": "The letter becomes a boat.",
+          "quote": "folded a letter into a boat"
+        },
+        {
+          "title": "The current",
+          "text": "The boat needs a moment.",
+          "quote": "then found the current"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "b1-1",
+          "type": "choice",
+          "question": "What was the boat before?",
+          "options": [
+            "A map",
+            "A letter",
+            "A hat",
+            "A bill"
+          ],
+          "answer": 1,
+          "explanation": "The first sentence tells it.",
+          "quote": "folded a letter into a boat"
+        },
+        {
+          "id": "b1-2",
+          "type": "choice",
+          "question": "How often did it turn?",
+          "options": [
+            "Twice",
+            "Once",
+            "Never",
+            "Ten times"
+          ],
+          "answer": 0,
+          "explanation": "It turned two times.",
+          "quote": "It turned twice"
+        },
+        {
+          "id": "b1-3",
+          "type": "open",
+          "question": "What moved the boat?",
+          "answer": "The current of the stream.",
+          "explanation": "The boat had no sail.",
+          "quote": "found the current"
+        }
+      ]
+    },
+    {
+      "id": "b2",
+      "title": "2. The Mill",
+      "units": [
+        "text/b2-1.xhtml"
+      ],
+      "recap": "Ada folded a letter into a boat and set it on the stream.",
+      "ideas": [
+        {
+          "title": "A reader",
+          "text": "The letter finds a reader.",
+          "quote": "read it"
+        },
+        {
+          "title": "An answer",
+          "text": "The miller writes back.",
+          "quote": "sent an answer in a bottle"
+        }
+      ],
+      "exercises": [
+        {
+          "id": "b2-1",
+          "type": "choice",
+          "question": "Who read the letter?",
+          "options": [
+            "Ada",
+            "A fish",
+            "The miller",
+            "Nobody"
+          ],
+          "answer": 2,
+          "explanation": "He lifted the boat out.",
+          "quote": "The miller lifted the boat out"
+        },
+        {
+          "id": "b2-2",
+          "type": "choice",
+          "question": "How did he answer?",
+          "options": [
+            "By phone",
+            "By bird",
+            "Not at all",
+            "In a bottle"
+          ],
+          "answer": 3,
+          "explanation": "See the last sentence.",
+          "quote": "in a bottle"
+        },
+        {
+          "id": "b2-3",
+          "type": "open",
+          "question": "Why could he catch the boat?",
+          "answer": "The water was slow there.",
+          "explanation": "Look at the first sentence.",
+          "quote": "the water was slow"
+        }
+      ]
+    }
+  ]
+}
