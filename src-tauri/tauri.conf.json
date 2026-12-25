@@ -12,8 +12,8 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost paige: http://paige.localhost; img-src 'self' data: blob: https: paige: http://paige.localhost; font-src 'self' data: blob: paige: http://paige.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'self' blob:; base-uri 'none'; form-action 'none'",
-      "devCsp": "default-src 'self' 'unsafe-inline' data: blob: https: ws: ipc: http://ipc.localhost paige: http://paige.localhost",
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost paige: http://paige.localhost; img-src 'self' data: blob: paige: http://paige.localhost; font-src 'self' data: blob: paige: http://paige.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'self' blob:; base-uri 'none'; form-action 'none'",
+      "devCsp": "default-src 'self' 'unsafe-inline' data: blob: ws: ipc: http://ipc.localhost paige: http://paige.localhost",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },

@@ -27,6 +27,7 @@ const zh = {
   // Chapters
   recap: "前情提要",
   chapterEnd: "要点和练习",
+  returnClose: "不看前情提要",
   chapterPassed: "上一章的练习",
   ideas: "这一章的要点",
   ideasEarly: "先看要点（会提前知道这一章的内容）",
@@ -168,6 +169,7 @@ const en: typeof zh = {
 
   recap: "The story so far",
   chapterEnd: "Ideas and exercises",
+  returnClose: "Hide the story so far",
   chapterPassed: "Previous exercises",
   ideas: "Key ideas of this chapter",
   ideasEarly: "Show them now (they tell what happens in this chapter)",

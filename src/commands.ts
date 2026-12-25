@@ -256,7 +256,10 @@ export interface Commands {
   "sources.download": { args: { book: OnlineBook }; result: Book };
   /** Stops a running download. `sources.download` then fails with the code `cancelled`, and nothing stays. */
   "sources.cancel": { args: { downloadUrl: string }; result: null };
-  /** Loads a cover from an OPDS source as a `data:` address. The interface cannot send the password of the source. */
+  /**
+   * Loads a cover as a `data:` address. The interface loads nothing from outside addresses itself.
+   * `sourceId` is the source of the book, or "openLibrary" for `BookInfo`. Only covers from an earlier result are permitted.
+   */
   "sources.cover": { args: { sourceId: string; url: string }; result: string };
   "sources.list": { args: None; result: Source[] };
   "sources.save": { args: { id?: string; name: string; url: string; username?: string; password?: string }; result: Source };

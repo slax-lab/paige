@@ -148,6 +148,13 @@ mod tests {
     use super::*;
     use crate::{Config, StandIns, open_for_test};
 
+    /// Cuts `text` at the UTF-16 offsets of the place, as the interface does.
+    fn is_at(place: &Place, text: &str, quote: &str) -> bool {
+        let text: Vec<u16> = text.encode_utf16().collect();
+        let part = text.get(place.start as usize..place.end as usize);
+        place.quote == quote && part.is_some_and(|part| String::from_utf16_lossy(part) == quote)
+    }
+
     /// Checks one pack with the rules of packs/README.md. Returns all problems.
     async fn problems(app: &App, bundle: &Bundle) -> Vec<String> {
         let pack = &bundle.pack;
@@ -201,6 +208,18 @@ mod tests {
             for (name, quote) in quotes {
                 let found = !quote.trim().is_empty() && texts.iter().any(|text| text.contains(quote.as_str()));
                 check(found, format!("{id}: the quote of {name} is not in the chapter"));
+                let count: usize = texts.iter().map(|text| text.matches(quote.as_str()).count()).sum();
+                check(
+                    count < 2,
+                    format!("{id}: the quote of {name} is in the chapter {count} times"),
+                );
+                if let Some(place) = place(app, &bundle.book_id, chapter, quote).await {
+                    let text = book::text(app, &bundle.book_id, &place.unit).await.unwrap_or_default();
+                    check(
+                        is_at(&place, &text, quote),
+                        format!("{id}: the place of {name} is wrong"),
+                    );
+                }
             }
             for idea in &chapter.ideas {
                 let full = !idea.title.trim().is_empty() && !idea.text.trim().is_empty();
@@ -304,5 +323,13 @@ mod tests {
         let place = find("u", "😀 慢慢走", "慢走").unwrap();
         assert_eq!((place.start, place.end), (4, 6));
         assert_eq!(find("u", "abc", ""), None);
+
+        assert!(is_at(&place, "😀 慢慢走", "慢走"));
+        let wrong = Place {
+            start: 3,
+            end: 5,
+            ..place
+        };
+        assert!(!is_at(&wrong, "😀 慢慢走", "慢走"));
     }
 }

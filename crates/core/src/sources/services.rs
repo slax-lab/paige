@@ -9,6 +9,7 @@ use super::opds::{self, OnlineBook, Page};
 use crate::{App, Error, Result};
 
 pub const GUTENBERG: &str = "gutenberg";
+pub const OPEN_LIBRARY: &str = "openLibrary";
 
 fn address(app: &App, public: &str) -> Result<Url> {
     let stand_ins = app.stand_ins();

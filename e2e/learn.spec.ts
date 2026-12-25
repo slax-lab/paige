@@ -2,7 +2,8 @@ import type { BookLearning, Pack } from "../src/commands";
 import { type Device, expect, test } from "./device";
 
 const packs = "tests/fixtures/packs";
-const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 async function start(device: Device) {
   const { bookId } = await device.call<{ bookId: string }>("learn.start", { language: "zh" });
@@ -65,6 +66,7 @@ test("a new user starts in the middle of a book, one time only", async ({ page, 
   await page.goto(here.url);
   await expect(page.locator(".reader-head")).toHaveText("二 上桥");
   expect(opened).toEqual(['{"language":"zh"}']);
+  await expect(page.locator(".learn-chapter section").first()).toContainText("雨后的清早，蜗牛离开墙根");
 
   // The shelf has the books of the packs, and the user can go back to it.
   const books = await here.call<unknown[]>("library.list");
@@ -186,6 +188,79 @@ test("the recap waits before a chapter, the ideas and the exercises wait after i
     await expect(page.locator(".reader-head")).toHaveText(after.title, { timeout: 500 });
   }).toPass();
   await expect(recap).toBeVisible();
+});
+
+for (const mode of ["paged", "scroll"]) {
+  test(`a return after 12 hours offers the recap in one quiet line (${mode})`, async ({ page, device }) => {
+    const here = await device({ signedIn: true, packs: "packs" });
+    const { bookId, pack } = await start(here);
+    const chapter = pack.chapters[5];
+    if (!chapter) throw new Error("the pack is too short");
+    const place = { unit: chapter.units[0] ?? "", start: 500, end: 500, quote: "" };
+    await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
+    const now = Date.now();
+    await page.clock.install({ time: now + 11 * HOUR });
+    await page.addInitScript((value) => localStorage.setItem("reader", value), JSON.stringify({ mode }));
+    const line = page.locator(".learn-return");
+    const panel = page.locator(".learn-chapter");
+    const open = async () => {
+      await page.goto(here.url);
+      await page.getByText("呐喊").first().click();
+      await expect(page.getByTestId("percent")).toContainText("%");
+    };
+    await open();
+    await expect(page.locator(".reader-host")).toHaveAttribute("data-mode", mode);
+    // The usual button is there, so the pack is there too.
+    await expect(page.locator(".learn-hint")).toBeVisible();
+    await expect(line).toHaveCount(0);
+
+    await page.clock.setSystemTime(now + 13 * HOUR);
+    await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 0 });
+    await open();
+    await expect(line).toContainText(chapter.recap.slice(0, 8));
+    await expect(page.locator(".learn-hint")).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
+    // The line covers no text of the book.
+    const covered = await page.evaluate(() => {
+      const box = document.querySelector(".learn-return")?.getBoundingClientRect() as DOMRect;
+      const host = document.querySelector(".reader-host")?.getBoundingClientRect() as DOMRect;
+      if (host.top >= box.bottom) return false;
+      const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          const visible = rect.right > host.left && rect.left < host.right && rect.width > 0;
+          if (visible && rect.top < box.bottom && rect.bottom > box.top) return true;
+        }
+      }
+      return false;
+    });
+    expect(covered).toBe(false);
+
+    await line.getByRole("button", { name: chapter.recap.slice(0, 8) }).click();
+    await expect(panel.locator("section").first()).toContainText(chapter.recap);
+    await expect(line).toHaveCount(0);
+  });
+}
+
+test("a book that stays open offers the recap after 12 hours, and the user can hide it", async ({ page, device }) => {
+  const here = await device({ signedIn: true, packs: "packs" });
+  const { bookId, pack } = await start(here);
+  const place = { unit: pack.chapters[5]?.units[0] ?? "", start: 500, end: 500, quote: "" };
+  await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.goto(here.url);
+  await page.getByText("呐喊").first().click();
+  await expect(page.locator(".learn-hint")).toBeVisible();
+  const line = page.locator(".learn-return");
+  await expect(line).toHaveCount(0);
+  await page.clock.setSystemTime(now + 13 * HOUR);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(line).toBeVisible();
+  await line.getByRole("button", { name: "不看前情提要" }).click();
+  await expect(line).toHaveCount(0);
 });
 
 test("the exercises of a chapter with one page stay reachable on the next page", async ({ page, device }) => {

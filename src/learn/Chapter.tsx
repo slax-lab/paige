@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import type { Chapter, Exercise, Pack, Place } from "../commands";
 import { useText } from "../ui/text";
@@ -6,6 +6,50 @@ import { useData } from "../ui/useData";
 import { Exercises } from "./Exercises";
 import { Loaded } from "./parts";
 import { texts } from "./text";
+
+const PAUSE = 12 * 60 * 60 * 1000;
+
+/**
+ * Finds out that the user returns to a book after a long pause. `openedAt` is the time of the last reading.
+ * The app can also stay open with the book on the screen, so this looks again when the window comes back.
+ */
+export function useReturn(openedAt?: number) {
+  const last = useRef(openedAt ?? Date.now());
+  const [returned, setReturned] = useState(() => Date.now() - last.current >= PAUSE);
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState === "visible" && Date.now() - last.current >= PAUSE) setReturned(true);
+    };
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
+  }, []);
+  const reading = useCallback(() => {
+    last.current = Date.now();
+  }, []);
+  const close = useCallback(() => setReturned(false), []);
+  return { returned, reading, close };
+}
+
+/** One line above the text. It offers the recap when the user returns to a book. */
+export function ReturnLine(props: { pack?: Pack | null; unit: string; onOpen: () => void; onClose: () => void }) {
+  const text = useText(texts);
+  const recap = props.pack?.chapters.find((item) => item.units.includes(props.unit))?.recap;
+  if (!recap) return null;
+  return (
+    <div className="learn-return">
+      <button type="button" className="plain" onClick={props.onOpen}>
+        <strong>{text.recap}</strong> {recap}
+      </button>
+      <button type="button" className="plain" aria-label={text.returnClose} title={text.returnClose} onClick={props.onClose}>
+        ×
+      </button>
+    </div>
+  );
+}
 
 /**
  * A quiet button in the reader. It offers the recap before a chapter, and the ideas and the exercises after it.

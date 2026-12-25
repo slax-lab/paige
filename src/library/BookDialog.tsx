@@ -3,7 +3,7 @@ import { call, resourceUrl } from "../api";
 import type { Book, BookInfo, Group } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
-import { Cover } from "./Cover";
+import { Cover, OnlineCover } from "./Cover";
 import { useAction } from "./dialogs";
 import { texts } from "./text";
 
@@ -74,7 +74,7 @@ function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
             // The service can return two equal entries.
             <li key={index}>
               <button type="button" onClick={() => setInfo(item)}>
-                <Cover title={item.title} author={item.author} src={item.coverUrl} />
+                <OnlineCover sourceId="openLibrary" title={item.title} author={item.author} url={item.coverUrl} />
                 <span>
                   <strong>{item.title}</strong>
                   <span className="muted">
@@ -183,7 +183,7 @@ function ApplyInfo(props: { book: Book; info: BookInfo; onBack: () => void; onDo
   return (
     <>
       <div className="library-details">
-        <Cover title={info.title} author={info.author} src={info.coverUrl} />
+        <OnlineCover sourceId="openLibrary" title={info.title} author={info.author} url={info.coverUrl} />
         <div className="library-replace">
           {parts
             .filter((part) => known[part])
