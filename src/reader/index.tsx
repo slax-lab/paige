@@ -924,7 +924,14 @@ function OpenBook(props: {
                 />
               )}
               {panel === "layout" && <LayoutPanel />}
-              {panel === "ask" && <AskPanel bookId={bookId} place={asked} onGoTo={jump} />}
+              {panel === "ask" && (
+                <AskPanel
+                  bookId={bookId}
+                  place={asked}
+                  here={position && { unit, start: position.start, progress: position.progress }}
+                  onGoTo={jump}
+                />
+              )}
               {panel === "chapter" && (
                 <ChapterPanel
                   bookId={bookId}

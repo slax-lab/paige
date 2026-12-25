@@ -150,11 +150,23 @@ export interface AiRoute {
   trialLeft?: number;
 }
 
+/** A point in a book. It has no text of the book. */
+export interface ReadingPoint {
+  unit: string;
+  start: number;
+  /** From 0 to 1 for the whole book. */
+  progress: number;
+}
+
 export interface Question {
   id: string;
   bookId: string;
   /** Not set for a question about the whole book. */
   place?: Place;
+  /** The page of the user at the time of the question. */
+  here?: ReadingPoint;
+  /** How far the user had read then: the later of `here` and the saved place. The answer tells nothing after it. */
+  readTo?: ReadingPoint;
   question: string;
   answer: string;
   status: "answering" | "done" | "queued" | "failed" | "stopped";
@@ -314,7 +326,7 @@ export interface Commands {
   "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };
   /** Returns immediately. The event `ai.answer` brings the text. */
-  "ai.ask": { args: { bookId: string; place?: Place; question: string }; result: Question };
+  "ai.ask": { args: { bookId: string; place?: Place; here?: ReadingPoint; question: string }; result: Question };
   "ai.stop": { args: { id: string }; result: null };
   "ai.retry": { args: { id: string }; result: Question };
   "ai.questions": { args: { bookId?: string }; result: Question[] };

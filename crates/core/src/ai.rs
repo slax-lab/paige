@@ -57,6 +57,7 @@ struct Select {
 struct Ask {
     book_id: String,
     place: Option<Place>,
+    here: Option<prompt::Point>,
     question: String,
 }
 
@@ -97,9 +98,10 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let Ask {
                 book_id,
                 place,
+                here,
                 question,
             } = args(value)?;
-            reply(questions::ask(app, book_id, place, &question)?)
+            reply(questions::ask(app, book_id, place, here, &question)?)
         }
         "stop" => reply(questions::stop(app, &args::<Id>(value)?.id)?),
         "retry" => reply(questions::retry(app, &args::<Id>(value)?.id)?),

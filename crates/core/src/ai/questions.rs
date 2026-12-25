@@ -14,6 +14,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
+use super::prompt::{Point, Reading};
 use super::{Prompt, prompt, source};
 use crate::store::now_ms;
 use crate::{AccountState, App, Error, Place, Result, Store, account, sync};
@@ -46,6 +47,8 @@ pub struct Question {
     pub book_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
+    #[serde(flatten)]
+    pub reading: Reading,
     pub question: String,
     pub answer: String,
     pub status: Status,
@@ -240,8 +243,9 @@ pub async fn route(app: &App) -> Result<Route> {
     Ok(route(Via::None, None))
 }
 
-pub fn ask(app: &App, book_id: String, place: Option<Place>, question: &str) -> Result<Question> {
+pub fn ask(app: &App, book_id: String, place: Option<Place>, here: Option<Point>, question: &str) -> Result<Question> {
     let question = prompt::check_question(question)?.to_string();
+    let reading = Reading::new(app, &book_id, here)?;
     let created_at = now_ms();
     answer(
         app,
@@ -249,6 +253,7 @@ pub fn ask(app: &App, book_id: String, place: Option<Place>, question: &str) -> 
             id: format!("{created_at:x}{:016x}", random()),
             book_id,
             place,
+            reading,
             question,
             answer: String::new(),
             status: Status::Answering,
@@ -315,7 +320,13 @@ fn start_task(app: &App, id: &str, run: u64, work: impl Future<Output = ()> + Se
 async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
     let question = &stored.question;
     let work = async {
-        let prompt = prompt::build(&app, &question.book_id, question.place.as_ref(), &question.question).await?;
+        let reading = match &question.reading {
+            // An older app saved this question. The saved place is the best that is known.
+            Reading { read_to: None, .. } => &Reading::new(&app, &question.book_id, None)?,
+            reading => reading,
+        };
+        let place = question.place.as_ref();
+        let prompt = prompt::build(&app, &question.book_id, place, reading, &question.question).await?;
         let route = route(&app).await?;
         let result = match route.via {
             Via::None => Err(Error::new("queued", "nobody can answer now")),
