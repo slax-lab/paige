@@ -217,6 +217,26 @@ async fn exercises_wait_until_their_chapter_is_read_and_their_time_comes() {
 }
 
 #[tokio::test]
+async fn the_answer_that_completes_a_ring_says_so_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let book = start(&app).await;
+    let ring = async |id: &str| {
+        let args = json!({ "exerciseId": format!("test-snail-{id}"), "correct": false });
+        app.call("learn.answer", args).await.unwrap()["ring"].clone()
+    };
+    read(&app, &book, "c1").await;
+    assert_eq!(
+        [ring("c1-1").await, ring("c1-2").await, ring("c1-2").await],
+        [false, false, false]
+    );
+    assert_eq!([ring("c1-3").await, ring("c1-3").await], [true, false]);
+    // The ring of a chapter that is not read comes later, with its end.
+    let early = [ring("c2-1").await, ring("c2-2").await, ring("c2-3").await];
+    assert_eq!(early, [false, false, false]);
+}
+
+#[tokio::test]
 async fn a_ring_needs_the_chapter_and_all_its_exercises() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(dir.path());

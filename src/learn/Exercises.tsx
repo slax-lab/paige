@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type CallError, call } from "../api";
 import type { Exercise, Place } from "../commands";
 import { useText } from "../ui/text";
@@ -15,12 +15,22 @@ export function Exercises(props: {
   const text = useText(texts);
   const [index, setIndex] = useState(0);
   const [right, setRight] = useState(0);
+  const [rings, setRings] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  // On a phone, the exercise can be below the screen. If it is too long, its start is more important than its end.
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+    box.current?.firstElementChild?.scrollIntoView({ block: "nearest" });
+  }, [index]);
   const { exercises } = props;
   const exercise = exercises[index];
   if (!exercise) {
     return (
-      <div className="learn-exercise">
-        <p role="status">{text.finished(right, exercises.length)}</p>
+      <div ref={box} className="learn-exercise">
+        <div role="status">
+          <p>{text.finished(right, exercises.length)}</p>
+          {rings > 0 && <p className="learn-rings">{text.grew(rings)}</p>}
+        </div>
         <div className="learn-row">
           <button type="button" onClick={props.onClose}>
             {text.finish}
@@ -30,7 +40,7 @@ export function Exercises(props: {
     );
   }
   return (
-    <div className="learn-exercise">
+    <div ref={box} className="learn-exercise">
       <div className="learn-row">
         <p className="small muted">
           {props.heading && `${props.heading(exercise)} · `}
@@ -43,7 +53,11 @@ export function Exercises(props: {
       <ExerciseCard
         key={exercise.id}
         exercise={exercise}
-        onAnswer={(correct) => correct && setRight(right + 1)}
+        last={index === exercises.length - 1}
+        onAnswer={(correct, ring) => {
+          if (correct) setRight(right + 1);
+          if (ring) setRings(rings + 1);
+        }}
         onGoTo={(place) => props.onGoTo(place, exercise)}
         onNext={() => setIndex(index + 1)}
       />
@@ -53,7 +67,8 @@ export function Exercises(props: {
 
 function ExerciseCard(props: {
   exercise: Exercise;
-  onAnswer: (correct: boolean) => void;
+  last: boolean;
+  onAnswer: (correct: boolean, ring: boolean) => void;
   onGoTo: (place: Place) => void;
   onNext: () => void;
 }) {
@@ -64,16 +79,20 @@ function ExerciseCard(props: {
   const [result, setResult] = useState<{ correct: boolean; wait: number }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const explanation = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result) explanation.current?.scrollIntoView({ block: "nearest" });
+  }, [result]);
 
   const answer = async (correct: boolean, option?: number) => {
     if (busy || result) return;
     setBusy(true);
     setError(undefined);
     try {
-      const { nextAt } = await call("learn.answer", { exerciseId: exercise.id, correct });
+      const { nextAt, ring } = await call("learn.answer", { exerciseId: exercise.id, correct });
       setSelected(option);
       setResult({ correct, wait: nextAt - Date.now() });
-      props.onAnswer(correct);
+      props.onAnswer(correct, ring);
     } catch (reason) {
       setError((reason as CallError).code);
     } finally {
@@ -140,7 +159,7 @@ function ExerciseCard(props: {
         </p>
       )}
       {result && (
-        <div className="learn-result" role="status">
+        <div ref={explanation} className="learn-result" role="status">
           <p>
             {exercise.type === "choice" && <strong>{result.correct ? text.right : text.wrong} </strong>}
             {exercise.explanation}
@@ -153,7 +172,7 @@ function ExerciseCard(props: {
               </button>
             )}
             <button type="button" className="primary" onClick={props.onNext}>
-              {text.next}
+              {props.last ? text.result : text.next}
             </button>
           </div>
         </div>

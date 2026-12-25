@@ -324,7 +324,8 @@ export interface Commands {
   "learn.due": { args: { bookId?: string; limit?: number }; result: Exercise[] };
   /** The exercises whose last answer was wrong, the latest mistake first. */
   "learn.weak": { args: { bookId?: string }; result: Exercise[] };
-  "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number } };
+  /** `ring` is true if this answer gave the shell a new ring. */
+  "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number; ring: boolean } };
   /** Call this at the end of each unit. `chapterId` is the ID of a pack chapter or a unit. The core ignores the middle of a chapter. */
   "learn.readChapter": { args: { bookId: string; chapterId: string }; result: null };
   "learn.overview": { args: None; result: BookLearning[] };

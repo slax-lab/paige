@@ -36,8 +36,9 @@ test("exercises appear after a chapter, come back later, and grow the shell", as
   await page.getByRole("button", { name: "看参考答案" }).click();
   await expect(page.getByText("走到的时候就到了。", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "答对了" }).click();
-  await page.getByRole("button", { name: "下一题" }).click();
+  await page.getByRole("button", { name: "看结果" }).click();
   await expect(page.getByText("做完了 3 道，答对 2 道。")).toBeVisible();
+  await expect(page.getByText("壳长了一圈。")).toBeVisible();
   await page.getByRole("button", { name: "做完了" }).click();
 
   await expect(page.getByRole("img", { name: "《蜗牛过桥》的壳，长了 1 圈" })).toBeVisible();
@@ -47,7 +48,9 @@ test("exercises appear after a chapter, come back later, and grow the shell", as
   // The mistake is a weak point until the answer is correct.
   await page.getByRole("button", { name: "再做一次" }).click();
   await page.getByRole("button", { name: "桥那边的菜园" }).click();
-  await page.getByRole("button", { name: "下一题" }).click();
+  await page.getByRole("button", { name: "看结果" }).click();
+  await expect(page.getByText("做完了 1 道，答对 1 道。")).toBeVisible();
+  await expect(page.getByText("壳长了一圈。")).toHaveCount(0);
   await page.getByRole("button", { name: "做完了" }).click();
   await expect(page.getByText("没有。做错的题会留在这里，答对后离开。")).toBeVisible();
 
@@ -177,7 +180,7 @@ test("the recap waits before a chapter, the ideas and the exercises wait after i
       await show.click();
       await panel.getByRole("button", { name: "答对了" }).click();
     } else await panel.locator(".learn-options button").first().click();
-    await panel.getByRole("button", { name: "下一题" }).click();
+    await panel.getByRole("button", { name: /^(下一题|看结果)$/ }).click();
     if (await panel.getByText(/^做完了 \d+ 道/).isVisible()) break;
   }
   const overview = await here.call<BookLearning[]>("learn.overview");
@@ -311,4 +314,29 @@ test("a new practice starts with its first exercise", async ({ page, device }) =
   await page.getByRole("button", { name: "下一题" }).click();
   await page.getByRole("button", { name: "再做一次" }).click();
   await expect(page.getByRole("button", { name: "桥那边的菜园" })).toBeVisible();
+});
+
+test("on a phone, the book stays visible above the exercises, and each step comes into view", async ({ page, device }, info) => {
+  test.skip(info.project.name !== "phone", "only a phone shows the panel over the book");
+  const here = await device({ signedIn: true, firstRun: true, packs: "packs" });
+  await page.goto(here.url);
+  const panel = page.locator(".reader-panel");
+  await expect(panel.locator(".learn-chapter section").first()).toBeVisible();
+  const { height } = page.viewportSize() ?? { height: 0 };
+  // The panel rises when it opens.
+  await expect.poll(async () => (await panel.boundingBox())?.y ?? 0).toBeGreaterThan(height * 0.45);
+
+  const body = page.locator(".reader-panel-body");
+  const inside = async (name: string) => {
+    const [outer, inner] = [await body.boundingBox(), await body.locator(name).boundingBox()];
+    if (!outer || !inner) return false;
+    return inner.y >= outer.y - 1 && inner.y + inner.height <= outer.y + outer.height + 1;
+  };
+  await panel.getByRole("button", { name: "现在就做" }).click();
+  await expect.poll(() => inside(".learn-exercise-question")).toBe(true);
+  await panel.locator(".learn-options button").first().click();
+  await expect.poll(() => inside(".learn-result .primary")).toBe(true);
+  await panel.getByRole("button", { name: "下一题" }).click();
+  await expect(panel.getByText("第 2 题")).toBeVisible();
+  await expect.poll(() => inside(".learn-exercise-question")).toBe(true);
 });

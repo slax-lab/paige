@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
 import type { AiRoute, Events, Place, Question } from "../commands";
 import { useText } from "../ui/text";
@@ -30,6 +30,7 @@ export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place:
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const note = useId();
   const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
   const route = useRoute();
 
@@ -75,20 +76,29 @@ export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place:
           void ask();
         }}
       >
-        {place && <blockquote className="learn-quote">{place.quote}</blockquote>}
+        {place ? (
+          <blockquote className="learn-quote">{place.quote}</blockquote>
+        ) : (
+          <p id={note}>
+            <strong>{text.wholeBook}</strong>
+            <br />
+            <span className="small muted">{text.wholeBookNote}</span>
+          </p>
+        )}
         <textarea
           ref={field}
           rows={3}
           maxLength={LONGEST_QUESTION}
           enterKeyHint="send"
           aria-label={text.askLabel}
+          aria-describedby={place ? undefined : note}
           placeholder={place ? text.askAboutPlace : text.askAboutBook}
           value={draft}
           onChange={(event) => change(event.target.value)}
           onKeyDown={onKeyDown}
         />
         <div className="learn-row">
-          <p className="small muted" title={text.sent}>
+          <p className="small muted" title={place ? text.sent : text.sentBook}>
             {route && routeText(text, route.route, route.computer)}
           </p>
           <button type="submit" className="primary" disabled={!draft.trim() || sending}>
