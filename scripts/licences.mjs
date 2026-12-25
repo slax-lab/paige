@@ -12,6 +12,8 @@ export const allowed = [
   "0BSD",
   "Apache-2.0",
   "BSD-3-Clause",
+  // CDLA-Permissive-2.0 covers the list of root certificates. It only asks for its text, which the about page shows.
+  "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
   // MPL-2.0 covers only its own files: we use them without changes, and the about page links to their source.
