@@ -772,6 +772,14 @@
   color: var(--danger);
 }
 
+.reader-stage[data-bars] .reader-toast {
+  bottom: calc(190px + env(safe-area-inset-bottom));
+}
+
+.reader-undo {
+  color: inherit;
+}
+
 /* ---- Menus next to the text ---- */
 
 .reader-popover {

@@ -11,13 +11,18 @@ async function openBook(page: Page, device: Device, title: string) {
   await expect(page.locator(".reader-foot")).toContainText("%");
 }
 
-async function openNote(page: Page, device: Device) {
+/** Opens the menu of a highlight with a note. */
+async function openMark(page: Page, device: Device) {
   const id = await importBook(device, epub({ title: "批注", chapters: { "a.xhtml": { title: "一", body: long } } }));
   const place = { unit: "a.xhtml", start: 0, end: 4, quote: "第0段。" };
   await device.call("notes.saveHighlight", { bookId: id, place, color: "yellow", note: "旧的批注" });
   await openBook(page, device, "批注");
   const mark = (await page.locator(".reader-mark").first().boundingBox()) as { x: number; y: number };
   await page.mouse.click(mark.x + 10, mark.y + 10);
+}
+
+async function openNote(page: Page, device: Device) {
+  await openMark(page, device);
   await page.getByRole("button", { name: "写批注" }).click();
 }
 
@@ -41,6 +46,41 @@ test("a new color of a note stays without a click on Save", async ({ page, devic
   await page.locator('.reader-note-editor [data-style="blue"]').click();
   await page.keyboard.press("Escape");
   await expect.poll(() => saved(one)).toEqual([["旧的批注", "blue"]]);
+});
+
+test("a note that the user deletes in the text comes back with the undo", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await openMark(page, one);
+  await page.locator(".reader-popover").getByRole("button", { name: "删除" }).click();
+  await expect.poll(() => saved(one)).toEqual([]);
+  await expect(page.locator(".reader-mark")).toHaveCount(0);
+  const undo = page.getByRole("button", { name: "撤销" });
+
+  // An error keeps the offer, so the user can try again.
+  await page.route("**/call/notes.restore", (route) => route.abort());
+  await undo.click();
+  const again = page.locator(".reader-undo");
+  await expect(again).not.toContainText("已删除");
+  await page.unroute("**/call/notes.restore");
+  await again.click();
+  await expect.poll(() => saved(one)).toEqual([["旧的批注", "yellow"]]);
+  await expect(page.locator(".reader-mark").first()).toBeVisible();
+  await expect(again).toHaveCount(0);
+});
+
+test("the undo in the text goes away after some seconds, and does not stop reading", async ({ page, device }) => {
+  await openMark(page, await device({ signedIn: true }));
+  await page.locator(".reader-popover").getByRole("button", { name: "删除" }).click();
+  const undo = page.locator(".reader-undo");
+  await expect(undo).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-foot")).toContainText("第 2 /");
+  await expect(undo).toBeVisible();
+  // The buttons of the toolbar stay free.
+  await page.keyboard.press("Escape");
+  const [bar, box] = await Promise.all([page.locator(".reader-bottom").boundingBox(), undo.boundingBox()]);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(bar?.y ?? 0);
+  await expect(undo).toHaveCount(0, { timeout: 10_000 });
 });
 
 test("the way back leads to the page from before the panel", async ({ page, device }) => {
