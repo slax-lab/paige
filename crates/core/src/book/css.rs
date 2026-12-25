@@ -565,6 +565,15 @@ fn values(input: &mut Parser, out: &mut String, property: &str, resolve: Resolve
                     None => write(out, &token),
                 }
             }
+            // `center` and `right` have a meaning. The other values follow the setting of the reader.
+            Token::Ident(name)
+                if property == "text-align"
+                    && ["justify", "left", "start"]
+                        .iter()
+                        .any(|value| name.eq_ignore_ascii_case(value)) =>
+            {
+                out.push_str("var(--book-align)");
+            }
             Token::Ident(name) => {
                 let scale = match name.to_ascii_lowercase().as_str() {
                     "xx-small" => 0.6,
@@ -695,6 +704,15 @@ mod tests {
             ".book-text p{font-size:calc(1 * var(--book-size));margin:calc(1 * var(--book-size)) 8px;}"
         );
         assert_eq!(clean("p{font-size:120%}"), ".book-text p{font-size:120%;}");
+    }
+
+    #[test]
+    fn alignment_follows_the_setting_of_the_reader() {
+        assert_eq!(
+            clean("p{text-align:left}"),
+            ".book-text p{text-align:var(--book-align);}"
+        );
+        assert_eq!(clean("p{text-align:center}"), ".book-text p{text-align:center;}");
     }
 
     #[test]
