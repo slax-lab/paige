@@ -195,3 +195,23 @@ test("the settings change the language and the appearance, and keep them", async
   await expect(page.locator("html")).toHaveAttribute("data-theme", "eink");
   await expect(page.getByRole("button", { name: "My books" })).toBeVisible();
 });
+
+test("the about page has the full licences", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.goto(url);
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByText("使用的开源软件").click();
+  const parts = page.locator(".settings-licences > li");
+  for (const [name, words] of [
+    ["react-dom", "Permission is hereby granted, free of charge"],
+    ["rusqlite", "Permission is hereby granted, free of charge"],
+    ["selectors", "Mozilla Public License Version 2.0"],
+    ["objc2-app-kit", "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"],
+  ]) {
+    const part = parts.filter({ has: page.getByText(name, { exact: true }) });
+    await part.locator("summary").click();
+    await expect(part.locator("pre").first()).toContainText(words);
+  }
+  // Tools that only build or test the app are not a part of it.
+  await expect(parts.getByText(/^(vite|vitest|jsdom|tauri-build)$/)).toHaveCount(0);
+});
