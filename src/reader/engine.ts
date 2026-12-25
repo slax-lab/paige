@@ -57,6 +57,8 @@ export class Engine {
   private reported?: string;
   private idle = 0;
   private filling = false;
+  /** Scroll mode: the position that the app set. A scroll away from it is reading. */
+  private placed = Number.NaN;
 
   constructor(private readonly options: Options) {
     const { detail, host } = options;
@@ -199,6 +201,7 @@ export class Engine {
     const top = offset <= 0 ? view.element.getBoundingClientRect().top : view.rectAt(offset)?.top;
     if (top === undefined) return;
     host.scrollTop += top - host.getBoundingClientRect().top - (offset <= 0 ? 0 : this.line());
+    this.placed = host.scrollTop;
     void this.fill();
   }
 
@@ -306,6 +309,8 @@ export class Engine {
   private afterScroll = () => {
     if (this.closed || this.paged) return;
     const { host } = this.options;
+    if (this.atPlaced()) return;
+    this.placed = Number.NaN;
     const top = host.getBoundingClientRect().top + this.line();
     for (const [index, view] of this.views) {
       const rect = view.element.getBoundingClientRect();
@@ -318,6 +323,10 @@ export class Engine {
     this.idle = window.setTimeout(() => void this.fill(), 200);
     if (host.scrollHeight - host.scrollTop < host.clientHeight * 2.5) void this.fill(true);
   };
+
+  private atPlaced(): boolean {
+    return Math.abs(this.options.host.scrollTop - this.placed) < 2;
+  }
 
   /** Keeps enough text above and below the window. */
   private async fill(onlyBelow = false) {
@@ -372,12 +381,14 @@ export class Engine {
     const { host } = this.options;
     const view = this.views.get(this.index);
     const scroll = host.scrollTop;
+    const placed = this.atPlaced();
     const top = view ? view.element.getBoundingClientRect().top : 0;
     change();
     if (!view) return;
     const moved = view.element.getBoundingClientRect().top - top;
     if (Math.abs(moved) > 0.5) host.scrollTop = host.scrollTop + moved;
     else if (host.scrollTop !== scroll) host.scrollTop = scroll;
+    if (placed) this.placed = host.scrollTop;
   }
 
   // ---- What the reader sees ----

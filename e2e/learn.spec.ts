@@ -262,3 +262,35 @@ test("a book that stays open offers the recap after 12 hours, and the user can h
   await line.getByRole("button", { name: "不看前情提要" }).click();
   await expect(line).toHaveCount(0);
 });
+
+test("the exercises of a chapter with one page stay reachable on the next page", async ({ page, device }) => {
+  const here = await device({ signedIn: true, packs });
+  const { bookId, pack } = await start(here);
+  const [first, second] = pack.chapters;
+  if (!first || !second) throw new Error("the pack is too short");
+  const place = { unit: first.units[0] ?? "", start: 0, end: 0, quote: "" };
+  await here.call("book.savePlace", { id: bookId, place, progress: 0, seconds: 1 });
+  await page.goto(here.url);
+  await page.getByText("蜗牛过桥").first().click();
+  const foot = page.locator(".reader-foot");
+  await expect(foot).toContainText("第 1 / 1 页");
+  const passed = page.getByRole("button", { name: "上一章的练习" });
+  await expect(passed).toHaveCount(0);
+
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("button", { name: "前情提要" })).toHaveCount(0);
+  await passed.click();
+  const panel = page.locator(".learn-chapter");
+  await expect(panel).toContainText(first.ideas[0]?.title ?? "none");
+  await expect(panel.getByRole("button", { name: /^做题，一共 \d 道$/ })).toBeVisible();
+  await expect(panel).not.toContainText(second.recap);
+  await page.getByRole("button", { name: "关闭" }).click();
+
+  // The toolbar still opens the chapter on the page.
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "本章" }).click();
+  await expect(panel).toContainText(second.recap);
+  await page.getByRole("button", { name: "关闭" }).click();
+  await page.keyboard.press("ArrowLeft");
+  await expect(passed).toHaveCount(0);
+});

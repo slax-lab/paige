@@ -54,24 +54,36 @@ export function ReturnLine(props: { pack?: Pack | null; unit: string; onOpen: ()
 /**
  * A quiet button in the reader. It offers the recap before a chapter, and the ideas and the exercises after it.
  * `fresh` means that the user did not turn a page since the book opened.
+ * `passed` is the unit before this one, if it has only one page and the user just turned it.
  */
 export function ChapterHint(props: {
   pack?: Pack | null;
   unit: string;
+  passed?: string;
   page: number;
   atEnd: boolean;
   fresh: boolean;
-  onOpen: () => void;
+  /** `unit` is in the chapter that the panel must show. */
+  onOpen: (unit: string) => void;
 }) {
   const text = useText(texts);
-  const { unit } = props;
+  const { unit, passed } = props;
+  // The user had no other page to find the button of a short chapter.
+  // Its exercises are more useful than the recap, which only repeats that chapter.
+  if (passed && props.pack?.chapters.some((item) => item.units.at(-1) === passed)) {
+    return (
+      <button type="button" className="learn-hint" onClick={() => props.onOpen(passed)}>
+        {text.chapterPassed}
+      </button>
+    );
+  }
   const chapter = props.pack?.chapters.find((item) => item.units.includes(unit));
   if (!chapter) return null;
   const ended = props.atEnd && chapter.units.at(-1) === unit;
   const starts = props.fresh || (props.page === 0 && chapter.units[0] === unit);
   if (!ended && !(starts && chapter.recap)) return null;
   return (
-    <button type="button" className="learn-hint" onClick={props.onOpen}>
+    <button type="button" className="learn-hint" onClick={() => props.onOpen(unit)}>
       {ended ? text.chapterEnd : text.recap}
     </button>
   );
