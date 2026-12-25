@@ -15,7 +15,7 @@
 | iOS、安卓、Windows、macOS、Linux | 待平台检查 | `packaging/`、`e2e/native/` |
 | 墨水屏：无动画、高对比 | 已测 | the settings change the language and the appearance |
 | 墨水屏：音量键翻页 | 待平台检查 | 页面已处理事件，需要在安卓上按键 |
-| 大书的性能 | 待平台检查 | a large book opens and turns quickly；第 10 节的目标还要用正式构建测量 |
+| 大书的性能 | 待平台检查 | 5.2 MB、102 万字的书：打开 267 毫秒，导入 36 毫秒，搜索 13 毫秒，翻页中位数 5 毫秒。电脑很忙时，最慢的一次翻页是 52 毫秒，要在空闲时重测 |
 | 界面中文、英文 | 已测 | the settings change the language and the appearance |
 | 导入：文件、拖拽 | 已测 | imports many files；takes files from a drop and from the system |
 | 导入：系统分享、打开方式 | 待平台检查 | 安卓和 iOS 已声明文件类型 |
