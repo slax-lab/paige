@@ -35,12 +35,14 @@ type Popup =
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
 
+// Chinese fonts draw poor Latin letters, and Latin fonts draw wrong Chinese dashes. So the script decides.
+const latin = 'Charter, "Iowan Old Style", Georgia, "Noto Serif", var(--serif)';
 const fonts = {
-  book: "var(--serif)",
-  serif: "var(--serif)",
-  sans: "var(--sans)",
-  kai: '"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)',
-};
+  book: ["var(--serif)", latin],
+  serif: ["var(--serif)", latin],
+  sans: ['"PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", var(--sans)', "var(--sans)"],
+  kai: ['"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)', latin],
+} as const;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
@@ -562,7 +564,8 @@ function OpenBook(props: {
           style={{
             ["--book-size" as string]: `${settings.size}px`,
             ["--book-line" as string]: settings.lineHeight,
-            ["--book-font" as string]: fonts[settings.font],
+            ["--book-font" as string]: fonts[settings.font][0],
+            ["--book-font-latin" as string]: fonts[settings.font][1],
             ["--book-align" as string]: settings.justify ? "justify" : "start",
           }}
           onPointerDown={() => {

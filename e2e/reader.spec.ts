@@ -493,3 +493,46 @@ test("a cover fills one page, also on a phone on its side", async ({ page, devic
   await page.keyboard.press("ArrowRight");
   await expect(page.locator(".reader-head")).toHaveText("狂人日记");
 });
+
+test("quotation marks are wide in Chinese and narrow in English, in each font", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const chinese = "<p>患“迫害狂”之类。“好。”他说：“是‘我’的”。</p>";
+  await importBook(one, epub({ title: "Quotes", language: "en", chapters: { "a.xhtml": { title: "a", body: chinese } } }));
+  await importBook(one, epub({ title: "English", chapters: { "a.xhtml": { title: "a", body: "<p>He said “yes” to it.</p>" } } }));
+  /** The distance from the character before a mark to the character after it, in characters. */
+  const gaps = (pairs: string[]) =>
+    page.evaluate((pairs) => {
+      const body = document.querySelector(".book-body") as HTMLElement;
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+      const boxes: { sign: string; rect: DOMRect }[] = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        for (let index = 0; index < (node as Text).length; index++) {
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.setEnd(node, index + 1);
+          boxes.push({ sign: (node as Text).data.charAt(index), rect: range.getBoundingClientRect() });
+        }
+      }
+      const text = boxes.map(({ sign }) => sign).join("");
+      const size = Number.parseFloat(getComputedStyle(body).fontSize);
+      return pairs.map((pair) => {
+        const first = text.indexOf(pair);
+        const [a, b] = [boxes[first]?.rect, boxes[first + pair.length - 1]?.rect];
+        return Math.round((((b?.left ?? 0) - (a?.right ?? 0)) / size) * 100) / 100;
+      });
+    }, pairs);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  for (const font of ["book", "serif", "sans", "kai"]) {
+    await page.goto(one.url);
+    await page.evaluate((font) => localStorage.setItem("reader", JSON.stringify({ font, justify: false })), font);
+    await openBook(page, one, "Quotes");
+    // One mark has one character. Two signs next to each other have one and a half.
+    for (const [index, gap] of (await gaps(["患“迫", "狂”之", "是‘我", "我’的", "类。“好", "好。”他", "说：“是"])).entries()) {
+      expect(Math.abs(gap - (index < 4 ? 1 : 1.5)), `${font}, pair ${index}: ${gap}`).toBeLessThan(0.06);
+    }
+    await openBook(page, one, "English");
+    expect(await page.locator(".book-text").evaluate((item) => getComputedStyle(item).fontFamily)).not.toMatch(/^"?(Songti|PingFang|Kaiti)/);
+    // The space between the words is part of the distance.
+    for (const gap of await gaps(["d “y", "s” t"])) expect(gap).toBeLessThan(0.9);
+  }
+});

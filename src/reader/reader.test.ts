@@ -6,7 +6,7 @@ import { currentEntry, flatten } from "./panels";
 import { ChapterEnds, ReadingTime } from "./progress";
 import { readSettings } from "./settings";
 import { locate, TextMap } from "./textMap";
-import { typeset } from "./typeset";
+import { isHanText, typeset } from "./typeset";
 
 function element(html: string): HTMLElement {
   const root = document.createElement("div");
@@ -54,13 +54,39 @@ test("a place moves to the nearest copy of its quote", () => {
 test("typesetting does not change the text", () => {
   const root = element("<p>他说：「好。」（笑）用Rust写了100行「『代码』」。</p><pre>中a。」</pre>");
   const before = root.textContent;
-  typeset(root, { squeeze: true, space: true });
+  typeset(root, true);
   expect(root.textContent).toBe(before);
   const wrapped = (name: string) => [...root.querySelectorAll(`.reader-${name}`)].map((item) => item.textContent);
   expect(wrapped("squeeze-end")).toEqual(["：", "。", "」", "』", "」"]);
   expect(wrapped("squeeze-start")).toEqual(["『"]);
   expect(wrapped("space")).toEqual(["用", "t", "了", "0"]);
   expect(root.querySelector("pre")?.children).toHaveLength(0);
+});
+
+test("quotes in Chinese text get the space of a full character", () => {
+  const root = element(
+    "<p>患“迫害狂”之类。“好！”他说：“‘是’，《书》。”It’s</p><p>He said “yes” and “it’s 中”.</p><p>“《呐喊》”</p><p>说“<b>好</b>”</p>",
+  );
+  const before = root.textContent;
+  typeset(root, false);
+  expect(root.textContent).toBe(before);
+  const wrapped = (name: string) => [...root.querySelectorAll(`.reader-${name}`)].map((item) => item.textContent).join("");
+  expect(wrapped("open-double")).toBe("“““““");
+  expect(wrapped("open-single-half")).toBe("‘");
+  expect(wrapped("close-single-half")).toBe("’");
+  expect(wrapped("close-double")).toBe("”””””");
+  expect(wrapped("squeeze-before-open")).toBe("。：");
+  expect(wrapped("squeeze-before-close")).toBe("！。》");
+  expect(wrapped("squeeze-after-open")).toBe("《");
+  // The English paragraph and the apostrophe do not change.
+  expect(root.querySelectorAll("p")[1]?.children).toHaveLength(0);
+  expect(wrapped("close-single")).toBe("");
+});
+
+test("knows Chinese text from English text", () => {
+  expect(isHanText("他读了 Alice’s Adventures 这本书。")).toBe(true);
+  expect(isHanText("The word 中 means middle.")).toBe(false);
+  expect(isHanText("")).toBe(false);
 });
 
 test("damaged settings become the default settings", () => {
