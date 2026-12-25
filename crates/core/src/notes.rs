@@ -178,12 +178,13 @@ mod tests {
             server: "http://127.0.0.1:9".into(),
             device_name: "test".into(),
             computer: true,
+            ..Default::default()
         })
         .unwrap();
         crate::open_for_test(&app).unwrap();
         for id in ["b1", "b2"] {
             let record = BookRecord {
-                sha256: "a".repeat(64),
+                file: "a".repeat(64),
                 ..BookRecord::default()
             };
             app.put("book", id, &record).unwrap();

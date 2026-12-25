@@ -198,7 +198,6 @@ pub fn inspect(bytes: &[u8]) -> Result<Metadata> {
 }
 
 /// Returns the plain text of a unit. Places count in this text. See docs/spec.md section 3.
-#[allow(dead_code)] // The first caller removes this line.
 pub async fn text(app: &App, book_id: &str, unit: &str) -> Result<String> {
     let unit = unit.to_string();
     work(app, book_id, move |file| Ok(file.unit(&unit)?.text.clone())).await
