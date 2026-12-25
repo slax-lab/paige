@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 设计或修改行为 | [paige-change](.agents/skills/paige-change/SKILL.md) | 变更说明、代码、测试 |
 | 修复缺陷 | [paige-verify](.agents/skills/paige-verify/SKILL.md) | 会失败的测试、根因、最小修复 |
-| 评审与验收 | [paige-verify](.agents/skills/paige-verify/SKILL.md) | 逐条验收结论和证据 |
+| 评审与验收 | [评审口径](REVIEW.md)、[paige-verify](.agents/skills/paige-verify/SKILL.md) | 逐条验收结论和证据 |
 | 修改指引、技能或检查 | [开发与交付](docs/development.md) | 变更说明、检查结果 |
 
 ## 仓库是公开的

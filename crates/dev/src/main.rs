@@ -12,7 +12,7 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use paige_core::{App, Config, Error};
+use paige_core::{App, Config, Error, StandIns};
 use serde_json::Value;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
@@ -43,8 +43,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
         computer,
         key_store: false,
-        online: std::env::var("PAIGE_ONLINE").ok(),
     })?;
+
+    app.use_stand_ins(StandIns {
+        online: std::env::var("PAIGE_ONLINE").ok(),
+        ..StandIns::default()
+    });
 
     if rest.iter().any(|arg| arg == "signed-in") {
         paige_core::open_for_test(&app)?;

@@ -11,8 +11,9 @@ use crate::{App, Error, Result};
 pub const GUTENBERG: &str = "gutenberg";
 
 fn address(app: &App, public: &str) -> Result<Url> {
-    let address = app.config().online.as_deref().unwrap_or(public);
-    Url::parse(address).map_err(|_| Error::new("badAddress", "the address of the service is wrong"))
+    let stand_ins = app.stand_ins();
+    Url::parse(stand_ins.online.as_deref().unwrap_or(public))
+        .map_err(|_| Error::new("badAddress", "the address of the service is wrong"))
 }
 
 pub fn gutenberg(app: &App) -> Result<Url> {

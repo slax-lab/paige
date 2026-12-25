@@ -6,8 +6,8 @@ use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 
 use super::*;
-use crate::Config;
 use crate::account::open_for_test;
+use crate::{Config, StandIns};
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3];
 
@@ -57,9 +57,12 @@ fn device(online: Option<&str>) -> Device {
         device_name: "Test".into(),
         computer: true,
         key_store: false,
-        online: online.map(String::from),
     })
     .unwrap();
+    app.use_stand_ins(StandIns {
+        online: online.map(String::from),
+        ..StandIns::default()
+    });
     open_for_test(&app).unwrap();
     Device { app, _dir: dir }
 }
