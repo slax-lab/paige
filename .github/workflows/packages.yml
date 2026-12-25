@@ -68,6 +68,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
       - run: npx tauri build --ci --bundles nsis
+      # Before the check, so that a fault of the check does not lose the installer.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release/bundle/nsis/*-setup.exe
       - name: Install the package without questions
         shell: pwsh
         run: |
@@ -76,10 +81,6 @@ jobs:
           Test-Path "$env:LOCALAPPDATA/Paige/paige.exe"
       - run: cargo build -p paige-server
       - run: node e2e/native/windows.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: target/release/bundle/nsis/*-setup.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:

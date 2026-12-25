@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
-import { launch } from "./cdp.mjs";
+import { findWay, launch } from "./cdp.mjs";
 import { checkDesktop } from "./desktop.mjs";
 import { signIn } from "./reading.mjs";
 import { checkSecrets } from "./secrets.mjs";
@@ -19,9 +19,12 @@ const out = path.resolve("test-results/native/windows");
 fs.mkdirSync(out, { recursive: true });
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "paige-windows-"));
 const books = writeBooks(path.join(work, "books"));
+const started = new Date().toISOString();
 
 /** Prints the state of the process and saves it with a picture of the screen. */
-function tell(name, id, since) {
+let told = 0;
+function tell(reason, id, since = started) {
+  const name = `${++told}-${reason}`;
   const script = path.join(import.meta.dirname, "windows-state.ps1");
   const { stdout, stderr } = spawnSync("pwsh", ["-NoProfile", "-File", script, "-Id", String(id), "-Since", since, "-Picture", path.join(out, `${name}.png`)], { encoding: "utf8", timeout: 60_000 });
   fs.writeFileSync(path.join(out, `${name}.txt`), `${stdout}\n${stderr}`);
@@ -63,16 +66,23 @@ async function part(name, check) {
     failures.push(name);
     console.log(`FAILED ${name}: ${error.stack}`);
     const running = spawnSync("pwsh", ["-NoProfile", "-Command", "(Get-Process paige -ErrorAction SilentlyContinue | Select-Object -First 1).Id"], { encoding: "utf8" });
-    tell(`failed-${failures.length}`, Number(running.stdout) || 0, since);
+    tell("failed", Number(running.stdout) || 0, since);
     // On GitHub no other Paige runs. On the computer of a user this would end the real app.
     if (process.env.CI) spawnSync("taskkill", ["/IM", "paige.exe", "/T", "/F"]);
     await sleep(1000);
   }
 }
 
-const start = (environment, args) => launch(binary, args, environment, path.join(out, "output.txt"));
-
 await part("the app starts and imports a book", checkStart);
+const log = path.join(out, "output.txt");
+let way;
+await part("a way to the page", async () => {
+  way = await findWay({ binary, log, tell, work });
+});
+const start = (environment, args) => {
+  assert.ok(way, "there is a way to the page");
+  return launch(way, { binary, args, environment, log, tell });
+};
 const server = await startServer(work, path.resolve("target/debug/paige-server.exe"));
 await part("the shell and the reader", () => checkDesktop({ start, server, books, work, out }));
 await part("the key store", async () => {
