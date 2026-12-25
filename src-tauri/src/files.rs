@@ -86,11 +86,15 @@ impl Opened {
             })
             .ok_or_else(|| Error::not_found("the opened file"))?;
         let copy = self.inbox.get().is_some_and(|inbox| path.starts_with(inbox));
+        // iOS copies a shared file into `Documents/Inbox` of the app.
+        let system_copy = cfg!(target_os = "ios") && path.parent().is_some_and(|parent| parent.ends_with("Inbox"));
         tauri::async_runtime::spawn_blocking(move || {
             let mut content = Vec::new();
             std::fs::File::open(&path)?.take(LIMIT).read_to_end(&mut content)?;
             if copy && let Some(directory) = path.parent() {
                 std::fs::remove_dir_all(directory)?;
+            } else if system_copy {
+                std::fs::remove_file(&path)?;
             }
             Ok(content)
         })
@@ -100,7 +104,7 @@ impl Opened {
 }
 
 /// Keeps the files and tells the interface.
-#[cfg(not(target_os = "android"))]
+#[cfg_attr(target_os = "android", allow(dead_code))] // Android uses the inbox.
 pub fn open(handle: &AppHandle, paths: Vec<PathBuf>) {
     handle.state::<Opened>().add(paths);
     if let Some(window) = handle.get_webview_window("main") {

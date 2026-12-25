@@ -127,7 +127,9 @@ fn device_name() -> String {
     }
     #[cfg(target_os = "ios")]
     return "iPhone".into();
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    return "Android".into();
+    #[cfg(desktop)]
     gethostname::gethostname().to_string_lossy().into_owned()
 }
 
@@ -156,7 +158,9 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     };
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
-    if test_data().is_some() && std::env::var_os("PAIGE_SIGNED_IN").is_some() {
+    // A phone cannot set variables, so the test build of a phone always has the account.
+    let signed_in = std::env::var_os("PAIGE_SIGNED_IN").is_some() || cfg!(all(mobile, feature = "e2e"));
+    if signed_in && (test_data().is_some() || cfg!(mobile)) {
         paige_core::open_for_test(&app)?;
     }
     handle.manage(app.clone());
@@ -189,6 +193,18 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `MainActivity` calls this before the core starts. The core checks TLS certificates with the Android system.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_slax_paige_MainActivity_startTls<'local>(
+    mut env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+    context: jni::objects::JObject<'local>,
+) {
+    env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -196,7 +212,12 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = desktop::plugins(builder);
     builder
-        .plugin(tauri_plugin_opener::init())
+        // The window handles links itself. The click handler of the plugin would need a permission for the interface.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         // macOS can open a file before `setup` runs.
         .manage(files::Opened::default())
         .register_asynchronous_uri_scheme_protocol("paige", |context, request, responder| {
