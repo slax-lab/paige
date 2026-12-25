@@ -90,6 +90,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             app.delete(&kind, &id)?;
             Ok(Value::Null)
         }
+        "restore" => restore(app, args(value)?),
         _ => Err(unknown(action)),
     }
 }
@@ -221,6 +222,50 @@ fn save_bookmark(app: &App, new: SaveBookmark) -> Result<Value> {
     reply(bookmark)
 }
 
+#[derive(Deserialize)]
+struct Restore {
+    kind: String,
+    item: Value,
+}
+
+/// Brings a deleted note back with the same ID, so the other devices show the same note again.
+fn restore(app: &App, Restore { kind, item }: Restore) -> Result<Value> {
+    match kind.as_str() {
+        "highlight" => {
+            let old: Highlight = args(item)?;
+            let new = Highlight {
+                place: short(old.place),
+                note: old.note.chars().take(MAX_NOTE).collect(),
+                ..old
+            };
+            put_back(app, &kind, &new.id, &new.book_id, &new)
+        }
+        "bookmark" => {
+            let old: Bookmark = args(item)?;
+            let new = Bookmark {
+                place: short(old.place),
+                title: old.title.chars().take(MAX_TITLE).collect(),
+                ..old
+            };
+            put_back(app, &kind, &new.id, &new.book_id, &new)
+        }
+        _ => Err(Error::new("badRequest", "this kind is not a note")),
+    }
+}
+
+fn put_back(app: &App, kind: &str, id: &str, book_id: &str, item: &impl Serialize) -> Result<Value> {
+    library::book(app, book_id)?;
+    let store = app.store()?;
+    if !store.is_known(kind, id)? {
+        return Err(Error::not_found("the deleted note"));
+    }
+    // Another device can bring it back first, and also change it.
+    if store.get::<Value>(kind, id)?.is_none() {
+        app.put(kind, id, item)?;
+    }
+    Ok(Value::Null)
+}
+
 fn short(place: Place) -> Place {
     Place {
         quote: place.quote.chars().take(MAX_QUOTE).collect(),
@@ -339,6 +384,39 @@ mod tests {
         assert_eq!(save(&app, "b1", Some(id), "x").await.unwrap_err().code, "notFound");
         let list = app.call("notes.list", json!({ "bookId": "b1" })).await.unwrap();
         assert_eq!(list["highlights"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn brings_a_deleted_note_back() {
+        let (_dir, app) = app();
+        let highlight = save(&app, "b1", None, "好").await.unwrap();
+        let bookmark = json!({ "bookId": "b1", "place": place(1, 1), "title": "第一章" });
+        let bookmark = app.call("notes.saveBookmark", bookmark).await.unwrap();
+        let list = async || app.call("notes.list", json!({ "bookId": "b1" })).await.unwrap();
+        let before = list().await;
+        for (kind, item) in [("highlight", &highlight), ("bookmark", &bookmark)] {
+            app.call("notes.delete", json!({ "kind": kind, "id": item["id"] }))
+                .await
+                .unwrap();
+            assert_ne!(list().await, before);
+            let restore = json!({ "kind": kind, "item": item });
+            app.call("notes.restore", restore.clone()).await.unwrap();
+            assert_eq!(list().await, before);
+
+            // A note that is there does not go back to an old state.
+            let count = app.store().unwrap().changes(0, 100).unwrap();
+            app.call("notes.restore", restore).await.unwrap();
+            assert_eq!(app.store().unwrap().changes(0, 100).unwrap(), count);
+        }
+
+        // Only a deleted note can come back, and only while its book is there.
+        let mut unknown = highlight.clone();
+        unknown["id"] = json!("other");
+        let restore = |kind: &str, item: &Value| app.call("notes.restore", json!({ "kind": kind, "item": item }));
+        assert_eq!(restore("highlight", &unknown).await.unwrap_err().code, "notFound");
+        assert_eq!(restore("book", &highlight).await.unwrap_err().code, "badRequest");
+        app.call("library.delete", json!({ "ids": ["b1"] })).await.unwrap();
+        assert_eq!(restore("highlight", &highlight).await.unwrap_err().code, "notFound");
     }
 
     #[tokio::test]
