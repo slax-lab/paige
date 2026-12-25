@@ -31,11 +31,13 @@ const FORMATTING: &[&str] = &[
 ];
 /// A chapter can have this many of such copies, and four more for each of its own elements.
 const MAX_COPIES: usize = 1000;
+/// The bytes of attributes in such copies, and four times the bytes of its own attributes.
+const MAX_COPIED_ATTRIBUTES: usize = 8 * 1024 * 1024;
 /// The parts of the tree that one chapter can have: elements, texts and comments. The rest of the chapter is plain text.
 /// The largest chapter in the books of the content packs has about 1000 parts.
 /// Tests use a small limit, because they are not optimized.
 pub const MAX_NODES: usize = if cfg!(test) { 50_000 } else { 500_000 };
-/// The bytes that the attributes of one chapter can have, together with their copies.
+/// The bytes that the attributes of one chapter can have, together with their names and their copies.
 const MAX_ATTRIBUTES: usize = super::archive::MAX_TEXT as usize;
 
 // ---- The tree ----
@@ -134,6 +136,12 @@ impl Sink {
     }
 }
 
+/// The memory of attributes. An attribute without a value is not free.
+fn memory(attributes: &[Attribute]) -> usize {
+    let one = |attribute: &Attribute| size_of::<Attribute>() + attribute.name.local.len() + attribute.value.len();
+    attributes.iter().map(one).sum()
+}
+
 fn detach(items: &mut [Item], node: usize) {
     if let Some(parent) = items[node].parent.take() {
         items[parent].children.retain(|child| *child != node);
@@ -164,8 +172,7 @@ impl TreeSink for Sink {
 
     fn create_element(&self, name: QualName, attributes: Vec<Attribute>, _: ElementFlags) -> usize {
         self.made.set(self.made.get() + 1);
-        let bytes: usize = attributes.iter().map(|attribute| attribute.value.len()).sum();
-        self.attributes.set(self.attributes.get() + bytes);
+        self.attributes.set(self.attributes.get() + memory(&attributes));
         self.add(Data::Element(name, attributes))
     }
 
@@ -257,10 +264,14 @@ struct Xhtml {
     builder: TreeBuilder<usize, Sink>,
     /// The number of start tags in the file.
     tags: Cell<usize>,
+    /// The bytes of their attributes.
+    attributes: Cell<usize>,
     /// The start tags of the formatting elements. End tags do not count, because the parser can ignore them.
     started: RefCell<HashMap<LocalName, usize>>,
     /// The number of copies that the parser can still make.
     limit: Cell<usize>,
+    /// The bytes of attributes that these copies can still have.
+    attribute_limit: Cell<usize>,
     /// Formatting elements stay out from now on.
     plain: Cell<bool>,
     max_nodes: usize,
@@ -275,8 +286,10 @@ impl Xhtml {
         Self {
             builder,
             tags: Cell::new(0),
+            attributes: Cell::new(0),
             started: RefCell::default(),
             limit: Cell::new(MAX_COPIES),
+            attribute_limit: Cell::new(MAX_COPIED_ATTRIBUTES),
             plain: Cell::new(false),
             max_nodes,
             raw: Cell::new(false),
@@ -303,11 +316,15 @@ impl Xhtml {
 
     fn close_formatting(&self, line: u64) {
         let copies = self.builder.sink.made.get().saturating_sub(self.tags.get());
-        if copies <= self.limit.get() + 4 * self.tags.get() {
+        let attributes = self.builder.sink.attributes.get().saturating_sub(self.attributes.get());
+        if copies <= self.limit.get() + 4 * self.tags.get()
+            && attributes <= self.attribute_limit.get() + 4 * self.attributes.get()
+        {
             return;
         }
         self.plain.set(true);
         self.limit.set(copies + MAX_COPIES);
+        self.attribute_limit.set(attributes + MAX_COPIED_ATTRIBUTES);
         // An end tag has no effect outside a table cell if the element started in it, so the list stays for the next time.
         for (name, count) in self.started.borrow().iter() {
             for _ in 0..(*count).min(2000) {
@@ -348,6 +365,7 @@ impl TokenSink for Xhtml {
                     return TokenSinkResult::Continue;
                 }
                 self.tags.set(self.tags.get() + 1);
+                self.attributes.set(self.attributes.get() + memory(&tag.attrs));
                 if tag.self_closing && !void {
                     end = Some(end_tag(tag.name.clone()));
                 } else if formatting {
