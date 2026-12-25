@@ -69,6 +69,10 @@ test("the user waits before the next code and can change the address", async ({ 
   }
 
   await page.getByRole("button", { name: "换一个邮箱" }).click();
+  // The last code is used, and the pause is not over. The user must not look for it in the mail.
+  await page.route("**/account.requestCode", (route) => route.fulfill({ status: 400, json: { code: "notYet", message: "" } }), { times: 1 });
+  await enterEmail(page, "other@example.com");
+  await expect(page.getByRole("alert")).toHaveText("上一个验证码已经用过或失效。请等一分钟，再发送新的验证码。");
   await enterEmail(page, "other@example.com");
   await page.getByLabel("6 位验证码").fill(await server.code("other@example.com"));
   await expect(page.locator("nav")).toBeVisible();
@@ -175,6 +179,33 @@ test("another account does not see the books, and they are there after the next 
   await here.call("account.signOut");
   await signIn(here, server);
   await expect(books(page)).toHaveText(["我的书"]);
+});
+
+test("two accounts on one device do not mix", async ({ device, server }) => {
+  const { computer, phone } = await pair(device, server);
+  const titles = async (device: Device) => (await device.call<Book[]>("library.list")).map(({ title }) => title);
+  const shared = await addBook(computer, "我的书");
+  const place = { unit: "a.xhtml", start: 0, end: 1, quote: "一" };
+  await computer.call("notes.saveHighlight", { bookId: shared.id, place, color: "yellow", note: "我的批注" });
+  await eventually(async () => (await phone.call<{ highlights: unknown[] }>("notes.list", {})).highlights.length).toBe(1);
+
+  await phone.call("account.signOut");
+  await signIn(phone, server, "other@example.com");
+  await computer.call("notes.saveBookmark", { bookId: shared.id, place, title: "我的书签" });
+  expect(await titles(phone)).toEqual([]);
+  expect(await phone.call("notes.list", {})).toEqual({ highlights: [], bookmarks: [] });
+  await addBook(phone, "别人的书");
+  // The sync of the other account has no device to talk to.
+  await phone.call("sync.now");
+  expect(await titles(phone)).toEqual(["别人的书"]);
+
+  await phone.call("account.signOut");
+  await signIn(phone, server);
+  await computer.call("account.approve", { deviceId: await deviceId(phone) });
+  await eventually(async () => (await phone.call<{ bookmarks: unknown[] }>("notes.list", {})).bookmarks.length).toBe(1);
+  expect(await titles(phone)).toEqual(["我的书"]);
+  await computer.call("sync.now");
+  expect(await titles(computer)).toEqual(["我的书"]);
 });
 
 test("a deleted account leaves nothing on this device", async ({ page, context, device, server }) => {
