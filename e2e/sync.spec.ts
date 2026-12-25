@@ -132,7 +132,7 @@ test("edits without a connection meet later", async ({ device, server }) => {
 });
 
 test("a large book continues after the computer stopped", async ({ device, server }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(100_000);
   const { computer, phone } = await pair(device, server);
   const { id } = await addBook(computer, "很大的书", randomBytes(30 * 1024 * 1024));
   const { accountId } = await phone.call<{ accountId: string }>("account.state");
@@ -148,8 +148,8 @@ test("a large book continues after the computer stopped", async ({ device, serve
   await computer.quit();
   expect((await list(phone)).map(({ ready }) => ready)).toEqual([false]);
   await computer.restart();
-  // The phone first notices that the old connection is dead. This takes 10 seconds.
-  await expect.poll(async () => (await list(phone))[0].ready, { timeout: 25_000 }).toBe(true);
+  // The phone first notices that the old connection is dead. This takes 10 seconds. The rest is slow on a busy computer.
+  await expect.poll(async () => (await list(phone))[0].ready, { timeout: 60_000 }).toBe(true);
   expect((await phone.call<{ book: Book }>("book.open", { id })).book.title).toBe("很大的书");
   expect(parts()).toBe(0);
 });

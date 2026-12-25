@@ -72,7 +72,7 @@ test("the user waits before the next code and can change the address", async ({ 
   // The last code is used, and the pause is not over. The user must not look for it in the mail.
   await page.route("**/account.requestCode", (route) => route.fulfill({ status: 400, json: { code: "notYet", message: "" } }), { times: 1 });
   await enterEmail(page, "other@example.com");
-  await expect(page.getByRole("alert")).toHaveText("上一个验证码已经用过或失效。请等一分钟，再发送新的验证码。");
+  await expect(page.getByRole("alert")).toHaveText("现在还不能发送新的验证码。请等一分钟再试。");
   await enterEmail(page, "other@example.com");
   await page.getByLabel("6 位验证码").fill(await server.code("other@example.com"));
   await expect(page.locator("nav")).toBeVisible();
@@ -142,6 +142,29 @@ test("a rejected device signs out and gets nothing", async ({ page, context, dev
   await expect(row(page, "Test phone")).toHaveCount(0);
   await expect(phonePage.getByText("这台设备已退出登录。")).toBeVisible();
   await expect(phone.call("library.list")).rejects.toThrow("signedOut");
+});
+
+test("a waiting device learns that no computer can approve it", async ({ page, device, server }) => {
+  const computer = await device();
+  await signIn(computer, server);
+  const next = await device();
+  await signIn(next, server);
+  await page.goto(next.url);
+  const notice = page.getByRole("complementary", { name: "等待批准" });
+  await expect(notice).toContainText("在一台已经登录的电脑上打开小舒");
+  await computer.call("account.signOut");
+  await expect(notice).toContainText("账号里已经没有能批准它的电脑。");
+  // It does not get in by itself.
+  expect(await next.call("account.state")).toMatchObject({ approved: false });
+
+  await openSettings(page);
+  await page.getByRole("button", { name: "退出登录" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "退出登录" }).click();
+  await enterEmail(page);
+  await page.getByLabel("6 位验证码").fill(await server.code(EMAIL));
+  await expect(page.locator("nav")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect(await next.call("account.state")).toMatchObject({ approved: true });
 });
 
 test("a removed device signs out and cannot sync again", async ({ page, context, device, server }) => {

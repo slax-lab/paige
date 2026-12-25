@@ -7,6 +7,9 @@ import { ErrorText } from "./fields";
 import { texts } from "./text";
 import { useAction } from "./useAction";
 
+/** A waiting device cannot get in by itself when the last computer leaves. The user must sign in again. */
+export const hasNoApprover = (devices?: Device[]) => !!devices && !devices.some((device) => device.approved && device.computer);
+
 /** The devices that the user wants to look at later. They stay in the settings. */
 const later = new Set<string>();
 
@@ -28,15 +31,29 @@ export function AccountNotices({ account, reading }: { account: AccountState; re
   return <NewDevice key={account.accountId} />;
 }
 
+/** The devices of the account. The list stays current. `undefined` means that it did not load yet. */
+function useDevices() {
+  const [devices, setDevices] = useState<Device[]>();
+  const load = useCallback(() => {
+    call("account.devices").then(setDevices, () => {});
+  }, []);
+  useEffect(() => {
+    load();
+    return on("devices.changed", load);
+  }, [load]);
+  return [devices, setDevices] as const;
+}
+
 /** On the new device: it waits for an approved computer. */
 function Waiting() {
   const text = useText(texts);
   const [open, setOpen] = useState(true);
+  const [devices] = useDevices();
   if (!open) return null;
   return (
     <aside className="account-notice" aria-label={text.waitingTitle}>
       <h2>{text.waitingTitle}</h2>
-      <p>{text.waitingText}</p>
+      <p>{hasNoApprover(devices) ? text.waitingAlone : text.waitingText}</p>
       <div className="account-actions">
         <button type="button" onClick={() => setOpen(false)}>
           {text.gotIt}
@@ -49,19 +66,12 @@ function Waiting() {
 /** On an approved computer: a new device asks for an approval. It takes no focus, because the user can type now. */
 function NewDevice() {
   const text = useText(texts);
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [devices, setDevices] = useDevices();
   const [, setHidden] = useState(0);
   const { busy, error, run, clear } = useAction();
-  const load = useCallback(() => {
-    call("account.devices").then(setDevices, () => {});
-  }, []);
-  useEffect(() => {
-    load();
-    return on("devices.changed", load);
-  }, [load]);
 
-  const canApprove = devices.some((device) => device.current && device.computer);
-  const device = devices.find(({ id, approved }) => !approved && !later.has(id));
+  const canApprove = devices?.some((device) => device.current && device.computer);
+  const device = devices?.find(({ id, approved }) => !approved && !later.has(id));
   if (!canApprove || !device) return null;
   const answer = (name: "account.approve" | "account.removeDevice") =>
     run(async () => {

@@ -1,5 +1,5 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type CallError, call } from "../api";
+import { type CallError, call, on } from "../api";
 import type { BookDetail, Highlight, HighlightColor, Place, TocItem, UnitContent } from "../commands";
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
 import { useText } from "../ui/text";
@@ -143,11 +143,18 @@ function OpenBook(props: {
     () => new ChapterEnds(bookId, detail.units.map((unit) => unit.unit), pack.data ?? null),
     [bookId, detail, pack.data],
   );
+  /**
+   * The user moved in the book. Before that, this device has no place of its own to save.
+   * A new user has no other device, and the app selected the start in the middle of the book. So that place counts.
+   */
+  const touched = useRef(props.recap === true);
   const moved = useRef((_: Position) => {});
   moved.current = (next) => {
     const before = position;
     // In scroll mode, a jump also ends with a scroll event. The text did not move then, so it is no turn.
-    const turned = next.reason === "turn" && (next.index !== before?.index || next.start !== before.start);
+    const turnedPage = next.reason === "turn" && (next.index !== before?.index || next.page !== before.page);
+    const turned = turnedPage || (next.reason === "turn" && next.start !== before?.start);
+    if (turned || next.reason === "jump") touched.current = true;
     setPosition(next);
     if (next.reason !== "layout") {
       reading();
@@ -156,10 +163,11 @@ function OpenBook(props: {
       else if (next.index !== before?.index || next.page > 0) setPassed(undefined);
       setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
       const start = engine.current?.place(next.start);
-      if (start) save(start, next.progress);
+      if (start && touched.current) save(start, next.progress);
     }
+    // One movement of a finger in scroll mode has many events, so only a whole page counts.
+    if (turnedPage) setTurnsAfterJump((count) => count + 1);
     if (turned) {
-      setTurnsAfterJump((count) => count + 1);
       // In scroll mode the line has its own space, and the text would move if the line went away now.
       if (settings.mode === "paged") closeReturn();
     }
@@ -199,12 +207,23 @@ function OpenBook(props: {
     if (props.place) {
       if (!first) remember();
       if (props.place.end > props.place.start) setFound(props.place);
-      void engine.current?.goTo(props.place);
+      void engine.current?.goTo(props.place, first ? "open" : "jump");
     } else if (first) {
       const start = detail.place ?? { unit: detail.units[0]?.unit ?? "", start: 0 };
-      void engine.current?.goTo(start);
+      void engine.current?.goTo(start, "open");
     }
   }, [props.place, detail]);
+
+  // Another device can send a newer place while the book is open. After a movement, the place of the user is newer.
+  useEffect(() => {
+    if (props.place) return;
+    return on("records.changed", async ({ kinds, remote }) => {
+      if (!remote || !kinds.includes("progress") || touched.current) return;
+      const next = await call("book.open", { id: bookId }).catch(() => undefined);
+      // A menu or a note belongs to the text on the page.
+      if (next?.place && !touched.current && !latest.current.popup) void engine.current?.goTo(next.place, "open");
+    });
+  }, [bookId, props.place]);
 
   const remember = useCallback(() => {
     const { position } = latest.current;
