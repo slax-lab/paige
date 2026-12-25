@@ -136,7 +136,7 @@ test("a question on a phone without a computer waits", async ({ page, device }) 
   await ask(phone, "为什么弯？");
   await page.goto(phone.url);
   await page.getByRole("button", { name: "学习" }).click();
-  await expect(page.getByText("在排队。电脑上线后会回答，答案会出现在这里。")).toBeVisible();
+  await expect(page.getByText("在排队。现在没有电脑在线，电脑上线后会回答。答案会出现在这里。")).toBeVisible();
 });
 
 test("a computer without the programs says what to install", async ({ page, device }) => {
