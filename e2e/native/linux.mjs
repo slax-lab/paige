@@ -1,7 +1,7 @@
 // Checks the installed Linux app. It runs in the container of e2e/native/linux.sh.
 // Usage: node linux.mjs <app> <directory for screenshots, which also has the books> <address of the server>
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -56,7 +56,7 @@ try {
 const environment = { ...process.env, HOME: path.join(work, "home"), XDG_DATA_HOME: "" };
 delete environment.XDG_DATA_HOME;
 fs.mkdirSync(environment.HOME);
-const first = spawn(binary, [], { env: environment, stdio: "inherit" });
+const first = spawn(binary, [], { env: { ...environment, RUST_BACKTRACE: "1" }, stdio: "inherit" });
 process.on("exit", () => first.kill());
 const window = () => {
   try {
@@ -65,8 +65,18 @@ const window = () => {
     return "";
   }
 };
-for (let i = 0; i < 60 && !window(); i++) await sleep(250);
-assert.ok(window());
+const ended = () => first.exitCode !== null || first.signalCode !== null;
+for (let i = 0; i < 60 && !window() && !ended(); i++) await sleep(250);
+if (ended() || !window()) {
+  // The app can end or hang without any output, so this tells everything that the system knows.
+  const tell = (command) => spawnSync("sh", ["-c", command], { encoding: "utf8" }).stdout;
+  console.log(ended() ? `the app ended with code ${first.exitCode}, signal ${first.signalCode}` : `the app ${first.pid} runs, but it shows no window`);
+  console.log(tell(`ps -eo pid,ppid,etimes,stat,wchan:24,args | cut -c1-160`));
+  console.log(tell(`for task in /proc/${first.pid}/task/*; do echo "$(cat $task/comm): $(cat $task/wchan)"; done 2>/dev/null`));
+  console.log("windows:", tell("xdotool search --name '' 2>/dev/null | while read -r id; do echo \"$id $(xdotool getwindowname $id)\"; done"));
+  screen(path.join(out, "no-window.png"));
+  assert.fail("the app shows its window");
+}
 await sleep(1000);
 screen(path.join(out, "start.png"));
 const second = spawn(binary, [], { env: environment, stdio: "inherit" });

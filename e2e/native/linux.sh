@@ -37,7 +37,8 @@ docker run --rm -i --shm-size=1g --add-host=host.docker.internal:host-gateway -v
       (cd /tmp && ./Paige.AppImage --appimage-extract >/dev/null)
       app=/tmp/squashfs-root/AppRun
     fi
+    # Without -noreset, Xvfb starts again when its last client leaves. It then refuses about 3 % of the new clients.
     export LANG=C.UTF-8 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
     dbus-run-session bash -euc "printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null; exec \"\$@\"" _ \
-      xvfb-run -s "-screen 0 1280x860x24" node native/linux.mjs "$app" /out "http://$(getent ahostsv4 host.docker.internal | awk "NR == 1 { print \$1 }"):$2"
+      xvfb-run -s "-screen 0 1280x860x24 -noreset" node native/linux.mjs "$app" /out "http://$(getent ahostsv4 host.docker.internal | awk "NR == 1 { print \$1 }"):$2"
   ' _ "$kind" "$port" <"$out/server.pipe"
