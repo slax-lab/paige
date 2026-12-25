@@ -393,6 +393,22 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
     until("the book", || content(&a, &file).as_ref() == Some(&bytes)).await;
 }
 
+#[tokio::test]
+async fn only_old_downloads_are_removed() {
+    let world = World::new().await;
+    let a = world.device("a", true);
+    world.sign_in(&a, EMAIL).await;
+    let (file, _) = add_book(&a, 10);
+    let path = file_path(&a.app, &file).unwrap();
+    // The library writes a new file under this name first.
+    let import = path.with_extension("ThreadId(1).part");
+    let download = path.with_file_name("0".repeat(64)).with_extension(books::PART);
+    std::fs::write(&import, "x").unwrap();
+    std::fs::write(&download, "x").unwrap();
+    assert!(books::missing(&a.app).unwrap().is_empty());
+    assert!(import.exists() && !download.exists());
+}
+
 /// The titles of the books on the shelf, in a fixed order.
 fn shelf(device: &Device) -> Vec<String> {
     let books = device.app.store().unwrap().list::<BookRecord>("book").unwrap();
@@ -434,7 +450,8 @@ async fn a_default_book_stays_one_book_and_a_decision_of_the_user_wins() {
     let args = json!({ "deviceId": b.id() });
     a.call("account.approve", args).await.unwrap();
     until("the decisions on the second device", || shelf(&b) == expected).await;
-    assert_eq!(content(&b, &deleted.1.file), None);
+    // The file goes after the record.
+    until("the removal of the file", || content(&b, &deleted.1.file).is_none()).await;
     sync(&b).await;
     assert_eq!(shelf(&a), expected);
 
@@ -456,7 +473,7 @@ async fn a_deleted_book_leaves_no_files() {
     let (a, b) = pair(&world).await;
     let (file, _) = add_book(&a, 50_000);
     until("the book", || content(&b, &file).is_some()).await;
-    let part = file_path(&b.app, &"c".repeat(64)).unwrap().with_extension("part");
+    let part = file_path(&b.app, &"c".repeat(64)).unwrap().with_extension(books::PART);
     std::fs::write(&part, "old").unwrap();
     a.app.delete("book", &file[..32]).unwrap();
     until("the deletion", || content(&b, &file).is_none() && !part.exists()).await;

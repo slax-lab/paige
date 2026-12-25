@@ -6,11 +6,18 @@ import { createInterface } from "node:readline";
 import { test as base } from "@playwright/test";
 
 export interface Device {
-  /** The address of the interface of this device. */
+  /** The address of the interface of this device. A restart changes it. */
   url: string;
+  /** The data directory. */
+  data: string;
   call<T = unknown>(name: string, args?: object): Promise<T>;
   /** Moves the clock of the review schedule. */
   advance(ms: number): Promise<void>;
+  /** Stops the app at once and keeps its data. */
+  quit(): Promise<void>;
+  /** Starts the app again with the same data. */
+  restart(): Promise<void>;
+  /** Stops the app and deletes its data. */
   stop(): Promise<void>;
 }
 
@@ -22,6 +29,8 @@ interface Options {
   firstRun?: boolean;
   /** The address of the account server. */
   server?: string;
+  /** The directory through which the devices of one test find each other. */
+  peers?: string;
   /** The address of a stand-in for Project Gutenberg and Open Library. */
   online?: string;
   /** A directory of content packs. */
@@ -51,21 +60,26 @@ async function startDevice(options: Options): Promise<Device> {
   ].filter((flag) => typeof flag === "string");
   // PAIGE_DEV is the path of a release build, for measurements.
   const program = process.env.PAIGE_DEV ?? "target/debug/paige-dev";
-  const child = spawn(program, [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
-    stdio: ["ignore", "pipe", "inherit"],
-    env: {
-      ...process.env,
-      PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9",
-      ...(options.packs && { PAIGE_PACKS: options.packs }),
-      ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
-      ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
-    },
-  });
-  const url = `http://${await waitForLine(child, "ready ")}`;
-  return {
-    url,
+  let child: ChildProcess;
+  const start = async () => {
+    child = spawn(program, [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
+      stdio: ["ignore", "pipe", "inherit"],
+      env: {
+        ...process.env,
+        PAIGE_ONLINE: options.online ?? "http://127.0.0.1:9",
+        ...(options.peers && { PAIGE_LOCAL_PEERS: options.peers }),
+        ...(options.packs !== undefined && { PAIGE_PACKS: options.packs }),
+        ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
+        ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
+      },
+    });
+    return `http://${await waitForLine(child, "ready ")}`;
+  };
+  const device: Device = {
+    data,
+    url: await start(),
     async call(name, args = {}) {
-      const response = await fetch(`${url}/core/call/${name}`, {
+      const response = await fetch(`${device.url}/core/call/${name}`, {
         method: "POST",
         body: JSON.stringify(args),
         headers: { "content-type": "application/json" },
@@ -75,17 +89,26 @@ async function startDevice(options: Options): Promise<Device> {
       return reply;
     },
     async advance(ms) {
-      await fetch(`${url}/core/advance/${ms}`, { method: "POST" });
+      await fetch(`${device.url}/core/advance/${ms}`, { method: "POST" });
+    },
+    async quit() {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const stopped = new Promise((resolve) => child.once("exit", resolve));
+      child.kill();
+      await stopped;
+    },
+    async restart() {
+      await device.quit();
+      device.url = await start();
+      // The first command starts the work in the background.
+      await device.call("account.state");
     },
     async stop() {
-      if (child.exitCode === null) {
-        const stopped = new Promise((resolve) => child.once("exit", resolve));
-        child.kill();
-        await stopped;
-      }
+      await device.quit();
       await rm(data, { recursive: true, force: true });
     },
   };
+  return device;
 }
 
 /** `device()` starts a real core with an empty data directory. Each call is a separate device. */

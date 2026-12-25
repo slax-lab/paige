@@ -19,7 +19,7 @@ export function App() {
   const text = useText(texts);
   const [account, setAccount] = useState<AccountState>();
   const [tab, setTab] = useState<(typeof tabs)[number]>("library");
-  const [reading, setReading] = useState<{ bookId: string; place?: Place }>();
+  const [reading, setReading] = useState<{ bookId: string; place?: Place; recap?: boolean }>();
 
   useEffect(() => {
     void call("account.state").then(setAccount);
@@ -28,7 +28,10 @@ export function App() {
 
   const signedOut = account?.status === "signedOut";
   useEffect(() => {
-    if (signedOut) setReading(undefined);
+    if (!signedOut) return;
+    // The next account starts on its shelf.
+    setReading(undefined);
+    setTab("library");
   }, [signedOut]);
 
   // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it.
@@ -51,7 +54,7 @@ export function App() {
     if (!firstRun || started.current === firstRun) return;
     started.current = firstRun;
     call("learn.start", { language }).then(
-      (start) => start && setReading((current) => current ?? start),
+      (start) => start && setReading((current) => current ?? { ...start, recap: true }),
       () => {},
     );
   }, [firstRun, language]);

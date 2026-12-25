@@ -852,13 +852,17 @@ async fn apply(session: &Session, info: AccountInfo) -> Result<u64> {
     let same = is_same(&lock(&session.app.accounts().saved));
     if !same {
         let id = session.account_id.clone();
+        // A deletion that runs now holds the gate. This answer can be older, so it does not say how the deletion ends.
+        let app = session.app.unbound();
+        let gate = app.accounts().gate.try_lock();
+        let is_settled = gate.is_ok();
         save(&session.app, move |saved| {
             // The account can close at the same time.
             if let Some(account) = saved.account.as_mut().filter(|account| account.account_id == id) {
                 account.approved = info.approved;
                 account.trial_left = info.trial_left;
                 // The server still knows the account, so a deletion with an unknown result did not happen.
-                account.deleting = false;
+                account.deleting &= !is_settled;
             }
         })
         .await?;

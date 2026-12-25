@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::app::{args, reply, unknown};
-use crate::{App, Error, Place, Result, Store, book, library};
+use crate::{App, Error, Place, Result, Store, account, book, library};
 
 mod packs;
 mod schedule;
@@ -543,11 +543,17 @@ pub async fn install(app: App, store: Arc<Store>) -> Result<()> {
     store.set_local(INSTALLED, &true)
 }
 
-/// The book and the place for the first start of a new user. `None` if the user already reads something.
+/// The book and the place for the first start of a new user. `None` if the user already reads something,
+/// or if another approved device exists: its books and places arrive by sync.
 async fn start(app: &App, language: &str) -> Result<Option<Value>> {
     let store = app.store()?;
     install(app.clone(), store.clone()).await?;
     if !store.list::<Value>("progress")?.is_empty() {
+        return Ok(None);
+    }
+    let devices = account::call(app, "devices", Value::Null).await?;
+    let is_other = |device: &Value| device["approved"] == true && device["current"] == false;
+    if devices.as_array().is_some_and(|all| all.iter().any(is_other)) {
         return Ok(None);
     }
     let packs = packs::all(app).await?;

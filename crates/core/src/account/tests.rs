@@ -373,11 +373,11 @@ async fn a_deletion_with_a_lost_answer_still_removes_the_directory() {
     world.sign_in(&a, EMAIL).await;
     let directory = a.app.account_directory().unwrap();
     // The server deletes the account, but this device does not know the result.
+    let client = current(&a.app).unwrap().client.clone();
+    a.app.close().await;
     save(&a.app, |saved| saved.account.as_mut().unwrap().deleting = true)
         .await
         .unwrap();
-    let client = current(&a.app).unwrap().client.clone();
-    a.app.close().await;
     client.post::<()>("/v1/account/code", json!({})).await.unwrap();
     let code = world.code(EMAIL).await;
     client
@@ -386,6 +386,24 @@ async fn a_deletion_with_a_lost_answer_still_removes_the_directory() {
         .unwrap();
     world.restart(&mut a).await;
     until("the end of the account", || a.signed_out() && !directory.exists()).await;
+}
+
+#[tokio::test]
+async fn an_old_answer_does_not_end_a_running_deletion() {
+    let world = World::new().await;
+    let a = world.device("a", true);
+    world.sign_in(&a, EMAIL).await;
+    let session = current(&a.app).unwrap();
+    // `delete` holds the gate from its first step to its last one.
+    let gate = a.app.accounts().gate.lock().await;
+    save(&a.app, |saved| saved.account.as_mut().unwrap().deleting = true)
+        .await
+        .unwrap();
+    refresh(&session).await.unwrap();
+    assert!(is_deleting(&a.app));
+    drop(gate);
+    refresh(&session).await.unwrap();
+    assert!(!is_deleting(&a.app));
 }
 
 #[tokio::test]

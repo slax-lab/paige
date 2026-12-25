@@ -409,3 +409,35 @@ button.learn-quote:hover {
 :root[data-theme="eink"] .learn-options [data-mark="right"] {
   border-width: 4px;
 }
+
+/* The line has its place in the margin above the text, so it covers no text. */
+.learn-return {
+  position: absolute;
+  z-index: 1;
+  top: calc(5px + env(safe-area-inset-top));
+  inset-inline: var(--gap-4);
+  display: flex;
+  justify-content: center;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.learn-return button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 var(--gap-2);
+  color: inherit;
+  font-size: inherit;
+}
+
+.learn-return button:first-child {
+  max-width: 34em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.learn-return strong {
+  color: var(--moss);
+  font-weight: 500;
+}
