@@ -54,10 +54,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var_os("PAIGE_LOCAL_PEERS").map_or_else(|| std::path::Path::new(data).join("peers"), PathBuf::from);
     app.use_stand_ins(StandIns {
         network: Some(peers),
-        ..StandIns::default()
-    });
-
-    app.use_stand_ins(StandIns {
         online: std::env::var("PAIGE_ONLINE").ok(),
         ..StandIns::default()
     });
