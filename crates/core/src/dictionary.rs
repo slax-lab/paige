@@ -116,6 +116,34 @@ mod tests {
         assert_eq!(lookup("it").unwrap().english, [""; 0]);
     }
 
+    /// The limit of three lines must not remove the most usual meaning.
+    #[test]
+    fn a_common_word_keeps_its_usual_meaning() {
+        for (word, meaning) in [
+            ("well", "很好地"),
+            ("still", "仍然"),
+            ("even", "甚至"),
+            ("like", "如同"),
+            ("like", "喜欢"),
+            ("mine", "我的"),
+            ("close", "关"),
+            ("now", "现在"),
+        ] {
+            let chinese = lookup(word).unwrap().chinese;
+            assert!(chinese.concat().contains(meaning), "{word}: {chinese:?}");
+        }
+    }
+
+    /// "wound" as a form of "wind" is not "air moving".
+    #[test]
+    fn a_form_of_a_verb_has_the_meaning_of_the_verb() {
+        for word in ["wound", "boiling", "acting", "fishing", "blowing"] {
+            let entry = lookup(word).unwrap();
+            assert!(entry.chinese[0].ends_with(" 的变化形式"), "{entry:?}");
+            assert!(entry.english[0].starts_with("v. "), "{entry:?}");
+        }
+    }
+
     #[test]
     fn unknown_text_has_no_entry() {
         for text in ["", "-", "'", "hjckrrh", "月光", "a\tb", "zzzzzz", "\n"] {

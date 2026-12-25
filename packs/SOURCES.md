@@ -173,4 +173,4 @@ Lewis Carroll（Charles Lutwidge Dodgson）于 1898 年 1 月 14 日去世。这
 
     node scripts/dictionary.mjs <ecdict.csv> <WordNet 的 dict 目录>
 
-脚本每个词最多保留 3 行中文和 2 条英文释义，删除例句和括号里的说明，不改写其他文字。
+脚本每个词最多保留 4 行中文和 2 条英文释义，删除例句和括号里的说明，不改写其他文字。

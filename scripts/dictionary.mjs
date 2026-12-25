@@ -62,12 +62,17 @@ const weight = (word) => (senses.get(word) ?? []).reduce((sum, { count }) => sum
 // "find的过去式和过去分词", "egg的复数形式"
 const formNote = /^\s*(?:[a-z]+\.\s*)?\(?\s*([A-Za-z-]+)\s*的(?:过去|现在|复数|单数|第[一二三]|比较级|最高级|名词复数|动词)/;
 
+// ECDICT often has these kinds last, but they can be the usual use of a common word: "well", "still", "like", "mine".
+const small = /^(ad|adv|prep|conj|pron|aux|art)\b/;
+
 function chinese(translation) {
   const lines = translation.split(/(?:\\r)?\\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("[网络]"));
   // The meanings in one science are only useful if there is no general meaning.
   const general = lines.filter((line) => !/^([a-z]+\.\s*)?\[/.test(line));
-  return (general.length ? general : lines.map((line) => line.replace(/^\[[^\]]*\]\s*/, "")))
-    .slice(0, maxLines)
+  const all = general.length ? general : lines.map((line) => line.replace(/^\[[^\]]*\]\s*/, ""));
+  const first = all.slice(0, maxLines);
+  const late = first.some((line) => small.test(line)) ? undefined : all.slice(maxLines).find((line) => small.test(line));
+  return [...first, late ?? ""]
     .map((line) => line.replace(/^=\s*/, "").replace(/^a\. ?/, "adj. ").replace(/^ad\. ?/, "adv. "))
     .map((line) => {
       // A separator in brackets does not end a meaning.
@@ -83,12 +88,14 @@ for (const [word, , , translation, , collins, oxford, , bnc, frq, exchange] of r
   const key = word.toLowerCase();
   const forms = Object.fromEntries(exchange.split("/").filter(Boolean).map((part) => part.split(":")));
   const lines = chinese(translation);
-  const note = translation.split("\\n").map((line) => formNote.exec(line)?.[1]).find(Boolean);
+  const [noted, note] = translation.split("\\n").map((line) => formNote.exec(line)).find(Boolean) ?? [];
   words.set(key, {
     word,
     lines,
     own: lines.some((line) => !formNote.test(line)),
     base: (/[pdi3s]/.test(forms[1] ?? "") ? forms[0] : note)?.toLowerCase(),
+    // "wounds" can also be the plural of a noun.
+    ofVerb: /[pdi3s]/.test(forms[1] ?? "") ? !forms[1].includes("s") : /过去|现在|第三|动词/.test(noted ?? ""),
     known: Number(collins) > 0 || Number(oxford) > 0 || Number(bnc) > 0 || Number(frq) > 0 || senses.has(key) || word.includes("-") || word.includes("'"),
     forms: ["p", "d", "i", "3", "s", "r", "t"].map((name) => forms[name]).filter(Boolean),
   });
@@ -105,11 +112,11 @@ function baseOf(key) {
 const isOwnWord = (key, base) => words.get(key).own && senses.has(key) && weight(key) * 50 >= weight(base);
 
 /** The most frequent sense, and the second one if it is also frequent. */
-function english(key, [line = ""]) {
+function english(key, [line = ""], onlyVerb = false) {
   // Without a frequency, the first kind of word in the Chinese text decides.
   const kind = { vt: "v.", vi: "v." }[/^[a-z]+/.exec(line)?.[0]] ?? /^[a-z]+\./.exec(line)?.[0];
   const often = ({ count }) => (count < 5 ? 0 : count);
-  const list = [...(senses.get(key) ?? [])].sort((a, b) => often(b) - often(a) || (b.kind === kind) - (a.kind === kind) || a.number - b.number);
+  const list = (senses.get(key) ?? []).filter((sense) => !onlyVerb || sense.kind === "v.").sort((a, b) => often(b) - often(a) || (b.kind === kind) - (a.kind === kind) || a.number - b.number);
   return list.filter((sense, index) => index === 0 || (often(sense) && often(sense) * 5 >= often(list[0]))).slice(0, maxSenses).map(define);
 }
 
@@ -128,7 +135,7 @@ for (const [key, entry] of words) {
   if (base) {
     const note = `${base} 的变化形式`;
     const own = chinese.filter((line) => !formNote.test(line)).slice(0, maxLines - 1);
-    const [other] = english(base, words.get(base).lines);
+    const [other] = english(base, words.get(base).lines, entry.ofVerb);
     const first = weight(base) > weight(key);
     chinese = first ? [note, ...own] : [...own, note];
     meanings = first ? [other, meanings[0]] : [meanings[0], other];
