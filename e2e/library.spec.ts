@@ -158,6 +158,23 @@ test("changes the information of a book", async ({ page, device }) => {
   await expect(page.locator(".library-book-author")).toHaveText("鲁迅");
 });
 
+test("the button for the details is on the line of the title", async ({ page, device }, { project }) => {
+  const phone = await device({ signedIn: true });
+  await add(phone, "短", "鲁迅");
+  await add(phone, "城南旧事：一本关于童年的很长很长的回忆录，书名有很多行", "林海音");
+  await page.goto(phone.url);
+  await expect(books(page)).toHaveCount(2);
+  for (const item of await page.locator(".library-book").all()) {
+    const title = (await item.locator(".library-book-title").boundingBox())!;
+    const more = (await item.locator(".library-more").boundingBox())!;
+    const line = title.y + 10.5;
+    expect(Math.abs(more.y + more.height / 2 - line)).toBeLessThan(2);
+    expect(more.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
+    expect(more.height).toBeGreaterThanOrEqual(project.name === "phone" ? 44 : 28);
+    expect(more.width).toBeGreaterThanOrEqual(project.name === "phone" ? 44 : 28);
+  }
+});
+
 test("a book whose file is on another device explains the wait", async ({ page, device }) => {
   const phone = await device({ signedIn: true });
   const book = await add(phone, "呐喊");

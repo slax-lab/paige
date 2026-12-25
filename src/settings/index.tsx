@@ -10,14 +10,14 @@ import { texts as libraryTexts } from "../library/text";
 import { setLanguage, useLanguage, useText } from "../ui/text";
 import { setTheme, useTheme } from "../ui/theme";
 import { useData } from "../ui/useData";
-import { licences } from "./licences";
+import { Licences } from "./Licences";
 import "./settings.css";
 import { texts } from "./text";
 
-export function Settings(_props: { account: AccountState }) {
+export function Settings({ account }: { account: AccountState }) {
   return (
     <div className="settings">
-      <AccountSettings />
+      <AccountSettings account={account} />
       <AiSettings />
       <Catalogs />
       <Appearance />
@@ -126,18 +126,7 @@ function About() {
         <span className="settings-app">{text.app}</span> <span className="muted">{text.version(version)}</span>
       </p>
       <p className="small muted">{text.services}</p>
-      <details>
-        <summary>{text.licences}</summary>
-        <p className="small muted">{text.licencesNote}</p>
-        <ul className="settings-licences small">
-          {licences.map(([name, licence, url]) => (
-            <li key={name}>
-              <strong>{name}</strong> <span className="muted">{licence}</span>
-              <span className="muted">{url}</span>
-            </li>
-          ))}
-        </ul>
-      </details>
+      <Licences />
     </section>
   );
 }

@@ -75,16 +75,19 @@ impl Model {
 fn open(app: &App, directory: &std::path::Path) {
     let name = &app.config().device_name;
     let store = Store::open(&directory.join(format!("{name}.db")), name).unwrap();
-    app.set_store(Some(Arc::new(store)));
-    app.set_account(AccountState::SignedIn {
-        account_id: "test".into(),
+    app.open(state("test", name), Some(Arc::new(store)));
+}
+
+fn state(account_id: &str, device_id: &str) -> AccountState {
+    AccountState::SignedIn {
+        account_id: account_id.into(),
         email: "test@example.com".into(),
-        device_id: name.into(),
+        device_id: device_id.into(),
         approved: true,
         trial_left: 0,
         first_run: false,
         offline: false,
-    });
+    }
 }
 
 fn start(directory: &std::path::Path, name: &str) -> App {
@@ -240,7 +243,7 @@ async fn a_restart_ends_an_open_question() {
     use_model(&app, &model).await;
     ask(&app).await;
     wait_text(&app).await;
-    app.set_store(None);
+    app.open(AccountState::SignedOut, None);
     model.stopped.acquire().await.unwrap().forget();
     open(&app, dir.path());
     let question = question(&app).await;
@@ -341,7 +344,7 @@ async fn another_account_does_not_get_the_answer() {
     ask(&app).await;
     wait_text(&app).await;
     let other = Store::open(&dir.path().join("other.db"), "other").unwrap();
-    app.set_store(Some(Arc::new(other)));
+    app.open(state("other", "other"), Some(Arc::new(other)));
     model.stopped.acquire().await.unwrap().forget();
     assert_eq!(call(&app, "ai.questions", json!({})).await, json!([]));
 }

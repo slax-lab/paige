@@ -52,6 +52,10 @@ const test = base.extend<{ online: Online }>({
       const info = { docs: [{ title: "呐喊", author_name: ["鲁迅"], cover_i: 7, first_publish_year: 1923, description: "短篇小说集" }] };
       if (path.startsWith("/search.json")) return response.end(JSON.stringify(info));
       if (path in locked && request.headers.authorization !== login) return response.writeHead(401).end();
+      if (path === "/ebooks/1342.epub3.images") {
+        response.writeHead(200, { "content-length": 1000 });
+        return response.write("PK");
+      }
       const page = locked[path] ?? pages[path];
       if (!page) return response.writeHead(404).end();
       response.end(page());
@@ -92,6 +96,19 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   await search.fill("nothing");
   await search.press("Enter");
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
+});
+
+test("cancels a running download", async ({ page, device, online }) => {
+  const phone = await device({ signedIn: true, online: online.url });
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const result = page.locator(".library-result");
+  await result.getByRole("button", { name: "下载", exact: true }).click();
+  await expect(result.getByRole("status")).toContainText("正在下载");
+  await result.getByRole("button", { name: "取消下载“Pride and Prejudice”" }).click();
+  await expect(result.getByRole("button", { name: "下载", exact: true })).toBeVisible();
+  await expect(result.getByRole("alert")).toHaveCount(0);
+  expect(await phone.call("library.list")).toEqual([]);
 });
 
 test("adds a catalog with a password, and browses, searches and downloads", async ({ page, device, online }) => {
@@ -177,4 +194,24 @@ test("the settings change the language and the appearance, and keep them", async
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "eink");
   await expect(page.getByRole("button", { name: "My books" })).toBeVisible();
+});
+
+test("the about page has the full licences", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.goto(url);
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByText("使用的开源软件").click();
+  const parts = page.locator(".settings-licences > li");
+  for (const [name, words] of [
+    ["react-dom", "Permission is hereby granted, free of charge"],
+    ["rusqlite", "Permission is hereby granted, free of charge"],
+    ["selectors", "Mozilla Public License Version 2.0"],
+    ["objc2-app-kit", "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"],
+  ]) {
+    const part = parts.filter({ has: page.getByText(name, { exact: true }) });
+    await part.locator("summary").click();
+    await expect(part.locator("pre").first()).toContainText(words);
+  }
+  // Tools that only build or test the app are not a part of it.
+  await expect(parts.getByText(/^(vite|vitest|jsdom|tauri-build)$/)).toHaveCount(0);
 });

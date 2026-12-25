@@ -26,7 +26,9 @@ const zh = {
 
   // Chapters
   recap: "前情提要",
+  chapterEnd: "要点和练习",
   ideas: "这一章的要点",
+  ideasEarly: "先看要点（会提前知道这一章的内容）",
   exercises: "这一章的题",
   noPack: "这本书还没有提要和题目。你可以选中文字来提问。",
   noChapter: "这一页没有提要和题目。",
@@ -57,7 +59,7 @@ const zh = {
   // The learning page
   title: "学习",
   due: "今天的练习",
-  dueCount: (count: number) => `有 ${count} 道题可以做。`,
+  dueCount: (count: number, now: number) => `有 ${count} 道题可以做。${count > now ? `一次做 ${now} 道。` : ""}`,
   dueNone: "现在没有要做的题。读完一章，题目会出现在这里。",
   dueStart: "开始",
   close: "先到这里",
@@ -164,7 +166,9 @@ const en: typeof zh = {
   sent: "Paige sends the selected text, the text around it, the title, the author, the chapter and your question.",
 
   recap: "The story so far",
+  chapterEnd: "Ideas and exercises",
   ideas: "Key ideas of this chapter",
+  ideasEarly: "Show them now (they tell what happens in this chapter)",
   exercises: "Exercises for this chapter",
   noPack: "This book has no recap and no exercises. You can select text and ask about it.",
   noChapter: "This page has no recap and no exercises.",
@@ -193,7 +197,8 @@ const en: typeof zh = {
 
   title: "Learn",
   due: "Practice for today",
-  dueCount: (count) => (count === 1 ? "1 exercise is ready." : `${count} exercises are ready.`),
+  dueCount: (count, now) =>
+    `${count === 1 ? "1 exercise is" : `${count} exercises are`} ready.${count > now ? ` Take ${now} at a time.` : ""}`,
   dueNone: "Nothing to do now. Exercises appear here after you finish a chapter.",
   dueStart: "Start",
   close: "Stop here",

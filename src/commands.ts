@@ -254,6 +254,8 @@ export interface Commands {
   "sources.search": { args: { sourceId: string; query?: string; url?: string }; result: OnlinePage };
   /** Downloads and imports. Sends the event `sources.progress`. */
   "sources.download": { args: { book: OnlineBook }; result: Book };
+  /** Stops a running download. `sources.download` then fails with the code `cancelled`, and nothing stays. */
+  "sources.cancel": { args: { downloadUrl: string }; result: null };
   /** Loads a cover from an OPDS source as a `data:` address. The interface cannot send the password of the source. */
   "sources.cover": { args: { sourceId: string; url: string }; result: string };
   "sources.list": { args: None; result: Source[] };
@@ -325,5 +327,7 @@ export interface Events {
   /** `text` is the whole answer so far. */
   "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
   "account.changed": AccountState;
+  /** The list of `account.devices` changed. */
+  "devices.changed": null;
   "sync.changed": SyncState;
 }

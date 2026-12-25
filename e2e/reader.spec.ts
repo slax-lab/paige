@@ -1,5 +1,4 @@
 import type { Page } from "@playwright/test";
-import type { Chapter, Pack } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png, sampleBook } from "./epub";
 
@@ -536,29 +535,4 @@ test("quotation marks are wide in Chinese and narrow in English, in each font", 
     // The space between the words is part of the distance.
     for (const gap of await gaps(["d “y", "s” t"])) expect(gap).toBeLessThan(0.9);
   }
-});
-
-test("the page leads to the recap, and to the exercises after the end of a chapter", async ({ page, device }) => {
-  const one = await device({ signedIn: true, packs: "tests/fixtures/packs" });
-  const { bookId } = await one.call<{ bookId: string }>("learn.start", { language: "zh" });
-  const { chapters } = await one.call<Pack>("learn.pack", { bookId });
-  const [first, second] = chapters as [Chapter, Chapter];
-  const startAt = (chapter: Chapter) =>
-    one.call("book.savePlace", { id: bookId, place: { unit: chapter.units[0], start: 0, end: 0, quote: "" }, progress: 0.3, seconds: 1 });
-  await startAt(second);
-  const panel = page.locator(".reader-panel");
-  await openBook(page, one, "蜗牛过桥");
-  await page.getByRole("button", { name: "看前情提要" }).click();
-  await expect(panel).toContainText(second.recap);
-  await panel.getByRole("button", { name: "关闭" }).click();
-  await expect(page.getByRole("button", { name: "看前情提要" })).toHaveCount(0);
-
-  // The first chapter has one page and no recap. Its exercises come when the next chapter is on the page.
-  await startAt(first);
-  await openBook(page, one, "蜗牛过桥");
-  await expect(page.locator(".reader-return")).toHaveCount(0);
-  await page.keyboard.press("ArrowRight");
-  await page.getByRole("button", { name: "回顾这一章" }).click();
-  await expect(panel).toContainText(first.ideas[0]?.title ?? "");
-  await expect(panel).not.toContainText(second.recap);
 });

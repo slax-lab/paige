@@ -165,6 +165,7 @@ impl Db {
             approved: caller.approved,
             trial_left: TRIAL_QUESTIONS.saturating_sub(trial_used),
             version: version as u64,
+            now: now as u64,
             devices,
         })
     }

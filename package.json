@@ -14,7 +14,7 @@
     "e2e": "cargo build -p paige-dev -p paige-server && playwright test",
     "tauri": "tauri",
     "check": "npm run check:docs && npm run check:rust && npm run check:web && npm run e2e",
-    "check:docs": "node scripts/check.mjs && node --test scripts/check.test.mjs",
+    "check:docs": "node scripts/check.mjs && node --test scripts/check.test.mjs scripts/licences.test.mjs",
     "check:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "check:web": "npm run build && npm test"
   },

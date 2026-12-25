@@ -6,6 +6,8 @@ use crate::codes::Purpose;
 /// Sends codes by email. Without a mail service it prints them, which is only for tests.
 pub enum Mail {
     Terminal,
+    /// Sends the address and the code to a test in the same process.
+    Channel(tokio::sync::mpsc::UnboundedSender<(String, String)>),
     Smtp {
         transport: Box<AsyncSmtpTransport<Tokio1Executor>>,
         from: Mailbox,
@@ -30,6 +32,7 @@ impl Mail {
     pub async fn send(&self, email: &str, purpose: Purpose, code: &str) -> Result<(), Fail> {
         match self {
             Self::Terminal => println!("code {email} {code}"),
+            Self::Channel(codes) => codes.send((email.into(), code.into()))?,
             Self::Smtp { transport, from } => {
                 transport.send(message(from, email, purpose, code)?).await?;
             }

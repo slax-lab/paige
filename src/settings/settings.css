@@ -110,11 +110,29 @@
   margin-top: var(--gap-3);
 }
 
-.settings-licences li {
+.settings-licences summary {
   padding: var(--gap-2) 0;
+  overflow-wrap: anywhere;
 }
 
-.settings-licences li > span:last-child {
-  display: block;
+.settings-licences .settings-source {
   overflow-wrap: anywhere;
+}
+
+.settings-licences pre {
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--gap-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .settings summary {
+    min-height: var(--touch);
+    align-content: center;
+  }
 }

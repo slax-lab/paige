@@ -172,6 +172,25 @@ button.learn-quote:hover {
 
 /* ---- Chapters and exercises ---- */
 
+/* The button lies on the footer of the page, so it covers no text of the book. */
+.learn-hint {
+  min-height: 34px;
+  padding: 0 var(--gap-3);
+  border-radius: 99px;
+  color: var(--moss);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.learn-chapter summary {
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.learn-chapter details[open] summary {
+  margin-bottom: var(--gap-3);
+}
+
 .learn-prose {
   line-height: 1.8;
 }

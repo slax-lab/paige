@@ -21,7 +21,7 @@ use packs::{Bundle, Chapter, Exercise, Task};
 use schedule::Review;
 
 #[cfg(test)]
-const TEST_PACKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/packs");
+pub const TEST_PACKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/packs");
 
 /// `true` on this device after the shelf got the books of the packs.
 const INSTALLED: &str = "learn.installed";
@@ -370,9 +370,9 @@ async fn answer(app: &App, exercise_id: &str, correct: bool) -> Result<Value> {
     };
     let old: Option<Review> = store.get("review", exercise_id)?;
     let review = schedule::next(&bundle.book_id, old.as_ref(), correct, at);
-    app.put_in(&store, "attempt", &library::new_id()?, &attempt)?;
+    app.put("attempt", &library::new_id()?, &attempt)?;
     if old.as_ref() != Some(&review) {
-        app.put_in(&store, "review", exercise_id, &review)?;
+        app.put("review", exercise_id, &review)?;
     }
     Ok(json!({ "nextAt": review.next_at }))
 }
@@ -409,7 +409,7 @@ async fn read_chapter(app: &App, book_id: &str, chapter_id: &str) -> Result<()> 
             title,
             read_at: app.now(),
         };
-        app.put_in(&store, "chapter", &record, &read)?;
+        app.put("chapter", &record, &read)?;
     }
     Ok(())
 }

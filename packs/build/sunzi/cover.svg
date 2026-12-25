@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" font-family="'Source Han Sans SC VF','Source Han Sans SC','Noto Sans CJK SC',sans-serif">
+<rect width="1200" height="1600" fill="#2b2a26"/>
+<rect x="120" y="200" width="72" height="1200" rx="8" fill="#dcc697"/><rect x="200" y="200" width="72" height="1200" rx="8" fill="#d8c08c"/><rect x="280" y="200" width="72" height="1200" rx="8" fill="#dcc697"/><rect x="360" y="200" width="72" height="1200" rx="8" fill="#d8c08c"/><rect x="440" y="200" width="72" height="1200" rx="8" fill="#dcc697"/><rect x="520" y="200" width="72" height="1200" rx="8" fill="#d8c08c"/><rect x="600" y="200" width="72" height="1200" rx="8" fill="#dcc697"/><rect x="680" y="200" width="72" height="1200" rx="8" fill="#d8c08c"/><rect x="760" y="200" width="72" height="1200" rx="8" fill="#dcc697"/><rect x="840" y="200" width="72" height="1200" rx="8" fill="#d8c08c"/><rect x="920" y="200" width="72" height="1200" rx="8" fill="#dcc697"/><rect x="1000" y="200" width="72" height="1200" rx="8" fill="#d8c08c"/>
+<g fill="#5a3a22"><rect x="112" y="420" width="976" height="10"/><rect x="112" y="440" width="976" height="10"/><rect x="112" y="1150" width="976" height="10"/><rect x="112" y="1170" width="976" height="10"/></g>
+<rect x="430" y="300" width="340" height="1000" fill="#f3ead6"/>
+<rect x="446" y="316" width="308" height="968" fill="none" stroke="#2b2a26" stroke-width="4"/>
+<g fill="#2b2a26" font-weight="800" font-size="190" text-anchor="middle"><text x="600" y="520">孙</text><text x="600" y="745">子</text><text x="600" y="970">兵</text><text x="600" y="1195">法</text></g>
+</svg>
