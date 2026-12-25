@@ -21,7 +21,7 @@ import {
   type SearchState,
 } from "./panels";
 import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu } from "./popups";
-import { ChapterEnds, useSavePlace } from "./progress";
+import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import "./reader.css";
 import { useSettings } from "./settings";
 import { texts } from "./text";
@@ -129,7 +129,9 @@ function OpenBook(props: {
   const [passed, setPassed] = useState<string>();
   /** The chapter panel shows this unit and not the current one. */
   const [reviewed, setReviewed] = useState<string>();
-  const save = useSavePlace(bookId);
+  const { save, isOwn } = useSavePlace(bookId);
+  /** The newer place of another device, and the pages that the user turned since it arrived. */
+  const [elsewhere, setElsewhere] = useState<{ place: Place; progress: number; turns: number }>();
   const { returned, reading, close: closeReturn } = useReturn(detail.book.openedAt);
   const lastColor = useRef<HighlightColor>("yellow");
   const latest = useRef({ position, popup, panel, bars, onClose });
@@ -180,7 +182,10 @@ function OpenBook(props: {
       if (start && touched.current) save(start, next.progress);
     }
     // One movement of a finger in scroll mode has many events, so only a whole page counts.
-    if (turnedPage) setTurnsAfterJump((count) => count + 1);
+    if (turnedPage) {
+      setTurnsAfterJump((count) => count + 1);
+      setElsewhere((old) => (old && old.turns < 4 ? { ...old, turns: old.turns + 1 } : undefined));
+    }
     if (turned) {
       // In scroll mode the line has its own space, and the text would move if the line went away now.
       if (settings.mode === "paged") closeReturn();
@@ -228,16 +233,25 @@ function OpenBook(props: {
     }
   }, [props.place, detail]);
 
-  // Another device can send a newer place while the book is open. After a movement, the place of the user is newer.
-  useEffect(() => {
-    if (props.place) return;
-    return on("records.changed", async ({ kinds, remote }) => {
-      if (!remote || !kinds.includes("progress") || touched.current) return;
-      const next = await call("book.open", { id: bookId }).catch(() => undefined);
-      // A menu or a note belongs to the text on the page.
-      if (next?.place && !touched.current && !latest.current.popup) void engine.current?.goTo(next.place, "open");
-    });
-  }, [bookId, props.place]);
+  // Another device can send a newer place while the book is open. The page goes there only if the user did not move yet.
+  // After that, the user decides with one tap.
+  const lastSeen = useRef(detail.place);
+  useEffect(
+    () =>
+      on("records.changed", async ({ kinds, remote }) => {
+        if (!remote || !kinds.includes("progress")) return;
+        const next = await call("book.open", { id: bookId }).catch(() => undefined);
+        const reader = engine.current;
+        // The news can be about another book.
+        if (!reader || !next?.place || samePlace(lastSeen.current, next.place) || isOwn(next.place)) return;
+        lastSeen.current = next.place;
+        if (reader.boxOf(next.place)) setElsewhere(undefined);
+        else if (touched.current || latest.current.popup || props.place) {
+          setElsewhere({ place: next.place, progress: next.book.progress, turns: 0 });
+        } else void reader.goTo(next.place, "open");
+      }),
+    [bookId, props.place],
+  );
 
   const remember = useCallback(() => {
     const { position } = latest.current;
@@ -398,6 +412,10 @@ function OpenBook(props: {
     },
     [detail, entries],
   );
+
+  const elsewhereTitle = elsewhere && titleOf(elsewhere.place);
+  const elsewhereName =
+    elsewhereTitle && elsewhereTitle !== chapterTitle ? elsewhereTitle : `${Math.round((elsewhere?.progress ?? 0) * 100)}%`;
 
   // ---- Input ----
 
@@ -771,12 +789,26 @@ function OpenBook(props: {
               {text.goBack}
             </button>
           )}
-          {position && notes.data && unsaved[0] && !popup && (
+          {elsewhere && !popup && (
+            <button
+              type="button"
+              className="reader-elsewhere"
+              onClick={() => {
+                setElsewhere(undefined);
+                jump(elsewhere.place);
+              }}
+            >
+              {text.elsewhere[0]}
+              <span>{elsewhereName}</span>
+              {text.elsewhere[1]}
+            </button>
+          )}
+          {position && notes.data && unsaved[0] && !elsewhere && !popup && (
             <button type="button" className="reader-unsaved" onClick={() => unsaved[0] && void continueNote(unsaved[0])}>
               {text.continueNote}
             </button>
           )}
-          {position && !bars && !panel && !popup && !returned && !unsaved.length && (
+          {position && !bars && !panel && !popup && !returned && !elsewhere && !unsaved.length && (
             <ChapterHint
               pack={pack.data}
               unit={unit}

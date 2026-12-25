@@ -15,7 +15,7 @@ const activity = `${id}/.MainActivity`;
 const out = path.resolve("test-results/native/android");
 fs.mkdirSync(out, { recursive: true });
 
-const adb = (...args) => execFileSync(path.join(sdk, "platform-tools/adb"), ["-s", serial, ...args], { maxBuffer: 1 << 26, timeout: 60000 });
+const adb = (...args) => execFileSync(path.join(sdk, "platform-tools/adb"), ["-s", serial, ...args], { maxBuffer: 1 << 26, timeout: 180000 });
 const shell = (command) => adb("shell", command).toString().trim();
 const screenshot = (name) => fs.writeFileSync(path.join(out, name), adb("exec-out", "screencap", "-p"));
 const resumed = () => shell("dumpsys activity activities").match(/topResumedActivity=.*/)?.[0] ?? "";
@@ -42,6 +42,10 @@ function download(name, content) {
 
 adb("install", "-r", apk);
 shell(`pm clear ${id}; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard`);
+// The storage is ready some time after the system has started.
+await until("the storage is ready", () => shell("touch /sdcard/Download/.paige && rm /sdcard/Download/.paige && echo yes || true") === "yes");
+// On a slow emulator, the "not responding" windows of other apps cover the app and take the keys.
+shell("settings put global hide_error_dialogs 1; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS");
 const port = await freePort();
 adb("forward", `tcp:${port}`, "tcp:4199");
 const app = connect(port);
@@ -87,7 +91,11 @@ try {
   await app.evaluate(`(() => { const field = document.createElement("input"); field.id = "probe"; field.style = "position:fixed;top:100px;left:40px"; document.body.append(field); return 1 })()`);
   const ratio = await app.evaluate("devicePixelRatio");
   const top = Number(shell("dumpsys window").match(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
-  shell(`input tap ${Math.round(100 * ratio)} ${Math.round(115 * ratio) + top}`);
+  // The window ignores a touch while it moves back to the screen.
+  for (let i = 0; i < 5 && (await app.evaluate("document.activeElement.id")) !== "probe"; i++) {
+    shell(`input tap ${Math.round(100 * ratio)} ${Math.round(115 * ratio) + top}`);
+    await sleep(1000);
+  }
   await app.wait(`innerHeight < ${height} - 100`);
   screenshot("keyboard.png");
   await app.evaluate(`(document.querySelector("#probe").remove(), 1)`);
@@ -110,6 +118,7 @@ try {
   assert.match(await app.evaluate("location.href"), /tauri\.localhost/);
 } finally {
   fs.writeFileSync(path.join(out, "log.txt"), adb("logcat", "-d", "-t", "2000"));
-  shell("rm -f /sdcard/Download/early.epub /sdcard/Download/late.epub");
+  shell("rm -f /sdcard/Download/early.epub /sdcard/Download/late.epub || true");
+  shell("settings delete global hide_error_dialogs || true");
   adb("forward", "--remove", `tcp:${port}`);
 }
