@@ -52,6 +52,10 @@ const test = base.extend<{ online: Online }>({
       const info = { docs: [{ title: "呐喊", author_name: ["鲁迅"], cover_i: 7, first_publish_year: 1923, description: "短篇小说集" }] };
       if (path.startsWith("/search.json")) return response.end(JSON.stringify(info));
       if (path in locked && request.headers.authorization !== login) return response.writeHead(401).end();
+      if (path === "/ebooks/1342.epub3.images") {
+        response.writeHead(200, { "content-length": 1000 });
+        return response.write("PK");
+      }
       const page = locked[path] ?? pages[path];
       if (!page) return response.writeHead(404).end();
       response.end(page());
@@ -92,6 +96,19 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   await search.fill("nothing");
   await search.press("Enter");
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
+});
+
+test("cancels a running download", async ({ page, device, online }) => {
+  const phone = await device({ signedIn: true, online: online.url });
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const result = page.locator(".library-result");
+  await result.getByRole("button", { name: "下载", exact: true }).click();
+  await expect(result.getByRole("status")).toContainText("正在下载");
+  await result.getByRole("button", { name: "取消下载“Pride and Prejudice”" }).click();
+  await expect(result.getByRole("button", { name: "下载", exact: true })).toBeVisible();
+  await expect(result.getByRole("alert")).toHaveCount(0);
+  expect(await phone.call("library.list")).toEqual([]);
 });
 
 test("adds a catalog with a password, and browses, searches and downloads", async ({ page, device, online }) => {
