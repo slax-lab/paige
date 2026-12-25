@@ -583,6 +583,18 @@ test("a book font does not change the letters of the app", async ({ page, device
   expect(global.filter((name) => app.includes(name))).toEqual([]);
 });
 
+test("a book can use its own font under its private name", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const css = `@font-face{font-family:Mine;src:url(f.ttf)} @font-face{font-family:Other;src:url(g.ttf)} p{font-family:Mine,serif}`;
+  const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
+  await importBook(one, epub({ title: "字体", css, chapters, files: { "f.ttf": "x", "g.ttf": "y" } }));
+  await openBook(page, one, "字体");
+  // The file is not a font, so the browser reports an error. It asks only for a font that the text uses.
+  const fonts = () =>
+    page.evaluate(() => [...document.fonts].map((font) => `${font.family.replace(/["']/g, "")} ${font.status}`).sort());
+  await expect.poll(fonts).toEqual(["b-Mine error", "b-Other unloaded"]);
+});
+
 async function writeNote(page: Page, device: Device) {
   await importBook(device, sampleBook());
   await openBook(page, device, /呐喊/);
