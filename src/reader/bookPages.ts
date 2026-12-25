@@ -37,12 +37,15 @@ export class BookPages {
     if (this.index >= 0 && index === this.index + 1) this.before += count(this.index);
     else if (this.index >= 0 && index === this.index - 1) this.before -= count(index);
     else if (index !== this.index) this.before = sum(0, index);
-    // Each chapter before this one has at least one page, and the book starts at its first page.
-    this.before = index === 0 ? 0 : Math.max(index, this.before);
+    // Each chapter before this one has at least one page. Without space for them, the estimate was too low.
+    if (this.before < index) this.before = sum(0, index);
+    // The book starts at its first page.
+    if (index === 0) this.before = 0;
     this.index = index;
     return { bookPage: this.before + page, bookPages: this.before + sum(index, this.lengths.length) };
   }
 
+  /** The characters on a page. */
   private pageSize(): number {
     let characters = 0;
     let pages = 0;
@@ -53,6 +56,8 @@ export class BookPages {
       // The last page is half full on average.
       pages += count - 0.5;
     }
-    return characters > 0 ? characters / pages : this.guess;
+    // The short lines of a contents page say little about the book, so the guess fills up the first ten pages.
+    const missing = Math.max(0, 10 * this.guess - characters);
+    return (characters + missing) / (pages + missing / this.guess);
   }
 }

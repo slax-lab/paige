@@ -41,3 +41,31 @@ test("a short cover does not make the book too long", () => {
   book.measured(0, 1);
   expect(book.at(0, 0)).toEqual({ bookPage: 0, bookPages: 201 });
 });
+
+test("a contents page does not make the book too long", () => {
+  // Sixty short lines are 240 characters on 4 pages.
+  const book = new BookPages([2, 240, 5, ...Array<number>(12).fill(6000)], 500);
+  book.measured(1, 4);
+  const { bookPages } = book.at(1, 0);
+  expect(bookPages).toBeGreaterThan(144);
+  expect(bookPages).toBeLessThan(200);
+});
+
+test("the way back to the start corrects a wrong estimate, but not in each chapter", () => {
+  // The last chapters have long paragraphs. The chapters before them have short ones, so they need more pages.
+  const book = new BookPages([...Array<number>(8).fill(3000), 5000, 5000], 500);
+  book.measured(8, 10);
+  book.measured(9, 10);
+  let last = book.at(9, 0).bookPage;
+  let jumps = 0;
+  for (let index = 8; index >= 0; index--) {
+    if (index > 0) book.measured(index - 1, 10);
+    for (let page = 9; page >= 0; page--) {
+      const { bookPage } = book.at(index, page);
+      if (bookPage !== last - 1) jumps++;
+      last = bookPage;
+    }
+  }
+  expect(last).toBe(0);
+  expect(jumps).toBeLessThanOrEqual(2);
+});
