@@ -1,4 +1,5 @@
 import type { BookDetail, Place, UnitContent } from "../commands";
+import { BookPages } from "./bookPages";
 import { locate } from "./textMap";
 import { type Mark, UnitView } from "./view";
 
@@ -7,8 +8,12 @@ export interface Position {
   /** The first and the last visible character, as offsets in the unit. */
   start: number;
   end: number;
+  /** The page in the unit, from 0. */
   page: number;
   pages: number;
+  /** The page in the whole book, from 0. The numbers are estimates. In scroll mode there are none. */
+  bookPage?: number;
+  bookPages?: number;
   /** From 0 to 1 for the whole book. */
   progress: number;
   /** The end of the unit is visible. */
@@ -37,6 +42,9 @@ const LINE_LENGTH = 38;
  */
 const LAYER_PAGES = 100;
 
+/** The usual distance between two lines, in text sizes. It is only for the first estimate of the pages. */
+const LINE_HEIGHT = 1.8;
+
 /** Shows the chapters of a book, one at a time, with the chapters around it ready. It has no controls. */
 export class Engine {
   private readonly views = new Map<number, UnitView>();
@@ -45,6 +53,9 @@ export class Engine {
   private readonly total: number;
   private readonly rtl: boolean;
   private readonly observer: ResizeObserver;
+  /** One count for each layout. When a panel closes, the page number is the same as before. */
+  private readonly layouts = new Map<string, BookPages>();
+  private bookPages?: BookPages;
   private paged = true;
   private size = 0;
   private margin = 0;
@@ -106,7 +117,7 @@ export class Engine {
       if (this.closed) throw new Error("the reader is closed");
       const view = new UnitView(index, unit, host, detail.book.id, detail.book.language, content, this.imageArrived);
       this.views.set(index, view);
-      view.measure(this.paged);
+      this.measure(view);
       view.setMarks(this.marks);
       if (this.paged) this.arrange();
       return view;
@@ -126,7 +137,7 @@ export class Engine {
   };
 
   /** Prepares the chapters around the current one and removes the others. */
-  private async prepare() {
+  private async prepare(measured?: () => void) {
     const wanted = [this.index, this.index + 1, this.index - 1].filter((index) => this.options.detail.units[index]);
     for (const [index, view] of this.views) {
       if (Math.abs(index - this.index) <= 1) continue;
@@ -137,6 +148,10 @@ export class Engine {
       // A chapter that cannot load reports its error when the reader opens it.
       await this.view(index).catch(() => undefined);
     }
+    if (!this.paged || !this.ready) return;
+    measured?.();
+    // The new chapters make the page count better. A page turn that waits for its report shows it too.
+    if (!this.frame) this.report("layout");
   }
 
   // ---- Layout ----
@@ -166,11 +181,32 @@ export class Engine {
     host.style.setProperty("--page-height", `${height}px`);
     host.style.setProperty("--page-margin", `${Math.floor(side)}px`);
     if (this.paged) host.scrollTop = 0;
-    for (const view of this.views.values()) view.measure(this.paged);
+    this.bookPages = this.paged ? this.countFor(width - 2 * Math.floor(side), height) : undefined;
+    for (const view of this.views.values()) this.measure(view);
     if (!this.ready) return;
     this.show(this.anchor);
     this.report("layout");
   };
+
+  /** `width` is the width of the text. A panel often takes only the empty space next to it. */
+  private countFor(width: number, height: number): BookPages {
+    const key = [width, height, this.size].join();
+    let count = this.layouts.get(key);
+    if (!count) {
+      const { detail } = this.options;
+      // A Latin letter is about half as wide as a Chinese character.
+      const letters = /^(zh|ja|ko)/i.test(detail.book.language) ? 1 : 2;
+      const guess = ((width / this.size) * letters * height) / (this.size * LINE_HEIGHT);
+      count = new BookPages(detail.units.map((unit) => unit.length), Math.max(1, guess));
+      this.layouts.set(key, count);
+    }
+    return count;
+  }
+
+  private measure(view: UnitView) {
+    view.measure(this.paged);
+    this.bookPages?.measured(view.index, view.pages);
+  }
 
   /** Puts all prepared chapters at their position for the current page. `drag` follows a finger. */
   private arrange(drag = 0) {
@@ -248,7 +284,10 @@ export class Engine {
       this.anchor = offset(view);
       this.show(this.anchor);
       this.report(reason);
-      await this.prepare();
+      const { page } = this;
+      await this.prepare(() => {
+        if (run === this.run && page === this.page) this.bookPages?.restart();
+      });
     } catch (error) {
       if (run === this.run && !this.closed) this.options.onError(error);
     }
@@ -440,7 +479,8 @@ export class Engine {
     if (reason !== "layout" && this.anchor < 0) this.anchor = start;
     const isLast = this.index === detail.units.length - 1;
     const progress = isLast && atEnd ? 1 : ((this.before[this.index] ?? 0) + start) / this.total;
-    const position = { index: this.index, start, end: Math.max(start, end), page, pages, progress, atEnd, reason };
+    const inBook = this.bookPages?.at(this.index, page);
+    const position = { index: this.index, start, end: Math.max(start, end), page, pages, ...inBook, progress, atEnd, reason };
     const key = JSON.stringify(position);
     if (key === this.reported) return;
     this.reported = key;

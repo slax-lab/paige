@@ -121,3 +121,29 @@ test("the wheel scrolls a table that is wider and longer than the page", async (
   await page.mouse.wheel(0, 200);
   await expect(page.locator(".reader-foot")).not.toHaveText(foot ?? "");
 });
+
+test("the page number counts the whole book, not one chapter", async ({ page, device }) => {
+  const text = (name: string) => range(80).map((index) => `<p>${name}${index}。${"今天晚上，很好的月光。".repeat(8)}</p>`).join("");
+  const chapters = Object.fromEntries(["甲", "乙", "丙"].map((name, index) => [`c${index}.xhtml`, { title: name, body: text(name) }]));
+  const reader = await device({ signedIn: true });
+  await importBook(reader, epub({ title: "全书页码", chapters }));
+  await page.goto(reader.url);
+  await page.getByText("全书页码").first().click();
+  const numbers = async () => {
+    const found = /第 (\d+) \/ (\d+) 页/.exec((await page.locator(".reader-foot").textContent()) ?? "");
+    return { now: Number(found?.[1]), all: Number(found?.[2]) };
+  };
+  await expect.poll(async () => (await numbers()).now).toBe(1);
+  let steps = 1;
+  // Reads past the end of the first chapter. The number goes on and does not start again.
+  while (!(await page.locator(".reader-head").textContent())?.includes("乙")) {
+    await page.keyboard.press("ArrowRight");
+    steps++;
+    await expect.poll(async () => (await numbers()).now).toBe(steps);
+    expect(steps).toBeLessThan(100);
+  }
+  // Three chapters of the same length, and this is the start of the second one.
+  const { now, all } = await numbers();
+  expect(all / now).toBeGreaterThan(2);
+  expect(all / now).toBeLessThan(3.5);
+});

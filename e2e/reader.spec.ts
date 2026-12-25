@@ -84,7 +84,8 @@ test("all ways to turn a page work", async ({ page, device }) => {
   const one = await device({ signedIn: true });
   await importBook(one, sampleBook());
   await openDiary(page, one);
-  const on = (number: number) => expect(foot(page)).toContainText(`第 ${number} /`);
+  // The cover is page 1 of the book, so the first page of the diary is page 2.
+  const on = (number: number) => expect(foot(page)).toContainText(`第 ${number + 1} /`);
   const box = (await page.locator(".reader-host").boundingBox()) as { width: number; height: number };
   const click = (share: number) => page.mouse.click(box.width * share, box.height - 60);
   const volume = (detail: string) =>
@@ -138,7 +139,7 @@ test("the place stays when the window, the text size and the mode change", async
   await openDiary(page, one);
   for (let count = 0; count < 3; count++) {
     await page.keyboard.press("ArrowRight");
-    await expect(foot(page)).toContainText(`第 ${count + 2} /`);
+    await expect(foot(page)).toContainText(`第 ${count + 3} /`);
   }
   const first = (await visibleText(page)).slice(0, 12);
   const size = page.viewportSize() as { width: number; height: number };
@@ -166,12 +167,12 @@ test("the book opens at the last place", async ({ page, device }) => {
   await openDiary(page, one);
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  await expect(foot(page)).toContainText("第 3 /");
+  await expect(foot(page)).toContainText("第 4 /");
   const text = await visibleText(page);
   await showBars(page);
   await page.getByRole("button", { name: "返回书架" }).click();
   await page.getByText("呐喊").first().click();
-  await expect(foot(page)).toContainText("第 3 /");
+  await expect(foot(page)).toContainText("第 4 /");
   expect(await visibleText(page)).toBe(text);
   const books = await one.call<{ id: string; progress: number; openedAt: number }[]>("library.list");
   const book = books.find((item) => item.id === id);
@@ -278,7 +279,7 @@ test("a selection by mouse opens the menu, and a click elsewhere only closes it"
   await expect(page.getByRole("button", { name: "提问" })).toBeVisible();
   await page.mouse.click(1200, 600);
   await expect(page.locator(".reader-popover")).toHaveCount(0);
-  await expect(foot(page)).toContainText("第 1 /");
+  await expect(foot(page)).toContainText("第 2 /");
 });
 
 test("a selection by mouse continues on the next page", async ({ page, device }, info) => {
@@ -290,7 +291,7 @@ test("a selection by mouse continues on the next page", async ({ page, device },
   await page.mouse.down();
   await page.mouse.move(700, 600, { steps: 3 });
   await page.mouse.move(1265, 660, { steps: 3 });
-  await expect(foot(page)).toContainText("第 2 /");
+  await expect(foot(page)).toContainText("第 3 /");
   await page.mouse.move(600, 200, { steps: 3 });
   await page.mouse.up();
   await page.getByRole("button", { name: "划线 · 粉色" }).click();
@@ -300,7 +301,7 @@ test("a selection by mouse continues on the next page", async ({ page, device },
   expect((place?.end ?? 0) - (place?.start ?? 0)).toBeGreaterThan(60);
   await expect(marks(page, "pink").last()).toBeInViewport();
   await page.keyboard.press("ArrowLeft");
-  await expect(foot(page)).toContainText("第 1 /");
+  await expect(foot(page)).toContainText("第 2 /");
   await expect(marks(page, "pink").first()).toBeInViewport();
 });
 
@@ -323,7 +324,7 @@ test("footnotes open next to the text, and links ask before they leave the app",
   await openDiary(page, one);
   await page.locator("a[data-note]").first().click();
   await expect(page.locator(".reader-footnote-text")).toHaveText("昆仲：对别人兄弟的敬称。");
-  await expect(foot(page)).toContainText("第 1 /");
+  await expect(foot(page)).toContainText("第 2 /");
   await page.keyboard.press("Escape");
 
   await page.locator("a[data-href]").first().click();
@@ -336,7 +337,7 @@ test("footnotes open next to the text, and links ask before they leave the app",
   await expect.poll(async () => plain(await visibleText(page))).toContain("Ohdear!");
   await page.getByRole("button", { name: "回到原处" }).click();
   await expect(page.locator(".reader-head")).toHaveText("狂人日记");
-  await expect(foot(page)).toContainText("第 1 /");
+  await expect(foot(page)).toContainText("第 2 /");
   await expect(page.getByRole("button", { name: "回到原处" })).toHaveCount(0);
 });
 
@@ -478,8 +479,9 @@ test("a cover fills one page, also on a phone on its side", async ({ page, devic
   await page.setViewportSize({ width: 740, height: 340 });
   await openBook(page, one);
   await expect(page.locator(".reader-host img").first()).toBeVisible();
-  await expect(foot(page)).toContainText("第 1 / 1 页");
+  await expect(foot(page)).toContainText("第 1 /");
   await page.keyboard.press("ArrowRight");
+  await expect(foot(page)).toContainText("第 2 /");
   await expect(page.locator(".reader-head")).toHaveText("狂人日记");
 });
 
@@ -908,6 +910,6 @@ test("each turned page counts, also when the browser draws late", async ({ page,
   await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
   expect(await shown()).toBe(before);
   await send("test:draw");
-  await expect(foot(page)).toContainText("第 3 /");
+  await expect(foot(page)).toContainText("第 5 /");
   await expect.poll(() => read).toEqual(["a.xhtml", "b.xhtml"]);
 });
