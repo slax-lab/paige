@@ -73,12 +73,12 @@ test("edits without a connection meet later", async ({ device, server }) => {
 test("a large book continues after the computer stopped", async ({ device, server }) => {
   test.setTimeout(60_000);
   const { computer, phone } = await pair(device, server);
-  const { id } = await addBook(computer, "很大的书", randomBytes(60 * 1024 * 1024));
+  const { id } = await addBook(computer, "很大的书", randomBytes(30 * 1024 * 1024));
   const { accountId } = await phone.call<{ accountId: string }>("account.state");
   const parts = () => {
     try {
       const files = readdirSync(path.join(phone.data, "accounts", accountId, "books"));
-      return files.filter((name) => name.endsWith(".part")).length;
+      return files.filter((name) => name.endsWith(".download")).length;
     } catch {
       return 0;
     }

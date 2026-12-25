@@ -75,7 +75,14 @@ export const test = base.extend<{ server: AccountServer; peers: string }>({
   },
   // The devices of one test find each other. They have no content packs, so the shelf starts empty.
   device: async ({ device, server, peers }, use) => {
-    await use((options = {}) => device({ server: server.url, peers, packs: "", ...options }));
+    const started: Device[] = [];
+    await use(async (options = {}) => {
+      const next = await device({ server: server.url, peers, packs: "", ...options });
+      started.push(next);
+      return next;
+    });
+    // The devices write into the directory of `peers`, so they stop before its end.
+    await Promise.all(started.map((device) => device.stop()));
   },
 });
 
