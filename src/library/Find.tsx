@@ -6,7 +6,7 @@ import { useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
 import { CatalogDialog } from "./CatalogDialog";
-import { CatalogCover, Cover } from "./Cover";
+import { OnlineCover } from "./Cover";
 import { errorText, texts } from "./text";
 
 const gutenberg = "gutenberg";
@@ -223,11 +223,7 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
 
   return (
     <li className="library-result">
-      {sourceId === gutenberg ? (
-        <Cover title={title} author={author} src={coverUrl} />
-      ) : (
-        <CatalogCover sourceId={sourceId} title={title} author={author} url={coverUrl} />
-      )}
+      <OnlineCover sourceId={sourceId} title={title} author={author} url={coverUrl} />
       <div>
         <strong>{title}</strong>
         {author && <span className="muted">{author}</span>}

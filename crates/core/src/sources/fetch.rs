@@ -49,24 +49,31 @@ impl Fetcher {
     }
 
     pub async fn metadata(&self, url: Url) -> Result<Reply> {
-        self.get(url, METADATA_LIMIT, METADATA_TIME, |_, _| {}).await
+        self.get(url, reach, METADATA_LIMIT, METADATA_TIME, |_, _| {}).await
+    }
+
+    /// The interface asks for covers without a click of the user, so the rule is stricter.
+    pub async fn cover(&self, url: Url) -> Result<Reply> {
+        self.get(url, reach_cover, METADATA_LIMIT, METADATA_TIME, |_, _| {})
+            .await
     }
 
     /// `progress` receives the number of bytes until now, and the total if the server knows it.
     pub async fn book(&self, url: Url, progress: impl FnMut(u64, Option<u64>)) -> Result<Reply> {
-        self.get(url, BOOK_LIMIT, BOOK_TIME, progress).await
+        self.get(url, reach, BOOK_LIMIT, BOOK_TIME, progress).await
     }
 
     async fn get(
         &self,
         mut url: Url,
+        rule: fn(&Url, &Url) -> Result<Reach>,
         limit: u64,
         time: Duration,
         mut progress: impl FnMut(u64, Option<u64>),
     ) -> Result<Reply> {
         let work = async {
             for _ in 0..=MAX_REDIRECTS {
-                let response = self.send(&url).await?;
+                let response = self.send(&url, rule(&self.catalog, &url)?).await?;
                 if response.status().is_redirection() {
                     url = response
                         .headers()
@@ -87,8 +94,8 @@ impl Fetcher {
             .map_err(|_| Error::new("timeout", "the server did not answer in time"))?
     }
 
-    async fn send(&self, url: &Url) -> Result<reqwest::Response> {
-        let mut request = client(reach(&self.catalog, url)?)?.get(url.clone());
+    async fn send(&self, url: &Url, reach: Reach) -> Result<reqwest::Response> {
+        let mut request = client(reach)?.get(url.clone());
         if let Some(login) = &self.login
             && url.origin() == self.catalog.origin()
         {
@@ -166,6 +173,18 @@ pub fn reach(catalog: &Url, url: &Url) -> Result<Reach> {
         ("https", false) if url.origin() == catalog.origin() => Ok(Reach::Any),
         ("https", false) => Ok(Reach::Public),
         _ => Err(blocked()),
+    }
+}
+
+/// The rule for covers: only the computer of the catalog itself can be in the local network.
+fn reach_cover(catalog: &Url, url: &Url) -> Result<Reach> {
+    let reach = reach(catalog, url)?;
+    if url.host() == catalog.host() {
+        Ok(reach)
+    } else if is_local_host(url) {
+        Err(blocked())
+    } else {
+        Ok(Reach::Public)
     }
 }
 
@@ -265,6 +284,22 @@ fn client(reach: Reach) -> Result<&'static Client> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cover_can_be_local_only_on_the_host_of_the_catalog() {
+        let cover = |catalog: &str, target: &str| reach_cover(&url(catalog), &url(target)).map_err(|error| error.code);
+        let home = "http://nas.local:8080/opds";
+        assert_eq!(cover(home, "http://nas.local/a.png"), Ok(Reach::Local));
+        assert_eq!(cover(home, "http://192.168.1.1/a.png"), Err("addressBlocked"));
+        assert_eq!(cover(home, "https://router/a.png"), Err("addressBlocked"));
+        // The DNS answer for this name must not be a local address.
+        assert_eq!(cover(home, "https://covers.example.org/a.png"), Ok(Reach::Public));
+        let web = "https://books.example.org/opds";
+        assert_eq!(cover(web, "https://covers.example.org/a.png"), Ok(Reach::Public));
+        assert_eq!(cover(web, "http://nas.local/a.png"), Err("addressBlocked"));
+        // The user added this name, and it can be a computer at home.
+        assert_eq!(cover(web, "https://books.example.org/a.png"), Ok(Reach::Any));
+    }
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap()

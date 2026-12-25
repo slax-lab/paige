@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "../api";
 import { coverColor, hasVerticalTitle } from "./select";
 
-/** Shows the image, or a drawn cover if there is no image. The text next to the cover names the book. */
+/**
+ * Shows the image, or a drawn cover if there is no image. The text next to the cover names the book.
+ * `src` is never an outside address: use `OnlineCover` for those.
+ */
 export function Cover({ title, author, src }: { title: string; author: string; src?: string }) {
   const [failed, setFailed] = useState<string>();
   if (src && src !== failed) {
@@ -19,8 +22,22 @@ export function Cover({ title, author, src }: { title: string; author: string; s
   );
 }
 
-/** A cover from a catalog of the user. The core loads it, because it can need a password. */
-export function CatalogCover({ sourceId, url, ...book }: { sourceId: string; url?: string; title: string; author: string }) {
+/** The last covers, so a way back does not ask the service again. */
+const loaded = new Map<string, Promise<string>>();
+
+function load(sourceId: string, url: string): Promise<string> {
+  const key = `${sourceId} ${url}`;
+  const known = loaded.get(key);
+  if (known) return known;
+  const image = call("sources.cover", { sourceId, url });
+  loaded.set(key, image);
+  image.catch(() => loaded.delete(key));
+  if (loaded.size > 100) loaded.delete(loaded.keys().next().value ?? "");
+  return image;
+}
+
+/** A cover from a catalog or a service. The core loads it, so the page needs no outside address. */
+export function OnlineCover({ sourceId, url, ...book }: { sourceId: string; url?: string; title: string; author: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string>();
 
@@ -32,7 +49,7 @@ export function CatalogCover({ sourceId, url, ...book }: { sourceId: string; url
         if (!entry.isIntersecting) return;
         observer.disconnect();
         // Without an image, the drawn cover stays.
-        call("sources.cover", { sourceId, url }).then(
+        load(sourceId, url).then(
           (image) => active && setSrc(image),
           () => {},
         );
