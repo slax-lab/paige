@@ -46,6 +46,7 @@ const rules = document.createElement("style");
 rules.textContent = [...pairs]
   .map(([name, [first]]) => `.reader-${name}{margin-inline-${closes(first) ? "end" : "start"}:var(--${name})}`)
   .join("");
+rules.textContent += ".reader-feed{display:none}";
 document.head.append(rules);
 
 interface Font {
@@ -217,7 +218,13 @@ function rule(before: string, sign: string, after: string, quotes: boolean, spac
 function markPoems(root: HTMLElement) {
   const blocks = new Set([...root.querySelectorAll("br")].map((line) => line.closest("p, blockquote, li, dd, td, th, div")));
   const poems = [...blocks].filter((block): block is Element => {
-    if (!block?.matches("p, blockquote")) return false;
+    if (!block?.matches("p, blockquote, div")) return false;
+    // Some books have one box for a chapter, with a line break after each paragraph. The lines of a poem are short.
+    if (block.matches("div")) {
+      if (block.querySelector("p, div")) return false;
+      const text = block.textContent?.trim() ?? "";
+      if (text.length / (block.querySelectorAll("br").length + 1) > (isHanText(text) ? 20 : 60)) return false;
+    }
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     let [text, ended] = [false, false];
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -234,12 +241,53 @@ function markPoems(root: HTMLElement) {
   for (const poem of plain) poem.classList.add("reader-poem");
 }
 
+/** A chapter starts on a new page. If its title asks for one more, the first page is empty. */
+function joinStart(root: HTMLElement) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Text ? node.data.trim() : /^(img|svg|table)$/i.test(node.nodeName)) return;
+    if (!(node instanceof HTMLElement)) continue;
+    node.style.breakBefore = "auto";
+    if (!node.textContent?.trim() && !node.querySelector("img, svg, table")) node.style.breakAfter = "auto";
+  }
+}
+
+/**
+ * Hides empty boxes at the side. Books put them there to guide the text around a picture behind it.
+ * Pictures have no free position here, so the boxes only make the text narrow.
+ */
+function hideGuides(root: HTMLElement) {
+  const guides = [...root.querySelectorAll("div")].filter(
+    (box) => !box.firstElementChild && !box.textContent?.trim() && getComputedStyle(box).float !== "none",
+  );
+  for (const box of guides) box.style.display = "none";
+}
+
+const wide = "[\\u2e80-\\u2fff\\u3001-\\u312f\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]";
+const wideOrMark = `(?:${wide}|[“”‘’—…])`;
+/** A line feed of the file between two Chinese characters. Browsers show it as a space. */
+const feeds = new RegExp(
+  `(?<=${wide})[ \\t]*\\n[ \\t\\n]*(?=${wideOrMark})|(?<=${wideOrMark})[ \\t]*\\n[ \\t\\n]*(?=${wide})`,
+  "g",
+);
+
 export function typeset(root: HTMLElement, space: boolean) {
+  joinStart(root);
+  hideGuides(root);
   markPoems(root);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
   const blocks = new Map<Element, boolean>();
+  // Before the first change of the page, because each change makes the next style slow to read.
+  const feedsOf = new Map<Text, [number, number, string][]>();
+  for (const node of nodes) {
+    const parent = node.parentElement;
+    if (!parent || !node.data.includes("\n")) continue;
+    const found = [...node.data.matchAll(feeds)];
+    if (!found.length || getComputedStyle(parent).whiteSpace.startsWith("pre")) continue;
+    feedsOf.set(node, found.map((feed) => [feed.index, feed[0].length, "feed"]));
+  }
   for (const node of nodes) {
     const text = node.data;
     if (!text.trim() || node.parentElement?.closest("pre, code, svg, math, rt")) continue;
@@ -249,15 +297,15 @@ export function typeset(root: HTMLElement, space: boolean) {
       quotes = blocks.get(block) ?? isHanText(block.textContent ?? "");
       blocks.set(block, quotes);
     }
-    const found: [number, string][] = [];
+    const found = feedsOf.get(node) ?? [];
     for (let index = 0; index < text.length; index++) {
       const name = rule(text.charAt(index - 1), text.charAt(index), text.charAt(index + 1), quotes, space);
-      if (name) found.push([index, name]);
+      if (name) found.push([index, 1, name]);
     }
     // From the end, so the positions in the rest of the node stay correct.
-    for (const [index, name] of found.reverse()) {
+    for (const [index, length, name] of found.sort((a, b) => b[0] - a[0])) {
       const character = index ? node.splitText(index) : node;
-      if (character.length > 1) character.splitText(1);
+      if (character.length > length) character.splitText(length);
       const span = document.createElement("span");
       span.className = `reader-${name}`;
       character.replaceWith(span);

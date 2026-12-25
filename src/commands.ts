@@ -290,6 +290,8 @@ export interface Commands {
   "notes.saveDraft": { args: NoteDraft & { bookId: string }; result: null };
   "notes.drafts": { args: { bookId: string }; result: NoteDraft[] };
   "notes.delete": { args: { kind: "highlight" | "bookmark"; id: string }; result: null };
+  /** Brings a deleted note back with the same ID, on all devices. */
+  "notes.restore": { args: { kind: "highlight"; item: Highlight } | { kind: "bookmark"; item: Bookmark }; result: null };
 
   /** `computer` is `false` on a phone. A phone has no source of its own. */
   "ai.sources": {

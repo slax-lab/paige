@@ -31,6 +31,12 @@ const FORMATTING: &[&str] = &[
 ];
 /// A chapter can have this many of such copies, and four more for each of its own elements.
 const MAX_COPIES: usize = 1000;
+/// The parts of the tree that one chapter can have: elements, texts and comments. The rest of the chapter is plain text.
+/// The largest chapter in the books of the content packs has about 1000 parts.
+/// Tests use a small limit, because they are not optimized.
+pub const MAX_NODES: usize = if cfg!(test) { 50_000 } else { 500_000 };
+/// The bytes that the attributes of one chapter can have, together with their copies.
+const MAX_ATTRIBUTES: usize = super::archive::MAX_TEXT as usize;
 
 // ---- The tree ----
 
@@ -69,6 +75,8 @@ struct Sink {
     depth: Cell<usize>,
     /// The number of elements that the parser made.
     made: Cell<usize>,
+    /// The bytes of their attributes.
+    attributes: Cell<usize>,
 }
 
 impl Sink {
@@ -77,6 +85,7 @@ impl Sink {
             items: RefCell::default(),
             depth: Cell::new(0),
             made: Cell::new(0),
+            attributes: Cell::new(0),
         };
         sink.add(Data::Other);
         sink
@@ -155,6 +164,8 @@ impl TreeSink for Sink {
 
     fn create_element(&self, name: QualName, attributes: Vec<Attribute>, _: ElementFlags) -> usize {
         self.made.set(self.made.get() + 1);
+        let bytes: usize = attributes.iter().map(|attribute| attribute.value.len()).sum();
+        self.attributes.set(self.attributes.get() + bytes);
         self.add(Data::Element(name, attributes))
     }
 
@@ -241,27 +252,53 @@ impl TreeSink for Sink {
 ///
 /// It also stops files that multiply themselves. One thousand unclosed `<b>` elements with different IDs make one million
 /// elements. After the limit, such elements close, and the rest of the chapter keeps its text without them.
+/// `MAX_NODES` and `MAX_ATTRIBUTES` are for all other files that become too large.
 struct Xhtml {
     builder: TreeBuilder<usize, Sink>,
     /// The number of start tags in the file.
     tags: Cell<usize>,
-    /// The formatting elements that the file did not close yet.
-    unclosed: RefCell<HashMap<LocalName, usize>>,
+    /// The start tags of the formatting elements. End tags do not count, because the parser can ignore them.
+    started: RefCell<HashMap<LocalName, usize>>,
     /// The number of copies that the parser can still make.
     limit: Cell<usize>,
     /// Formatting elements stay out from now on.
     plain: Cell<bool>,
+    max_nodes: usize,
+    /// The parser waits for the end tag of an element with raw text, for example `style`.
+    raw: Cell<bool>,
+    /// The text after the absolute limit.
+    rest: RefCell<Option<StrTendril>>,
 }
 
 impl Xhtml {
-    fn new(builder: TreeBuilder<usize, Sink>) -> Self {
+    fn new(builder: TreeBuilder<usize, Sink>, max_nodes: usize) -> Self {
         Self {
             builder,
             tags: Cell::new(0),
-            unclosed: RefCell::default(),
+            started: RefCell::default(),
             limit: Cell::new(MAX_COPIES),
             plain: Cell::new(false),
+            max_nodes,
+            raw: Cell::new(false),
+            rest: RefCell::new(None),
         }
+    }
+
+    /// After the absolute limit, keeps only the text of the chapter, and does not use the parser again.
+    fn keep_text(&self, token: &Token) -> bool {
+        let sink = &self.builder.sink;
+        let full = sink.items.borrow().len() >= self.max_nodes || sink.attributes.get() > MAX_ATTRIBUTES;
+        let mut rest = self.rest.borrow_mut();
+        if rest.is_none() && (!full || self.raw.get()) {
+            return false;
+        }
+        let rest = rest.get_or_insert_default();
+        match token {
+            Token::CharacterTokens(text) => rest.push_tendril(text),
+            Token::TagToken(tag) if is_block(&tag.name) || &*tag.name == "br" => rest.push_char('\n'),
+            _ => {}
+        }
+        !matches!(token, Token::EOFToken)
     }
 
     fn close_formatting(&self, line: u64) {
@@ -272,7 +309,7 @@ impl Xhtml {
         self.plain.set(true);
         self.limit.set(copies + MAX_COPIES);
         // An end tag has no effect outside a table cell if the element started in it, so the list stays for the next time.
-        for (name, count) in self.unclosed.borrow().iter() {
+        for (name, count) in self.started.borrow().iter() {
             for _ in 0..(*count).min(2000) {
                 let _ = self.builder.process_token(Token::TagToken(end_tag(name.clone())), line);
             }
@@ -298,14 +335,14 @@ impl TokenSink for Xhtml {
     type Handle = usize;
 
     fn process_token(&self, token: Token, line: u64) -> TokenSinkResult<usize> {
+        if self.keep_text(&token) {
+            return TokenSinkResult::Continue;
+        }
         let mut end = None;
         if let Token::TagToken(tag) = &token {
-            let formatting = FORMATTING.contains(&&*tag.name);
-            if tag.kind == TagKind::EndTag {
-                if let Some(count) = self.unclosed.borrow_mut().get_mut(&tag.name).filter(|_| formatting) {
-                    *count = count.saturating_sub(1);
-                }
-            } else {
+            self.raw.set(false);
+            if tag.kind == TagKind::StartTag {
+                let formatting = FORMATTING.contains(&&*tag.name);
                 let void = VOID.contains(&&*tag.name);
                 if formatting && self.plain.get() || !void && self.builder.sink.depth.get() > MAX_OPEN {
                     return TokenSinkResult::Continue;
@@ -314,7 +351,7 @@ impl TokenSink for Xhtml {
                 if tag.self_closing && !void {
                     end = Some(end_tag(tag.name.clone()));
                 } else if formatting {
-                    *self.unclosed.borrow_mut().entry(tag.name.clone()).or_default() += 1;
+                    *self.started.borrow_mut().entry(tag.name.clone()).or_default() += 1;
                 }
             }
         }
@@ -326,7 +363,12 @@ impl TokenSink for Xhtml {
                 let _ = self.builder.process_token(Token::TagToken(end), line);
                 TokenSinkResult::Continue
             }
-            None => result,
+            None => {
+                if matches!(result, TokenSinkResult::RawData(_)) {
+                    self.raw.set(true);
+                }
+                result
+            }
         }
     }
 
@@ -339,14 +381,27 @@ impl TokenSink for Xhtml {
     }
 }
 
-fn run(builder: TreeBuilder<usize, Sink>, text: &str) -> Tree {
-    let tokenizer = Tokenizer::new(Xhtml::new(builder), TokenizerOpts::default());
+fn run(builder: TreeBuilder<usize, Sink>, text: &str, max_nodes: usize) -> Tree {
+    let tokenizer = Tokenizer::new(Xhtml::new(builder, max_nodes), TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(StrTendril::from(text));
     // `Done` means that the input is empty. Other results stop at a script or an encoding label. Continue after them.
     while !matches!(tokenizer.feed(&input), html5ever::TokenizerResult::Done) {}
     tokenizer.end();
-    tokenizer.sink.builder.sink.finish()
+    let rest = tokenizer.sink.rest.into_inner();
+    let mut tree = tokenizer.sink.builder.sink.finish();
+    if let Some(rest) = rest {
+        let body = tree.find(0, "body").unwrap_or(0);
+        let node = tree.0.len();
+        tree.0.push(Item {
+            parent: Some(body),
+            children: Vec::new(),
+            depth: tree.0[body].depth + 1,
+            data: Data::Text(rest),
+        });
+        tree.0[body].children.push(node);
+    }
+    tree
 }
 
 fn options() -> TreeBuilderOpts {
@@ -357,7 +412,7 @@ fn options() -> TreeBuilderOpts {
 }
 
 pub fn parse(text: &str) -> Tree {
-    run(TreeBuilder::new(Sink::new(), options()), &prepare(text))
+    run(TreeBuilder::new(Sink::new(), options()), &prepare(text), MAX_NODES)
 }
 
 /// Parses in the same way as `div.innerHTML = html`.
@@ -368,7 +423,12 @@ fn parse_fragment(html: &str) -> Tree {
         Vec::new(),
         ElementFlags::default(),
     );
-    run(TreeBuilder::new_for_fragment(sink, context, None, options()), html)
+    // Clean HTML stays below the limit, so that the text is the same as in the browser.
+    run(
+        TreeBuilder::new_for_fragment(sink, context, None, options()),
+        html,
+        2 * MAX_NODES,
+    )
 }
 
 /// Replaces the parts of XML that the HTML algorithm does not know: entity definitions and CDATA.
@@ -527,12 +587,25 @@ pub struct Unit {
     pub text: String,
     /// The UTF-16 length of `text`.
     pub length: u32,
+    /// From this UTF-16 offset to the end of the file, there is nothing to see.
+    pub end: u32,
     /// The UTF-16 offsets of the elements with an ID.
     pub anchors: HashMap<String, u32>,
     /// The UTF-16 offsets where a block starts or ends. A search does not join words over them.
     pub breaks: Vec<u32>,
     /// The first heading.
     pub heading: Option<String>,
+}
+
+impl Unit {
+    /// The memory that the chapter needs, as far as a file can make it grow.
+    pub fn size(&self) -> usize {
+        let slots = self.slots.iter().map(|(_, slot)| match slot {
+            Slot::Link { path, fragment } => path.len() + fragment.as_ref().map_or(0, String::len),
+            Slot::Image { path } => path.len(),
+        });
+        self.html.len() + slots.sum::<usize>()
+    }
 }
 
 /// What the writer does with an HTML element.
@@ -1234,12 +1307,18 @@ fn read_text(unit: &mut Unit) {
         if let Data::Text(text) = &tree.0[node].data {
             unit.length += text.encode_utf16().count() as u32;
             unit.text.push_str(text);
+            if !text.trim().is_empty() {
+                unit.end = unit.length;
+            }
             continue;
         }
         if let Some((name, _)) = tree.name(node) {
             if is_block(name) || name == "br" {
                 unit.mark_break();
                 steps.push(Step::Break);
+            }
+            if matches!(name, "img" | "svg" | "math") {
+                unit.end = unit.length + 1;
             }
             if let Some(id) = tree.attribute(node, "id").and_then(|id| id.strip_prefix("b-")) {
                 unit.anchors.entry(id.to_string()).or_insert(unit.length);

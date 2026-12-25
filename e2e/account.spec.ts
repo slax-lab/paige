@@ -264,6 +264,50 @@ test("a deleted account leaves nothing on this device", async ({ page, context, 
   expect(next.accountId).not.toBe(accountId);
 });
 
+test.describe("with the real time between two codes", () => {
+  test.use({ codePause: "60000" });
+
+  test("the dialog for the deletion says when the server sends no mail", async ({ page, device, server }) => {
+    const here = await device();
+    await signIn(here, server);
+    await page.goto(here.url);
+    await openSettings(page);
+    await page.getByRole("button", { name: "注销账号" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "发送验证码" }).click();
+    // The only code was for the sign-in, so there is nothing to enter.
+    await expect(dialog.getByRole("alert")).toHaveText("现在还不能发送新的验证码。请等一分钟再试。");
+    await expect(dialog.getByLabel("6 位验证码")).toHaveCount(0);
+    await expect(dialog).not.toContainText("验证码已发到");
+  });
+
+  test("the dialog for the deletion points to the mail that still works", async ({ page, device, server }) => {
+    const here = await device();
+    await signIn(here, server);
+    // The server keeps codes only in memory. After a restart, it can send the next one immediately.
+    await server.stop();
+    await server.start();
+    await page.goto(here.url);
+    await openSettings(page);
+    const open = page.getByRole("button", { name: "注销账号" });
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    const send = dialog.getByRole("button", { name: "发送验证码" });
+    await send.click();
+    await expect(dialog).toContainText(`验证码已发到 ${EMAIL}`);
+    const code = await server.code(EMAIL);
+    // The user closes the dialog and starts again.
+    await dialog.getByRole("button", { name: "取消" }).click();
+    await open.click();
+    await send.click();
+    await expect(dialog).toContainText(`刚才已经给 ${EMAIL} 发过验证码。请使用那一封邮件里的 6 位数字。`);
+    await expect(dialog).not.toContainText("验证码已发到");
+    await dialog.getByLabel("6 位验证码").fill(code);
+    await dialog.getByRole("button", { name: "永久注销" }).click();
+    await expect(page.getByRole("heading", { name: "用邮箱登录" })).toBeVisible();
+  });
+});
+
 test("the app opens without the account server", async ({ page, device, server }) => {
   const here = await device();
   await signIn(here, server);

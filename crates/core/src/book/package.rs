@@ -373,7 +373,7 @@ fn ncx_entries(parent: &Node, path: &str, depth: usize) -> Vec<TocEntry> {
         .collect()
 }
 
-fn nav_toc(text: &str, path: &str) -> Vec<TocEntry> {
+pub(super) fn nav_toc(text: &str, path: &str) -> Vec<TocEntry> {
     let tree = html::parse(text);
     let navs: Vec<usize> = tree.below(0).filter(|node| tree.is(*node, "nav")).collect();
     let toc = navs.iter().find(|node| {

@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { connect, sleep } from "./app.mjs";
-import { checkShell, receiveFiles } from "./shell.mjs";
+import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
 
 const bundle = path.resolve(process.argv[2]);
 const id = "com.slax.paige";
@@ -49,6 +49,15 @@ try {
   await sleep(500);
   screenshot("settings.png");
   console.log("ok a button works");
+
+  const safari = () => simctl("spawn", device, "launchctl", "list").includes("com.apple.mobilesafari");
+  if (safari()) simctl("terminate", device, "com.apple.mobilesafari");
+  await app.evaluate(OPEN_LINK);
+  for (let i = 0; i < 60 && !safari(); i++) await sleep(250);
+  assert.ok(safari(), "the browser starts");
+  simctl("launch", device, id);
+  assert.match(await app.wait("document.visibilityState === 'visible' && location.href"), /^tauri:/);
+  console.log("ok a web link opens in the browser");
 } finally {
   simctl("terminate", device, id);
 }
