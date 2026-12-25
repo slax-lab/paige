@@ -17,6 +17,7 @@ use tokio::time::Instant;
 use super::prompt::{Point, Reading};
 use super::{Prompt, prompt, source};
 use crate::store::now_ms;
+use crate::sync::Computer;
 use crate::{AccountState, App, Error, Place, Result, Store, account, sync};
 
 const KIND: &str = "qa";
@@ -226,9 +227,11 @@ pub async fn route(app: &App) -> Result<Route> {
     if let Some(source) = source::selected(app)? {
         return Ok(route(Via::Local, Some(source.name())));
     }
-    if let Some(name) = sync::computer_online(app).await {
-        return Ok(route(Via::Computer, Some(name)));
-    }
+    let without_source = match sync::computer_online(app).await {
+        Computer::Answers(name) => return Ok(route(Via::Computer, Some(name))),
+        Computer::NoSource(name) => Some(name),
+        Computer::Offline => None,
+    };
     if let AccountState::SignedIn {
         approved: true,
         trial_left: left @ 1..,
@@ -240,7 +243,7 @@ pub async fn route(app: &App) -> Result<Route> {
             ..route(Via::Trial, None)
         });
     }
-    Ok(route(Via::None, None))
+    Ok(route(Via::None, without_source))
 }
 
 pub fn ask(app: &App, book_id: String, place: Option<Place>, here: Option<Point>, question: &str) -> Result<Question> {

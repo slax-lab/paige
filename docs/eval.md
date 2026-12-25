@@ -55,11 +55,23 @@
 
 ## 2. 规格第 13 节
 
-交付前逐条填写。
+| 条目 | 状态 | 证据 |
+| --- | --- | --- |
+| 1. 五个平台的安装包 | 待平台检查 | `packaging/`，结果见[平台改动](../changes/platform-v1/README.md) |
+| 2. 新用户不连接电脑也能读书、看前情提要、提问和答题 | 已测 | `e2e/learn.spec.ts`、`e2e/answers.spec.ts` |
+| 3. 三种导入方式 | 待平台检查 | 选择和拖拽：`e2e/library.spec.ts`。分享和打开方式：`e2e/native/` |
+| 4. 两台设备同步，断网后合并 | 已测 | `e2e/sync.spec.ts`、`crates/core/src/sync/tests.rs` |
+| 5. 未批准和被移除的设备不能同步 | 已测 | `e2e/account.spec.ts`、`crates/core/src/sync/tests.rs` |
+| 6. 手机的问题由电脑回答，电脑离线时排队 | 已测 | `e2e/answers.spec.ts` |
+| 7. 切换账号后看不到上一个账号的内容 | 已测 | `e2e/account.spec.ts`、`e2e/reader-sync.spec.ts` |
+| 8. 恶意 EPUB 不能运行脚本、读取包外文件或联网 | 已测 | `crates/core/src/book/tests.rs`、`e2e/reader.spec.ts` |
+| 9. 第 10 节的性能目标 | 待平台检查 | 交付前在空闲的 Mac 上再测一次 |
 
 ## 3. 内容包
 
 3 个内容包共 192 道题。337 处引文由内核核对位置。另一位读者读完全部题目，没有发现错误答案。其中发现的 3 处引文差异已改正，`packs/build/check.mjs` 现在也检查文字里的引文。
+
+13 本真实的公版 EPUB 在手机和电脑大小下检查过，正文和原文件一致。
 
 ## 4. 没有验证的部分
 

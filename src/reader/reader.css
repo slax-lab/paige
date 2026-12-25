@@ -973,6 +973,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--gap-2) var(--gap-4) calc(var(--gap-5) + env(safe-area-inset-bottom));
+  scroll-padding-bottom: calc(var(--gap-3) + env(safe-area-inset-bottom));
 }
 
 .reader-shade {
@@ -982,6 +983,16 @@
 @media (min-width: 720px) {
   .reader[data-panel] {
     grid-template-columns: minmax(0, 1fr) clamp(300px, 32vw, 400px);
+  }
+}
+
+/* A phone on its side: an exercise lies over the book. The column keeps its width, so the text does not move. */
+@media (min-width: 720px) and (max-height: 480px) {
+  .reader[data-panel="chapter"] .reader-panel:has(.learn-exercise) {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 6;
+    width: min(100%, 680px);
   }
 }
 
@@ -1004,9 +1015,14 @@
     max-height: 78%;
   }
 
-  /* The book stays visible above the recap and the exercises. */
+  /* The book stays visible above the recap and the ideas. */
   .reader[data-panel="chapter"] .reader-panel {
     height: max(50%, min(300px, 78%));
+  }
+
+  /* An exercise needs the space for all its options, and not the book. */
+  .reader[data-panel="chapter"] .reader-panel:has(.learn-exercise) {
+    height: calc(100% - env(safe-area-inset-top) - var(--gap-4));
   }
 
   .reader-panel > header {

@@ -110,13 +110,15 @@ test("a question waits until the computer comes back", async ({ page, device, se
   await expect(panel).toContainText("现在没有电脑在线。");
   await send(page, "它为什么慢？");
   const answer = panel.locator(".learn-question");
-  await expect(answer).toContainText("在排队。");
+  await expect(answer).toContainText("在排队。现在没有电脑在线，");
   expect(model.prompts).toHaveLength(0);
 
-  // Nobody touches the phone. The answer comes to its page. The phone first notices that the old connection is dead
-  // (10 seconds), and the computer waits for the other computers (5 seconds).
+  // Nobody touches the phone. The computer waits for the other computers for 5 seconds. The regular exchange after 30
+  // seconds must not be necessary.
   await computer.restart();
-  await expect(answer).toContainText("因为它很小心。", { timeout: 50_000 });
+  await expect(panel).toContainText("问题由你的电脑“Test computer”回答", { timeout: 15_000 });
+  await eventually(async () => (await phone.call<{ status: string }>("sync.state")).status).toBe("idle");
+  await expect(answer).toContainText("因为它很小心。", { timeout: 20_000 });
   await expect(answer).toContainText("Test computer · 127.0.0.1");
   expect(model.prompts).toHaveLength(1);
   // The user turned no page before the question.

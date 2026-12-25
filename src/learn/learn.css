@@ -221,6 +221,13 @@ button.learn-quote:hover {
   list-style: none;
 }
 
+/* All options are visible at once, also in a low window. */
+@media (max-height: 480px) {
+  .learn-options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+}
+
 .learn-options button {
   display: flex;
   flex-wrap: wrap;

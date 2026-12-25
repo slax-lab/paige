@@ -128,21 +128,40 @@ export function AskPanel(props: {
   );
 }
 
+/** Who answers now. One request runs at a time, because a computer that stopped answers none of them for some seconds. */
 function useRoute() {
-  const { data, reload } = useData(
-    async () => {
-      const [route, sources] = await Promise.all([call("ai.route"), call("ai.sources")]);
-      return { route, computer: sources.computer };
-    },
-    // A finished question can use up the trial quota.
-    ["qa"],
-  );
+  const [data, setData] = useState<{ route: AiRoute; computer: boolean }>();
   useEffect(() => {
-    const stops = [on("sync.changed", () => void reload()), on("account.changed", () => void reload())];
+    let stopped = false;
+    let running = false;
+    let again = false;
+    const load = async () => {
+      again = true;
+      if (running) return;
+      running = true;
+      while (again && !stopped) {
+        again = false;
+        try {
+          const [route, sources] = await Promise.all([call("ai.route"), call("ai.sources")]);
+          if (!stopped) setData({ route, computer: sources.computer });
+        } catch {
+          // The old text stays. The next event asks again.
+        }
+      }
+      running = false;
+    };
+    void load();
+    const stops = [
+      on("sync.changed", () => void load()),
+      on("account.changed", () => void load()),
+      // A finished question can use up the trial quota.
+      on("records.changed", (event) => event.kinds.includes("qa") && void load()),
+    ];
     return () => {
+      stopped = true;
       for (const stop of stops) stop();
     };
-  }, [reload]);
+  }, []);
   return data;
 }
 
@@ -155,8 +174,29 @@ function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean
     case "trial":
       return text.route.trial(route.trialLeft ?? 0);
     case "none":
-      return computer ? text.route.noneOnComputer : text.route.none;
+      if (computer) return text.route.noneOnComputer;
+      return route.name ? text.route.noSource(route.name) : text.route.none;
   }
+}
+
+/** Says why a question waits. The same data as for the next question, so the two texts agree. */
+function Queued() {
+  const text = useText(texts);
+  const data = useRoute();
+  const reason = () => {
+    switch (data?.route.via) {
+      case "local":
+        return text.queuedHere;
+      case "computer":
+        return text.queuedOnline(data.route.name ?? "");
+      case "none":
+        if (data.computer) return text.queuedNoSourceHere;
+        return data.route.name ? text.queuedNoSource(data.route.name) : text.queuedOffline;
+      default:
+        return text.queued;
+    }
+  };
+  return <p className="muted">{reason()}</p>;
 }
 
 /**
@@ -223,7 +263,7 @@ function QuestionItem(props: {
       <div aria-live="polite" aria-busy={status === "answering"}>
         {answer && <Markdown text={answer} />}
         {status === "answering" && !answer && <p className="muted">{text.answering}</p>}
-        {status === "queued" && <p className="muted">{text.queued}</p>}
+        {status === "queued" && <Queued />}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
         {status === "failed" && <p className="error">{errorText(text, code)}</p>}
       </div>

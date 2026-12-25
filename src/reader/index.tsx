@@ -446,6 +446,12 @@ function OpenBook(props: {
     [detail, entries],
   );
 
+  /** Goes to a sentence and marks it until the next page turn. */
+  const show = (place: Place) => {
+    setFound(place);
+    jump(place);
+  };
+
   const elsewhereTitle = elsewhere && titleOf(elsewhere.place);
   const elsewhereName =
     elsewhereTitle && elsewhereTitle !== chapterTitle ? elsewhereTitle : `${Math.round((elsewhere?.progress ?? 0) * 100)}%`;
@@ -966,10 +972,7 @@ function OpenBook(props: {
                   state={search}
                   onChange={setSearch}
                   titleOf={titleOf}
-                  onGoTo={(place) => {
-                    setFound(place);
-                    jump(place);
-                  }}
+                  onGoTo={show}
                 />
               )}
               {panel === "layout" && <LayoutPanel />}
@@ -986,7 +989,11 @@ function OpenBook(props: {
                   bookId={bookId}
                   unit={reviewed ?? unit}
                   atEnd={reviewed !== undefined || position?.atEnd}
-                  onGoTo={jump}
+                  onGoTo={(place) => {
+                    // In a low window, the exercises lie over the book (reader.css).
+                    if (window.innerHeight <= 480) setPanel(undefined);
+                    show(place);
+                  }}
                 />
               )}
             </div>

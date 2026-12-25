@@ -45,6 +45,8 @@ export function Exercises(props: {
         <p className="small muted">
           {props.heading && `${props.heading(exercise)} · `}
           {text.step(index + 1, exercises.length)}
+          {/* On a small screen, some options can be below the edge. */}
+          {exercise.options && ` · ${text.choose(exercise.options.length)}`}
         </p>
         <button type="button" className="learn-small plain" onClick={props.onClose}>
           {text.close}
@@ -79,7 +81,15 @@ function ExerciseCard(props: {
   const [result, setResult] = useState<{ correct: boolean; wait: number }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const reference = useRef<HTMLDivElement>(null);
+  const compare = useRef<HTMLDivElement>(null);
   const explanation = useRef<HTMLDivElement>(null);
+  // If both do not fit, the answer is more important than the buttons below it.
+  useEffect(() => {
+    if (!shown) return;
+    compare.current?.scrollIntoView({ block: "nearest" });
+    reference.current?.scrollIntoView({ block: "nearest" });
+  }, [shown]);
   useEffect(() => {
     if (result) explanation.current?.scrollIntoView({ block: "nearest" });
   }, [result]);
@@ -135,13 +145,13 @@ function ExerciseCard(props: {
             </div>
           )}
           {shown && (
-            <div className="learn-reference">
+            <div ref={reference} className="learn-reference">
               <p className="small muted">{text.reference}</p>
               <p>{exercise.answer}</p>
             </div>
           )}
           {shown && !result && (
-            <div className="learn-row">
+            <div ref={compare} className="learn-row">
               <p>{text.compare}</p>
               <button type="button" disabled={busy} onClick={() => void answer(false)}>
                 {text.wasWrong}
