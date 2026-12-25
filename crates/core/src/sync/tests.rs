@@ -522,7 +522,7 @@ async fn a_computer_answers_the_question_of_a_phone() {
     let world = World::new().await;
     let (a, b) = pair(&world).await;
     let (send, _pieces) = mpsc::channel(10);
-    assert_eq!(computer_online(&b.app).await, None);
+    assert_eq!(computer_online(&b.app).await, Computer::NoSource("a".into()));
     assert_eq!(
         ask_computer(&b.app, prompt(), send).await.unwrap_err().code,
         "noComputer"
@@ -530,8 +530,8 @@ async fn a_computer_answers_the_question_of_a_phone() {
 
     let rest = Arc::new(Notify::new());
     give_source(&a, rest.clone()).await;
-    assert_eq!(computer_online(&b.app).await.as_deref(), Some("a"));
-    assert_eq!(computer_online(&a.app).await, None);
+    assert_eq!(computer_online(&b.app).await, Computer::Answers("a".into()));
+    assert_eq!(computer_online(&a.app).await, Computer::Offline);
 
     let (send, mut pieces) = mpsc::channel(10);
     let app = b.app.clone();
@@ -574,7 +574,7 @@ async fn a_phone_does_not_answer_and_a_computer_that_goes_away_is_an_error() {
     a.app.close().await;
     let result = timeout(REPLY_LIMIT, answer).await.expect("the wait ends").unwrap();
     assert_eq!(result.unwrap_err().code, "deviceOffline");
-    assert_eq!(computer_online(&b.app).await, None);
+    assert_eq!(computer_online(&b.app).await, Computer::Offline);
 }
 
 #[tokio::test]
@@ -645,4 +645,147 @@ async fn a_book_record_with_a_wrong_id_does_not_download_the_file_again_and_agai
     }
     // One event is for the record and one is for the file.
     assert!(downloads <= 2, "the file arrived {} times", downloads - 1);
+}
+
+// ---- A computer that comes back ----
+
+fn online(from: &Device, id: &str) -> bool {
+    engine(&from.app).is_some_and(|engine| engine.is_connected(id))
+}
+
+/// Waits up to `seconds`. The regular exchange after 30 seconds must not be the reason for a success.
+async fn soon(what: &str, seconds: u64, check: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !check() {
+        assert!(start.elapsed().as_secs() < seconds, "{what} did not come soon");
+        sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_failed_exchange_runs_again_while_the_device_is_there() {
+    let world = World::new().await;
+    let (mut a, b) = pair(&world).await;
+    let id = a.id();
+    let fake = Fake::new(&world, &a).await;
+    let connection = fake.connect(&b).await;
+    soon("the connection", 5, || online(&b, &id)).await;
+    // The computer starts again, but it cannot find the phone. Only the phone can connect.
+    let address = fake.network.join(engine(&b.app).unwrap().endpoint.id().to_string());
+    std::fs::remove_file(address).unwrap();
+    world.restart(&mut a).await;
+    soon("the start", 5, || engine(&a.app).is_some()).await;
+    note(&b, "question", 1);
+    // The old connection ends in the middle of the exchange.
+    let _ = connection.accept_bi().await.unwrap();
+    connection.close(0u32.into(), b"");
+    soon("the question", 5, || a.notes() == ["question"]).await;
+}
+
+#[tokio::test]
+async fn a_start_does_not_need_the_first_try() {
+    let world = World::new().await;
+    let (mut a, b) = pair(&world).await;
+    let id = a.id();
+    a.app.close().await;
+    soon("the end of the connection", 5, || !online(&b, &id)).await;
+    // The devices cannot find each other directly after the start, as on a very busy computer.
+    let address = |device: &Device| {
+        let key = engine(&device.app).unwrap().endpoint.id().to_string();
+        world.directory.path().join("network").join(key)
+    };
+    let hidden = world.directory.path().join("hidden");
+    std::fs::rename(address(&b), &hidden).unwrap();
+    world.restart(&mut a).await;
+    soon("the start", 5, || engine(&a.app).is_some()).await;
+    std::fs::remove_file(address(&a)).unwrap();
+    note(&b, "question", 1);
+    sleep(Duration::from_secs(8)).await;
+    std::fs::rename(&hidden, address(&b)).unwrap();
+    soon("the question", 12, || a.notes() == ["question"]).await;
+}
+
+#[tokio::test]
+async fn a_new_connection_ends_the_wait_for_the_old_one() {
+    let world = World::new().await;
+    let (mut a, b) = pair(&world).await;
+    let id = a.id();
+    // This connection stays open, but nobody answers. The app of the computer stopped without a goodbye.
+    let fake = Fake::new(&world, &a).await;
+    let silent = fake.connect(&b).await;
+    soon("the connection", 5, || online(&b, &id)).await;
+    note(&b, "question", 1);
+    // A dropped stream would be an answer, so all of them stay here.
+    let mut waiting = vec![silent.accept_bi().await.unwrap()];
+    waiting.push(silent.accept_bi().await.unwrap());
+    // The phone now waits for the old connection. The computer starts again.
+    world.restart(&mut a).await;
+    soon("the question", 3, || a.notes() == ["question"]).await;
+    note(&a, "answer", 1);
+    soon("the answer", 7, || b.notes().len() == 2).await;
+}
+
+#[tokio::test]
+async fn the_state_follows_the_connection() {
+    let world = World::new().await;
+    let (mut a, b) = pair(&world).await;
+    let id = a.id();
+    soon("the first sync", 5, || state(&b.app).status == Status::Idle).await;
+    a.app.close().await;
+    soon("the end of the connection", 3, || {
+        state(&b.app).status == Status::Offline
+    })
+    .await;
+    assert_eq!(sync(&b).await["status"], "offline");
+    world.restart(&mut a).await;
+    soon("the connection", 5, || online(&b, &id)).await;
+    assert_ne!(state(&b.app).status, Status::Offline);
+    soon("the state", 3, || state(&b.app).status == Status::Idle).await;
+}
+
+#[tokio::test]
+async fn many_questions_wait_only_once_for_a_silent_computer() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let id = a.id();
+    let fake = Fake::new(&world, &a).await;
+    let _silent = fake.connect(&b).await;
+    soon("the connection", 5, || online(&b, &id)).await;
+    let start = Instant::now();
+    let app = b.app.clone();
+    let first = tokio::spawn(async move { computer_online(&app).await });
+    sleep(Duration::from_secs(3)).await;
+    // The interface asks again at an event. This must not start a new wait.
+    assert_eq!(computer_online(&b.app).await, Computer::Offline);
+    assert_eq!(first.await.unwrap(), Computer::Offline);
+    assert_eq!(computer_online(&b.app).await, Computer::Offline);
+    let time = start.elapsed();
+    assert!(time < FIND_LIMIT + Duration::from_secs(1), "{time:?}");
+}
+
+#[tokio::test]
+async fn a_goodbye_shows_the_end_of_an_app_at_once() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let id = a.id();
+    a.app.disconnect().await;
+    soon("the end of the connection", 1, || !online(&b, &id)).await;
+    assert!(!a.signed_out());
+}
+
+#[tokio::test]
+async fn a_device_that_is_refused_does_not_connect_again_and_again() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    // The computer does not know the phone any more, and the phone did not hear about it.
+    engine(&a.app).unwrap().use_devices(Vec::new(), &a.id());
+    let id = a.id();
+    soon("the end of the connection", 5, || !online(&b, &id)).await;
+    let peer = engine(&b.app).unwrap().all()[0].clone();
+    let before = Instant::now();
+    timeout(Duration::from_secs(20), engine(&b.app).unwrap().exchange(&peer, false))
+        .await
+        .unwrap();
+    assert!(before.elapsed() < Duration::from_millis(900), "{:?}", before.elapsed());
+    assert_eq!(state(&b.app).status, Status::Offline);
 }

@@ -12,14 +12,14 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
+use iroh::endpoint::{Connection, ConnectionError, Incoming, RecvStream, SendStream};
 use iroh::{Endpoint, PublicKey};
 use paige_wire::DeviceInfo;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Notify, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
-use tokio::time::{Instant, sleep, sleep_until, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::account::{Session, lock, session_of};
 use crate::ai::{Prompt, answer_locally};
@@ -30,6 +30,8 @@ use protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, read, read_reply, 
 
 const INTERVAL: Duration = Duration::from_secs(30);
 const AFTER_WRITE: Duration = Duration::from_secs(2);
+/// The pauses in seconds before the tries of one exchange.
+const PAUSES: [u64; 5] = [0, 1, 2, 4, 8];
 /// The other device reads all new records before it answers.
 const CHANGED_LIMIT: Duration = Duration::from_secs(60);
 /// How long a question waits for the computers before it uses another way.
@@ -92,8 +94,29 @@ struct Peer {
     dial: tokio::sync::Mutex<Option<Instant>>,
     pull: tokio::sync::Mutex<()>,
     exchange: tokio::sync::Mutex<()>,
+    check: Mutex<Option<Check>>,
     /// The result of the last exchange. `None` before the first one.
     result: Mutex<Option<std::result::Result<(), &'static str>>>,
+}
+
+/// The answer of a computer to the question if it can answer. All callers share one check and its start, because the
+/// interface asks again at each event. Otherwise each of them waits again for a computer that stopped.
+#[derive(Clone)]
+struct Check {
+    start: Instant,
+    /// `None` while the check runs. `Some(None)` means that the computer is not reachable.
+    result: watch::Receiver<Option<Option<(Connection, bool)>>>,
+}
+
+/// Who can answer a question of this device now.
+#[derive(Debug, PartialEq)]
+pub enum Computer {
+    /// This computer answers.
+    Answers(String),
+    /// This computer is online, but it has no AI source.
+    NoSource(String),
+    /// No computer is online.
+    Offline,
 }
 
 pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
@@ -106,7 +129,7 @@ pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
             if let Some(engine) = engine(app) {
                 engine.endpoint.network_change().await;
                 let _busy = engine.busy();
-                engine.exchange_all().await;
+                engine.exchange_all(false).await;
             }
             reply(state(app))
         }
@@ -130,10 +153,25 @@ fn state(app: &App) -> SyncState {
     }
 }
 
-/// The name of an approved computer that is online and has an AI source.
-pub async fn computer_online(app: &App) -> Option<String> {
-    let (peer, _) = engine(app)?.find_computer().await?;
-    Some(peer.info.name.clone())
+/// Looks for an approved computer that is online and has an AI source.
+pub async fn computer_online(app: &App) -> Computer {
+    let Some(engine) = engine(app) else {
+        return Computer::Offline;
+    };
+    match engine.find_computer().await {
+        Some((peer, _, true)) => Computer::Answers(peer.info.name.clone()),
+        Some((peer, _, false)) => Computer::NoSource(peer.info.name.clone()),
+        None => Computer::Offline,
+    }
+}
+
+impl App {
+    /// Tells the other devices that this app ends. Without this, they wait some seconds for its answers.
+    pub async fn disconnect(&self) {
+        if let Some(engine) = engine(self) {
+            engine.close(true).await;
+        }
+    }
 }
 
 /// Asks an approved computer. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
@@ -141,7 +179,9 @@ pub async fn computer_online(app: &App) -> Option<String> {
 pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let none = || Error::new("noComputer", "no computer is online");
     let engine = engine(app).ok_or_else(none)?;
-    let (_, connection) = engine.find_computer().await.ok_or_else(none)?;
+    let Some((_, connection, true)) = engine.find_computer().await else {
+        return Err(none());
+    };
     let question = Request::Ask { prompt };
     let mut receive = protocol::send(&connection, &question).await.map_err(|_| none())?;
     // The end of this future drops `receive`. The computer sees this and stops the answer.
@@ -221,9 +261,9 @@ impl Engine {
                 }
                 () = sleep_until(write_at.unwrap_or_else(Instant::now)), if write_at.is_some() => {
                     write_at = None;
-                    self.start_exchange(&[0]);
+                    self.start_exchange(false);
                 }
-                _ = tick.tick() => self.start_exchange(&[0]),
+                _ = tick.tick() => self.start_exchange(false),
                 changed = known.changed() => {
                     if changed.is_err() {
                         return;
@@ -231,7 +271,7 @@ impl Engine {
                     let devices = known.borrow_and_update().devices.clone();
                     if self.use_devices(devices, &session.device_id) {
                         // The other device gets the same list at almost the same time, so the first try can be too early.
-                        self.start_exchange(&[0, 1, 2, 4]);
+                        self.start_exchange(true);
                     }
                 }
             }
@@ -279,6 +319,7 @@ impl Engine {
                         dial: tokio::sync::Mutex::default(),
                         pull: tokio::sync::Mutex::default(),
                         exchange: tokio::sync::Mutex::default(),
+                        check: Mutex::default(),
                         result: Mutex::default(),
                     }));
                 }
@@ -322,10 +363,14 @@ impl Engine {
         connections.retain(|old| old.close_reason().is_none());
         connections.push(connection.clone());
         drop(connections);
+        // A check that waits for an older connection says nothing about this one.
+        *lock(&peer.check) = None;
         // A download can still wait for the old connection of a device that stopped. It then tries again at once.
         self.books.notify_one();
         let (engine, peer) = (self.clone(), peer.clone());
         self.spawn(async move { engine.serve(peer, connection).await });
+        drop(peers);
+        self.update(|_| {});
         Ok(())
     }
 
@@ -337,13 +382,36 @@ impl Engine {
         let peer = self.all().into_iter().find(|peer| peer.key == connection.remote_id());
         match peer {
             Some(peer) => {
-                let _ = self.adopt(&peer, connection);
+                let old = lock(&peer.connections).clone();
+                if self.adopt(&peer, connection).is_err() {
+                    return;
+                }
+                self.catch_up(&peer);
+                // The app of the other device possibly started again, and then the old connections are dead. `ask` closes a
+                // silent connection, so nothing waits for it any longer.
+                for connection in old {
+                    let _ = ask(&connection, &Request::Status, FIND_LIMIT).await;
+                }
             }
             None => refuse(&connection),
         }
     }
 
+    /// Repeats a failed exchange with a device that is there again.
+    fn catch_up(self: &Arc<Self>, peer: &Arc<Peer>) {
+        if matches!(*lock(&peer.result), Some(Err(_))) {
+            let (engine, peer) = (self.clone(), peer.clone());
+            self.spawn(async move {
+                engine.exchange(&peer, false).await;
+            });
+        }
+    }
+
     async fn connect(self: &Arc<Self>, peer: &Arc<Peer>) -> Result<Connection> {
+        // Do not wait here for a try to connect while the other device connected already.
+        if let Some(connection) = peer.live() {
+            return Ok(connection);
+        }
         let mut failed_at = peer.dial.lock().await;
         if let Some(connection) = peer.live() {
             return Ok(connection);
@@ -363,41 +431,44 @@ impl Engine {
 
     // ---- Sync ----
 
-    /// Starts exchanges after these pauses in seconds. Stops when all devices are current.
-    fn start_exchange(self: &Arc<Self>, pauses: &'static [u64]) {
+    fn start_exchange(self: &Arc<Self>, patient: bool) {
         let engine = self.clone();
-        self.spawn(async move {
-            for pause in pauses {
-                sleep(Duration::from_secs(*pause)).await;
-                if engine.exchange_all().await {
-                    return;
-                }
-            }
-        });
+        self.spawn(async move { engine.exchange_all(patient).await });
     }
 
-    /// Reads and sends the new records of all devices. Returns `true` if all of them are current.
-    async fn exchange_all(self: &Arc<Self>) -> bool {
+    /// Reads and sends the new records of all devices.
+    async fn exchange_all(self: &Arc<Self>, patient: bool) {
         let mut tasks = JoinSet::new();
         for peer in self.all() {
             let engine = self.clone();
-            tasks.spawn(async move { engine.exchange(&peer).await });
+            tasks.spawn(async move { engine.exchange(&peer, patient).await });
         }
-        let mut good = true;
-        while let Some(result) = tasks.join_next().await {
-            good &= result.unwrap_or(false);
-        }
-        good
+        while tasks.join_next().await.is_some() {}
     }
 
-    async fn exchange(self: &Arc<Self>, peer: &Arc<Peer>) -> bool {
-        let _one = peer.exchange.lock().await;
-        let result = async {
-            let connection = self.connect(peer).await?;
-            let (pulled, pushed) = tokio::join!(self.pull(peer, &connection), push(&connection));
-            pulled.and(pushed)
+    /// Tries again soon while the other device is there. A device that is not reachable gets another try only if the
+    /// exchange is `patient`, because each try costs energy. The regular exchange and `accept` come back to it later.
+    async fn exchange(self: &Arc<Self>, peer: &Arc<Peer>, patient: bool) {
+        for pause in PAUSES {
+            sleep(Duration::from_secs(pause)).await;
+            let _one = peer.exchange.lock().await;
+            let connection = self.connect(peer).await;
+            let result = async {
+                let connection = connection.as_ref().map_err(gone)?;
+                let (pulled, pushed) = tokio::join!(self.pull(peer, connection), push(connection));
+                pulled.and(pushed)
+            }
+            .await;
+            let was_there = connection.is_ok_and(|connection| !is_refused(&connection));
+            let again = matches!(&result, Err(error) if error.code == "deviceOffline") && (was_there || patient);
+            self.finish_exchange(peer, result);
+            if !again {
+                return;
+            }
         }
-        .await;
+    }
+
+    fn finish_exchange(&self, peer: &Peer, result: Result<()>) {
         if result.is_ok() {
             let now = now_ms();
             if let Ok(store) = self.app.store() {
@@ -409,7 +480,6 @@ impl Engine {
         self.update(|_| {});
         // The other device can have a file that was missing before.
         self.books.notify_one();
-        result.is_ok()
     }
 
     /// Reads the new records of another device.
@@ -483,7 +553,10 @@ impl Engine {
     // ---- State ----
 
     fn state(&self, progress: &Progress) -> SyncState {
-        let results: Vec<_> = self.all().iter().filter_map(|peer| *lock(&peer.result)).collect();
+        let peers = self.all();
+        let results: Vec<_> = peers.iter().filter_map(|peer| *lock(&peer.result)).collect();
+        // After a failed exchange, a device can be connected again before the next exchange ends.
+        let connected = peers.iter().any(|peer| peer.live().is_some());
         let failed = results
             .iter()
             .filter_map(|result| result.err())
@@ -493,7 +566,7 @@ impl Engine {
             Status::Syncing
         } else if failed.is_some() {
             Status::Failed
-        } else if !results.is_empty() && results.iter().all(|result| result.is_err()) {
+        } else if !connected && !results.is_empty() && results.iter().all(|result| result.is_err()) {
             Status::Offline
         } else {
             Status::Idle
@@ -533,10 +606,14 @@ impl Engine {
                         let (engine, peer, connection) = (self.clone(), peer.clone(), connection.clone());
                         requests.spawn(async move { engine.answer(&peer, &connection, send, receive).await });
                     }
-                    Err(_) => return,
+                    Err(_) => break,
                 },
                 Some(_) = requests.join_next() => {}
             }
+        }
+        if peer.live().is_none() {
+            *lock(&peer.result) = Some(Err(gone(()).code));
+            self.update(|_| {});
         }
     }
 
@@ -621,33 +698,68 @@ impl Engine {
         }
     }
 
-    /// Finds the first computer that answers now.
-    async fn find_computer(self: &Arc<Self>) -> Option<(Arc<Peer>, Connection)> {
+    /// Finds the first computer that answers now. Without one, returns a computer that is online but has no AI source.
+    async fn find_computer(self: &Arc<Self>) -> Option<(Arc<Peer>, Connection, bool)> {
         let mut tasks = JoinSet::new();
         for peer in self.all().into_iter().filter(|peer| peer.info.computer) {
-            let engine = self.clone();
+            let mut check = self.check(&peer);
             tasks.spawn(async move {
-                if peer.live().is_none() {
-                    // A user waits, so do not wait for a device that was unreachable a moment ago.
-                    let failed_at = *peer.dial.lock().await;
-                    if failed_at.is_some_and(|time| time.elapsed() < UNREACHABLE) {
-                        return None;
-                    }
-                }
-                let connection = engine.connect(&peer).await.ok()?;
-                let (reply, _) = ask(&connection, &Request::Status, FIND_LIMIT).await.ok()?;
-                matches!(reply, Reply::Status { answers: true }).then_some((peer, connection))
+                let result = timeout_at(check.start + FIND_LIMIT, check.result.wait_for(Option::is_some)).await;
+                let (connection, answers) = result.ok()?.ok()?.clone()??;
+                Some((peer, connection, answers))
             });
         }
-        let first = async {
-            while let Some(result) = tasks.join_next().await {
-                if let Ok(Some(found)) = result {
-                    return Some(found);
+        let mut without_source = None;
+        while let Some(result) = tasks.join_next().await {
+            match result {
+                Ok(Some(found)) if found.2 => return Some(found),
+                Ok(Some(found)) => without_source = Some(found),
+                _ => {}
+            }
+        }
+        without_source
+    }
+
+    /// Asks a computer if it can answer, or joins the check that already runs.
+    fn check(self: &Arc<Self>, peer: &Arc<Peer>) -> Check {
+        let mut current = lock(&peer.check);
+        let running = |check: &&Check| check.result.borrow().is_none() && check.result.has_changed().is_ok();
+        if let Some(check) = current.as_ref().filter(running) {
+            return check.clone();
+        }
+        let (send, result) = watch::channel(None);
+        let start = Instant::now();
+        let check = Check { start, result };
+        *current = Some(check.clone());
+        let (engine, peer) = (self.clone(), peer.clone());
+        self.spawn(async move {
+            let found = engine.ask_status(&peer).await;
+            let is_there = found.is_some();
+            let _ = send.send(Some(found));
+            if is_there {
+                engine.catch_up(&peer);
+                if start.elapsed() > FIND_LIMIT {
+                    // The callers did not wait for this answer. The interface asks again after this event.
+                    engine.app.emit("sync.changed", engine.state(&lock(&engine.progress)));
                 }
             }
-            None
-        };
-        timeout(FIND_LIMIT, first).await.ok().flatten()
+        });
+        check
+    }
+
+    async fn ask_status(self: &Arc<Self>, peer: &Arc<Peer>) -> Option<(Connection, bool)> {
+        if peer.live().is_none() {
+            // A user waits, so do not wait for a device that was unreachable a moment ago.
+            let failed_at = *peer.dial.lock().await;
+            if peer.live().is_none() && failed_at.is_some_and(|time| time.elapsed() < UNREACHABLE) {
+                return None;
+            }
+        }
+        let connection = self.connect(peer).await.ok()?;
+        match ask(&connection, &Request::Status, REPLY_LIMIT).await.ok()? {
+            (Reply::Status { answers }, _) => Some((connection, answers)),
+            _ => None,
+        }
     }
 }
 
@@ -676,9 +788,15 @@ async fn push(connection: &Connection) -> Result<()> {
     }
 }
 
+const NOT_APPROVED: u32 = 403;
+
 /// The device is not in the list of this account.
 fn refuse(connection: &Connection) {
-    connection.close(403u32.into(), b"not approved");
+    connection.close(NOT_APPROVED.into(), b"not approved");
+}
+
+fn is_refused(connection: &Connection) -> bool {
+    matches!(connection.close_reason(), Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_APPROVED.into())
 }
 
 fn stopped() -> Error {
