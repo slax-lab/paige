@@ -26,7 +26,9 @@ const zh = {
 
   // Chapters
   recap: "前情提要",
+  chapterEnd: "要点和练习",
   ideas: "这一章的要点",
+  ideasEarly: "先看要点（会提前知道这一章的内容）",
   exercises: "这一章的题",
   noPack: "这本书还没有提要和题目。你可以选中文字来提问。",
   noChapter: "这一页没有提要和题目。",
@@ -164,7 +166,9 @@ const en: typeof zh = {
   sent: "Paige sends the selected text, the text around it, the title, the author, the chapter and your question.",
 
   recap: "The story so far",
+  chapterEnd: "Ideas and exercises",
   ideas: "Key ideas of this chapter",
+  ideasEarly: "Show them now (they tell what happens in this chapter)",
   exercises: "Exercises for this chapter",
   noPack: "This book has no recap and no exercises. You can select text and ask about it.",
   noChapter: "This page has no recap and no exercises.",
