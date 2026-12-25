@@ -316,7 +316,7 @@ impl App {
     }
 
     /// Changes the state of the open account, and tells the interface if it is different.
-    pub(crate) fn update_account(&self, change: impl FnOnce(&mut AccountState)) -> Option<AccountState> {
+    pub fn update_account(&self, change: impl FnOnce(&mut AccountState)) -> Option<AccountState> {
         let mut opening = self.opening_mut();
         if !self.owns(&opening) {
             return None;

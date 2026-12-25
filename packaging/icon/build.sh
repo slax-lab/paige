@@ -51,6 +51,6 @@ if [ -d "$ios" ]; then
   for file in "$ios"/*.png; do
     # The App Store does not accept an alpha channel.
     size=$(magick identify -format %w "$file")
-    rsvg-convert -w "$size" -h "$size" icon-ios.svg | magick - -background '#386649' -alpha remove -alpha off "$file"
+    rsvg-convert -w "$size" -h "$size" icon-ios.svg | magick - -background '#386649' -alpha remove -alpha off "PNG24:$file"
   done
 fi

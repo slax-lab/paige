@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Paige</string>
+    <string name="open_book">Read with Paige</string>
+    <string name="old_webview">Paige needs a newer Android System WebView (version 105 or later). Update it in the app store, then open Paige again.</string>
+    <string name="unreadable">This file cannot be read</string>
+</resources>

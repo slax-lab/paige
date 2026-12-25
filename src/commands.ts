@@ -273,7 +273,11 @@ export interface Commands {
   "notes.saveBookmark": { args: { bookId: string; place: Place; title: string }; result: Bookmark };
   "notes.delete": { args: { kind: "highlight" | "bookmark"; id: string }; result: null };
 
-  "ai.sources": { args: None; result: { claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean } };
+  /** `computer` is `false` on a phone. A phone has no source of its own. */
+  "ai.sources": {
+    args: None;
+    result: { computer: boolean; claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean };
+  };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
@@ -290,6 +294,8 @@ export interface Commands {
   "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };
   /** The exercises that wait now, for one book or for all books. */
   "learn.due": { args: { bookId?: string; limit?: number }; result: Exercise[] };
+  /** The exercises whose last answer was wrong, the latest mistake first. */
+  "learn.weak": { args: { bookId?: string }; result: Exercise[] };
   "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number } };
   /** Call this at the end of each unit. `chapterId` is the ID of a pack chapter or a unit. The core ignores the middle of a chapter. */
   "learn.readChapter": { args: { bookId: string; chapterId: string }; result: null };

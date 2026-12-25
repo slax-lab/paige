@@ -28,6 +28,12 @@ interface Options {
 /** The number of characters in a full line. Longer lines are hard to read. */
 const LINE_LENGTH = 38;
 
+/**
+ * A longer chapter gets no graphics layer of its own and no animation.
+ * WebKit prepares the layer for all pages at once: about one second for 1,000 pages.
+ */
+const LAYER_PAGES = 100;
+
 /** Shows the chapters of a book, one at a time, with the chapters around it ready. It has no controls. */
 export class Engine {
   private readonly views = new Map<number, UnitView>();
@@ -168,7 +174,8 @@ export class Engine {
       const visible =
         side === 0 || (Math.abs(index - this.index) === 1 && (side < 0 ? this.page === 0 : this.page === last));
       style.visibility = visible ? "" : "hidden";
-      style.transform = `translate3d(${direction * (side - page) * view.width + drag}px, 0, 0)`;
+      const x = direction * (side - page) * view.width + drag;
+      style.transform = view.pages > LAYER_PAGES ? `translate(${x}px)` : `translate3d(${x}px, 0, 0)`;
     }
   }
 
@@ -257,9 +264,8 @@ export class Engine {
       this.page = step > 0 ? 0 : next.pages - 1;
       void this.prepare();
     }
-    if (animate) host.classList.add("moving");
-    this.arrange();
-    if (animate) this.settled();
+    if (animate) this.settle();
+    else this.arrange();
     // The new page is visible first. Then the app finds the text on it.
     this.anchor = -1;
     requestAnimationFrame(() => this.report("turn"));
@@ -277,15 +283,13 @@ export class Engine {
     this.arrange(edge ? distance / 4 : distance);
   }
 
-  /** Moves the page back after a drag that was too short. */
+  /** Moves the current page from the finger to its position. */
   settle() {
-    this.options.host.classList.add("moving");
+    const { classList } = this.options.host;
+    const short = [...this.views.values()].every((view) => view.pages <= LAYER_PAGES);
+    classList.toggle("moving", short);
     this.arrange();
-    this.settled();
-  }
-
-  private settled() {
-    window.setTimeout(() => this.options.host.classList.remove("moving"), 220);
+    window.setTimeout(() => classList.remove("moving"), 220);
   }
 
   // ---- Scroll mode ----

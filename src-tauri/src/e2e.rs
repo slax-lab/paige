@@ -1,7 +1,7 @@
 //! A test port for the native checks. Only the Cargo feature `e2e` contains it, and no package enables this feature.
-//! A request is one line, `eval` or `snapshot`, and then JavaScript until the end of the stream.
+//! A request is one line, `eval <bytes>` or `snapshot 0`, and then JavaScript with this number of bytes.
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Error, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -23,9 +23,13 @@ pub fn listen(handle: AppHandle) {
 }
 
 fn answer(mut stream: TcpStream, window: &WebviewWindow) -> std::io::Result<()> {
-    let mut request = String::new();
-    stream.read_to_string(&mut request)?;
-    let (action, script) = request.split_once('\n').unwrap_or((&request, ""));
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let (action, length) = line.trim().split_once(' ').unwrap_or_default();
+    let mut script = vec![0; length.parse().map_err(Error::other)?];
+    reader.read_exact(&mut script)?;
+    let script = String::from_utf8(script).map_err(Error::other)?;
     let (sender, receiver) = mpsc::channel();
     match action {
         "eval" => {

@@ -142,6 +142,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     }
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
+    struct Weak {
+        book_id: Option<String>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
     struct Answer {
         exercise_id: String,
         correct: bool,
@@ -167,6 +172,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let Due { book_id, limit } = args(value)?;
             due(app, book_id.as_deref(), limit.unwrap_or(DUE_LIMIT)).await
         }
+        "weak" => weak(app, args::<Weak>(value)?.book_id.as_deref()).await,
         "answer" => {
             let Answer { exercise_id, correct } = args(value)?;
             answer(app, &exercise_id, correct).await
@@ -311,6 +317,32 @@ async fn due(app: &App, book_id: Option<&str>, limit: usize) -> Result<Value> {
     found.sort_by_key(|(order, ..)| *order);
     let mut views = Vec::new();
     for (_, bundle, chapter, exercise) in found.into_iter().take(limit) {
+        views.push(view(app, bundle, chapter, exercise).await);
+    }
+    reply(views)
+}
+
+/// The exercises whose last answer was wrong, the latest mistake first.
+async fn weak(app: &App, book_id: Option<&str>) -> Result<Value> {
+    let packs = packs::all(app).await?;
+    let history = History::read(&*app.store()?)?;
+    let mut found = Vec::new();
+    for bundle in packs.iter() {
+        if !history.books.contains(&bundle.book_id) || book_id.is_some_and(|id| id != bundle.book_id) {
+            continue;
+        }
+        for chapter in &bundle.pack.chapters {
+            for exercise in &chapter.exercises {
+                let last = history.attempts.get(&exercise.id).and_then(|all| all.last());
+                if let Some(last) = last.filter(|last| !last.correct) {
+                    found.push((last.at, bundle, chapter, exercise));
+                }
+            }
+        }
+    }
+    found.sort_by_key(|(at, ..)| std::cmp::Reverse(*at));
+    let mut views = Vec::new();
+    for (_, bundle, chapter, exercise) in found {
         views.push(view(app, bundle, chapter, exercise).await);
     }
     reply(views)

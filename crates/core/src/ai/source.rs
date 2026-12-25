@@ -113,6 +113,7 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Sources {
+    computer: bool,
     claude: bool,
     codex: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,6 +129,7 @@ pub async fn sources(app: &App) -> Result<Sources> {
     };
     let computer = app.config().computer;
     Ok(Sources {
+        computer,
         claude: computer && program::find(app, "claude").await.is_some(),
         codex: computer && program::find(app, "codex").await.is_some(),
         selected,

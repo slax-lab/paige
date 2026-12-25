@@ -2,6 +2,8 @@
 // - `paige:open-files`, detail `File[]`: files from the file manager, a drop or a share.
 // - `paige:volume`, detail "up" or "down": the volume keys of Android, only while the reader is open.
 //   The reader sets `document.documentElement.dataset.reading = "true"`.
+// - `paige:back`: the back button of Android. The interface calls `preventDefault()` when it closes something.
+//   If not, the app goes to the background.
 (() => {
   if (window !== window.top) return;
   const type = "paige:open-files";
@@ -45,8 +47,12 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     void collect();
+    const activity = window.PaigeActivity;
+    if (!activity) return;
     const root = document.documentElement;
-    const report = () => window.PaigeActivity?.setReading(root.dataset.reading === "true");
-    new MutationObserver(report).observe(root, { attributeFilter: ["data-reading"] });
+    const report = () =>
+      activity.update(root.dataset.reading === "true", getComputedStyle(root).getPropertyValue("--paper").trim());
+    new MutationObserver(report).observe(root, { attributeFilter: ["data-reading", "data-theme"] });
+    window.addEventListener("load", report);
   });
 })();

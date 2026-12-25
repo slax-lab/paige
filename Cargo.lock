@@ -3821,11 +3821,13 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "gethostname",
+ "jni 0.22.5",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-web-kit",
  "paige-core",
  "percent-encoding",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sys-locale",

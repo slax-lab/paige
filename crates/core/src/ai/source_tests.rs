@@ -85,7 +85,7 @@ async fn a_computer_without_a_source_says_so() {
     let found = serde_json::to_value(sources(&computer.app).await.unwrap()).unwrap();
     assert_eq!(
         found,
-        json!({ "claude": false, "codex": false, "selected": { "type": "codex" }, "hasKey": false })
+        json!({ "computer": true, "claude": false, "codex": false, "selected": { "type": "codex" }, "hasKey": false })
     );
 }
 
