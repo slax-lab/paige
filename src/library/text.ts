@@ -16,6 +16,7 @@ const zh = {
   dropHere: "松开，加入这些书",
   importing: (done: number, total: number, name: string) => `正在导入 ${done}/${total}：${name}`,
   imported: (count: number) => `已加入 ${count} 本书`,
+  alreadyThere: (count: number) => `${count} 本书已经在书架里`,
   importFailed: (count: number) => `${count} 个文件没有导入`,
   gotIt: "知道了",
 
@@ -160,6 +161,7 @@ const en: typeof zh = {
   dropHere: "Drop to add these books",
   importing: (done, total, name) => `Importing ${done} of ${total}: ${name}`,
   imported: (count) => (count === 1 ? "1 book added" : `${count} books added`),
+  alreadyThere: (count) => (count === 1 ? "1 book was already on your shelf" : `${count} books were already on your shelf`),
   importFailed: (count) => (count === 1 ? "1 file was not imported" : `${count} files were not imported`),
   gotIt: "OK",
 
