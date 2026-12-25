@@ -94,7 +94,9 @@ fn respond(result: Result<(String, Vec<u8>), Error>) -> Response<Cow<'static, [u
 /// Links that leave the app open in the system browser.
 fn open_link(handle: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
-        let _ = handle.opener().open_url(url.as_str(), None::<&str>);
+        let (handle, url) = (handle.clone(), url.to_string());
+        // On a phone, the plugin waits for the main thread, and this function runs on the main thread.
+        std::thread::spawn(move || handle.opener().open_url(url, None::<&str>));
     }
 }
 
