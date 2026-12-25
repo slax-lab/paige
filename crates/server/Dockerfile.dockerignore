@@ -1,0 +1,8 @@
+# Only the files that Cargo reads.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!src-tauri
+!packs
+src-tauri/gen
