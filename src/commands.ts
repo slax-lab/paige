@@ -17,7 +17,7 @@ export interface Book {
   author: string;
   language: string;
   description?: string;
-  /** A path for `resourceUrl`. */
+  /** A path for `resourceUrl`. Not set while the image is still on another device. */
   cover?: string;
   groupId?: string;
   /** The content pack for this book. */
@@ -245,6 +245,8 @@ export interface Commands {
   "sources.search": { args: { sourceId: string; query?: string; url?: string }; result: OnlinePage };
   /** Downloads and imports. Sends the event `sources.progress`. */
   "sources.download": { args: { book: OnlineBook }; result: Book };
+  /** Loads a cover from an OPDS source as a `data:` address. The interface cannot send the password of the source. */
+  "sources.cover": { args: { sourceId: string; url: string }; result: string };
   "sources.list": { args: None; result: Source[] };
   "sources.save": { args: { id?: string; name: string; url: string; username?: string; password?: string }; result: Source };
   "sources.delete": { args: { id: string }; result: null };
