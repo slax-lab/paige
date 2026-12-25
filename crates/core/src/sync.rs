@@ -86,7 +86,8 @@ struct Progress {
 struct Peer {
     info: DeviceInfo,
     key: PublicKey,
-    connection: Mutex<Option<Connection>>,
+    /// Both devices can connect at the same time, so there can be more than one. The last one is the newest.
+    connections: Mutex<Vec<Connection>>,
     /// Holds the time of the last failure. The lock keeps two tasks from connecting at the same time.
     dial: tokio::sync::Mutex<Option<Instant>>,
     pull: tokio::sync::Mutex<()>,
@@ -274,7 +275,7 @@ impl Engine {
                     peers.push(Arc::new(Peer {
                         info,
                         key,
-                        connection: Mutex::default(),
+                        connections: Mutex::default(),
                         dial: tokio::sync::Mutex::default(),
                         pull: tokio::sync::Mutex::default(),
                         exchange: tokio::sync::Mutex::default(),
@@ -284,10 +285,10 @@ impl Engine {
             }
         }
         for peer in old {
-            if !peers.iter().any(|kept| Arc::ptr_eq(kept, &peer))
-                && let Some(connection) = lock(&peer.connection).take()
-            {
-                refuse(&connection);
+            if !peers.iter().any(|kept| Arc::ptr_eq(kept, &peer)) {
+                lock(&peer.connections)
+                    .drain(..)
+                    .for_each(|connection| refuse(&connection));
             }
         }
         drop(peers);
@@ -297,6 +298,10 @@ impl Engine {
 
     fn all(&self) -> Vec<Arc<Peer>> {
         lock(&self.peers).clone()
+    }
+
+    fn is_approved(&self, peer: &Arc<Peer>) -> bool {
+        lock(&self.peers).iter().any(|known| Arc::ptr_eq(known, peer))
     }
 
     pub fn is_connected(&self, device_id: &str) -> bool {
@@ -313,8 +318,10 @@ impl Engine {
             refuse(&connection);
             return Err(gone(()));
         }
-        // Both devices can connect at the same time. Both connections then work until one device closes them.
-        *lock(&peer.connection) = Some(connection.clone());
+        let mut connections = lock(&peer.connections);
+        connections.retain(|old| old.close_reason().is_none());
+        connections.push(connection.clone());
+        drop(connections);
         // A download can still wait for the old connection of a device that stopped. It then tries again at once.
         self.books.notify_one();
         let (engine, peer) = (self.clone(), peer.clone());
@@ -536,6 +543,10 @@ impl Engine {
     async fn answer(self: Arc<Self>, peer: &Arc<Peer>, connection: &Connection, send: SendStream, receive: RecvStream) {
         let (mut send, mut receive) = (send, receive);
         let request = timeout(REPLY_LIMIT, read(&mut receive)).await;
+        // The removal closes the connections. This check does not depend on that.
+        if !self.is_approved(peer) {
+            return refuse(connection);
+        }
         let result = match request {
             Ok(Ok(request)) => self.handle(peer, connection, request, &mut send).await,
             Ok(Err(error)) => Err(error),
@@ -650,9 +661,12 @@ impl Drop for Busy {
 
 impl Peer {
     fn live(&self) -> Option<Connection> {
-        lock(&self.connection)
-            .clone()
-            .filter(|connection| connection.close_reason().is_none())
+        let connections = lock(&self.connections);
+        let live = connections
+            .iter()
+            .rev()
+            .find(|connection| connection.close_reason().is_none());
+        live.cloned()
     }
 }
 

@@ -11,6 +11,7 @@ pub const STATE_WAIT_SECONDS: u64 = 25;
 
 /// Every error code of the account server. The app ignores other codes.
 pub const CODES: &[&str] = &[
+    "accountDeleted",
     "badDevice",
     "badEmail",
     "badRequest",
@@ -39,6 +40,8 @@ pub struct Failure {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CodeRequest {
     pub email: String,
+    /// The public key of the device. The code works only for a sign-in with this key.
+    pub key: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

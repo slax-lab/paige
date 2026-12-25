@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Question } from "../commands";
 import { setLanguage } from "../ui/text";
@@ -35,6 +35,8 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/** The text can be on the page before React runs the effect that listens to the events. */
+const listening = () => act(async () => {});
 const asked = () => calls.filter(([name]) => name === "ai.ask").map(([, args]) => args);
 const field = () => screen.getByLabelText("想问什么") as HTMLTextAreaElement;
 
@@ -44,6 +46,7 @@ test("the answer grows while it arrives, and the record ends it", async () => {
   questions = [base];
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
   await screen.findByText("正在回答……");
+  await listening();
   send("ai.answer", { id: "q1", text: "因为**路", status: "answering" });
   await screen.findByText("因为**路");
   fireEvent.click(screen.getByRole("button", { name: "停止" }));
@@ -116,4 +119,15 @@ test("each state of a question has its own action", async () => {
   expect(calls.some(([name]) => name === "ai.deleteQuestion")).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "确定删除" }));
   await waitFor(() => expect(calls).toContainEqual(["ai.deleteQuestion", { id: "s" }]));
+});
+
+test("shows a piece of the first answer that arrives before the list of questions", async () => {
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("问过的问题会留在这里。");
+  await listening();
+  const question = { id: "q", bookId: "b", question: "为什么？", answer: "", status: "answering", createdAt: 1 } as Question;
+  act(() => send("ai.answer", { id: "q", text: "因为它", status: "answering" }));
+  questions = [question];
+  act(() => send("records.changed", { kinds: ["qa"] }));
+  expect(await screen.findByText("因为它")).toBeTruthy();
 });

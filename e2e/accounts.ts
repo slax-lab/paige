@@ -16,7 +16,7 @@ export interface AccountServer {
 
 export const EMAIL = "reader@example.com";
 
-async function accountServer(directory: string): Promise<AccountServer> {
+async function accountServer(directory: string, model: string): Promise<AccountServer> {
   let child: ChildProcess | undefined;
   let address = "127.0.0.1:0";
   const codes = new Map<string, string>();
@@ -30,6 +30,13 @@ async function accountServer(directory: string): Promise<AccountServer> {
           PAIGE_LISTEN: address,
           PAIGE_DATABASE: path.join(directory, "server.db"),
           PAIGE_TEST_CODE_PAUSE_MS: "0",
+          ...(model && {
+            PAIGE_AI_TYPE: "openai",
+            PAIGE_AI_URL: model,
+            PAIGE_AI_KEY: "test-key",
+            PAIGE_AI_MODEL: "test-model",
+            PAIGE_AI_NAME: "Test model",
+          }),
         },
       });
       child = started;
@@ -60,15 +67,17 @@ async function accountServer(directory: string): Promise<AccountServer> {
   return server;
 }
 
-export const test = base.extend<{ server: AccountServer; peers: string }>({
+export const test = base.extend<{ server: AccountServer; peers: string; trialModel: string }>({
+  // The address of a stand-in for the model service. Without it, the server offers no trial questions.
+  trialModel: "",
   peers: async ({}, use) => {
     const directory = await mkdtemp(path.join(tmpdir(), "paige-peers-"));
     await use(directory);
     await rm(directory, { recursive: true, force: true });
   },
-  server: async ({}, use) => {
+  server: async ({ trialModel }, use) => {
     const directory = await mkdtemp(path.join(tmpdir(), "paige-server-"));
-    const server = await accountServer(directory);
+    const server = await accountServer(directory, trialModel);
     await use(server);
     await server.stop();
     await rm(directory, { recursive: true, force: true });

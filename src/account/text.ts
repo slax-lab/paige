@@ -28,6 +28,7 @@ const zh = {
   waitingTitle: "等待批准",
   waitingText: "在一台已经登录的电脑上打开小舒，选择“批准”。批准前，你可以读这台设备上的书，但书和笔记不会同步。",
   waitingLost: "已经没有那台电脑了？在另一台已批准的手机或平板上移除它，然后在这里退出并重新登录。",
+  waitingAlone: "账号里已经没有能批准它的电脑。请退出登录，再用新的验证码登录。这样就不用等待批准。",
   askTitle: (name: string) => `“${name}”想加入你的账号`,
   askText: "批准后，它会得到你的书、笔记和提问。只批准你自己的设备。如果刚才登录的人不是你，请选“拒绝”。",
   approve: "批准",
@@ -88,7 +89,7 @@ const zh = {
     wrongCode: "验证码不对，请检查后再输入。",
     codeExpired: "验证码已经失效。请重新发送一个。",
     tooSoon: "刚刚发送过验证码，请等一分钟再试。",
-    notYet: "上一个验证码已经用过或失效。请等一分钟，再发送新的验证码。",
+    notYet: "现在还不能发送新的验证码。请等一分钟再试。",
     tooMany: "尝试的次数太多。请过一会儿再试。",
     tooManyDevices: "这个账号的设备太多。请先在另一台设备上移除不用的设备。",
     mailFailed: "邮件没有发出去。请稍后再试。",
@@ -145,6 +146,8 @@ const en: AccountText = {
     "Open Paige on a computer that is already signed in and choose “Approve”. Until then you can read the books on this device, but books and notes do not sync.",
   waitingLost:
     "Do you no longer have that computer? Remove it on another approved phone or tablet. Then sign out here and sign in again.",
+  waitingAlone:
+    "Your account has no computer that can approve this device. Sign out, then sign in again with a new code. You then do not need an approval.",
   askTitle: (name) => `“${name}” wants to join your account`,
   askText:
     "After approval it gets your books, notes and questions. Approve only your own devices. If you did not just sign in there, choose “Reject”.",
@@ -206,7 +209,7 @@ const en: AccountText = {
     wrongCode: "This code is not correct. Check it and enter it again.",
     codeExpired: "This code is no longer good. Send a new one.",
     tooSoon: "We sent a code a moment ago. Wait one minute and try again.",
-    notYet: "The last code is used or no longer good. Wait one minute, then send a new code.",
+    notYet: "It is too early for a new code. Wait one minute and try again.",
     tooMany: "Too many tries. Try again later.",
     tooManyDevices: "This account has too many devices. Remove one on another device first.",
     mailFailed: "The email was not sent. Try again later.",

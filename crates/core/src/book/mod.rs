@@ -121,6 +121,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         "open" => {
             let Id { id } = args(value)?;
             let book = library::book(app, &id)?;
+            library::mark_opened(app, &id)?;
             let saved: Progress = app.store()?.get("progress", &id)?.unwrap_or_default();
             work(app, &id, move |file| reply(file.detail(book, saved.place))).await
         }
