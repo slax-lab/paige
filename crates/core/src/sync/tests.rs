@@ -450,7 +450,8 @@ async fn a_default_book_stays_one_book_and_a_decision_of_the_user_wins() {
     let args = json!({ "deviceId": b.id() });
     a.call("account.approve", args).await.unwrap();
     until("the decisions on the second device", || shelf(&b) == expected).await;
-    assert_eq!(content(&b, &deleted.1.file), None);
+    // The file goes after the record.
+    until("the removal of the file", || content(&b, &deleted.1.file).is_none()).await;
     sync(&b).await;
     assert_eq!(shelf(&a), expected);
 
