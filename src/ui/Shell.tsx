@@ -11,6 +11,9 @@ const FIRST_TURN = 1.1;
 const MOST_TURNS = 4.2;
 /** The opening of the shell looks to the front, a little down. In turns, clockwise from the right. */
 const OPENING = 0.09;
+/** A shell without rings is small, with one short curl. The full spiral comes with the first ring. */
+const NEW_SHELL = 16;
+const NEW_CURL = 1.5;
 const SMALLEST = 21;
 const LARGEST = 42;
 /** The shell sinks a little into the back of the snail. */
@@ -28,7 +31,7 @@ function path(points: Point[]): string {
 export function shellShapes(done: number, total: number) {
   const step = Math.min(1, MOST_TURNS / Math.max(total, 1));
   const end = FIRST_TURN + done * step;
-  const size = SMALLEST + ((LARGEST - SMALLEST) * done) / Math.max(total, done, 1);
+  const size = done ? SMALLEST + ((LARGEST - SMALLEST) * done) / Math.max(total, done) : NEW_SHELL;
   const center = { x: 64, y: BOTTOM - size * GROWTH ** (0.25 - OPENING - 1) };
   const at = (turn: number, scale = 1): Point => {
     const radius = size * GROWTH ** (turn - end) * scale;
@@ -45,7 +48,7 @@ export function shellShapes(done: number, total: number) {
     const middle = at(turn + 0.045, (1 + 1 / GROWTH) / 2);
     return `M${path([outer])}Q${path([middle])} ${path([inner])}`;
   };
-  const start = end + Math.log(INNER_RADIUS / size) / Math.log(GROWTH);
+  const start = done ? end + Math.log(INNER_RADIUS / size) / Math.log(GROWTH) : end - NEW_CURL;
   return {
     outline: `M${path(spiral(end - 1, end))}${across(end).replace("M", "L")}`,
     spiral: `M${path(spiral(start, end))}`,
@@ -80,8 +83,8 @@ export function Shell(props: { rings: number[]; total: number; label: string; cl
         <circle cx="117.4" cy="46" r="1.7" fill="var(--ink)" />
         <circle cx="126.6" cy="50" r="1.7" fill="var(--ink)" />
       </g>
-      <g stroke="var(--shell)">
-        <path d={shapes.outline} fill="var(--shell-soft)" stroke="none" />
+      <g stroke={rings.length ? "var(--shell)" : "var(--ink)"}>
+        <path d={shapes.outline} fill={rings.length ? "var(--shell-soft)" : "var(--panel)"} stroke="none" />
         {shapes.ridges.map((ridge, index) => {
           const pause = index > 0 && (rings[index] ?? 0) - (rings[index - 1] ?? 0) >= PAUSE;
           return <path key={index} d={ridge} strokeWidth={pause ? 2.4 : 0.8} data-pause={pause || undefined} />;

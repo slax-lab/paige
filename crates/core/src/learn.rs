@@ -287,6 +287,20 @@ impl History {
         self.chapters.get(&chapter_record(book_id, chapter_id))
     }
 
+    /// A chapter gives a ring when the user has read it and answered all its exercises.
+    fn has_ring(&self, bundle: &Bundle, chapter: &Chapter) -> bool {
+        self.chapter(&bundle.book_id, &chapter.id).is_some()
+            && chapter
+                .exercises
+                .iter()
+                .all(|exercise| self.attempts.contains_key(&exercise.id))
+    }
+
+    fn rings(&self, bundle: &Bundle) -> usize {
+        let chapters = bundle.pack.chapters.iter();
+        chapters.filter(|chapter| self.has_ring(bundle, chapter)).count()
+    }
+
     /// The time since when the exercise waits. A new exercise waits from the end of its chapter.
     fn due_since(&self, bundle: &Bundle, chapter: &Chapter, exercise: &Exercise, now: u64) -> Option<u64> {
         let since = match self.reviews.get(&exercise.id) {
@@ -370,13 +384,15 @@ async fn answer(app: &App, exercise_id: &str, correct: bool) -> Result<Value> {
         correct,
         at,
     };
+    let rings = History::read(&store)?.rings(bundle);
     let old: Option<Review> = store.get("review", exercise_id)?;
     let review = schedule::next(&bundle.book_id, old.as_ref(), correct, at);
     app.put("attempt", &library::new_id()?, &attempt)?;
     if old.as_ref() != Some(&review) {
         app.put("review", exercise_id, &review)?;
     }
-    Ok(json!({ "nextAt": review.next_at }))
+    let ring = History::read(&store)?.rings(bundle) > rings;
+    Ok(json!({ "nextAt": review.next_at, "ring": ring }))
 }
 
 /// `chapter_id` is a chapter of the pack, or a unit that the user finished. The first time stays.
@@ -515,7 +531,7 @@ impl BookLearning {
             }
         }
         self.last_at = self.last_at.max(read_at.unwrap_or(0));
-        let ring_done = read_at.is_some() && answered == chapter.exercises.len();
+        let ring_done = history.has_ring(bundle, chapter);
         self.chapters.push(ChapterLearning {
             id: chapter.id.clone(),
             title: chapter.title.clone(),
