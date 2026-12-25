@@ -262,6 +262,7 @@ export interface Commands {
    */
   "sources.cover": { args: { sourceId: string; url: string }; result: string };
   "sources.list": { args: None; result: Source[] };
+  /** Without `username` or `password`, the saved one stays if the server is the same. Two empty texts delete the login. */
   "sources.save": { args: { id?: string; name: string; url: string; username?: string; password?: string }; result: Source };
   "sources.delete": { args: { id: string }; result: null };
   "sources.lookup": { args: { title: string; author: string }; result: BookInfo[] };

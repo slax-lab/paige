@@ -327,10 +327,15 @@ async fn save(app: &App, save: Save) -> Result<Value> {
 
     let secrets = app.secrets()?;
     if save.username.is_some() || save.password.is_some() {
+        // A part that is not there does not change. A saved login of another origin does not count.
+        let (username, password) = login(app, &id, &url)
+            .await?
+            .map(|old| (old.username, old.password))
+            .unwrap_or_default();
         let login = SavedLogin {
             origin: url.origin().ascii_serialization(),
-            username: save.username.unwrap_or_default(),
-            password: save.password.unwrap_or_default(),
+            username: save.username.unwrap_or(username),
+            password: save.password.unwrap_or(password),
         };
         if login.username.is_empty() && login.password.is_empty() {
             secrets.delete(&secret_name(&id)).await?;
