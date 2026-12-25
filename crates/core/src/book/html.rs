@@ -7,7 +7,7 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use html5ever::buffer_queue::BufferQueue;
@@ -24,6 +24,13 @@ use super::css;
 const MAX_OPEN: usize = 400;
 /// Browsers change the tree at 512 levels. The clean HTML stays far below that.
 const MAX_DEPTH: usize = 100;
+
+/// The elements that the HTML algorithm opens again in the next paragraph when the file does not close them.
+const FORMATTING: &[&str] = &[
+    "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
+];
+/// A chapter can have this many of such copies, and four more for each of its own elements.
+const MAX_COPIES: usize = 1000;
 
 // ---- The tree ----
 
@@ -60,6 +67,8 @@ struct Sink {
     items: RefCell<Vec<Item>>,
     /// The number of open elements, as far as the sink can see it.
     depth: Cell<usize>,
+    /// The number of elements that the parser made.
+    made: Cell<usize>,
 }
 
 impl Sink {
@@ -67,6 +76,7 @@ impl Sink {
         let sink = Self {
             items: RefCell::default(),
             depth: Cell::new(0),
+            made: Cell::new(0),
         };
         sink.add(Data::Other);
         sink
@@ -144,6 +154,7 @@ impl TreeSink for Sink {
     }
 
     fn create_element(&self, name: QualName, attributes: Vec<Attribute>, _: ElementFlags) -> usize {
+        self.made.set(self.made.get() + 1);
         self.add(Data::Element(name, attributes))
     }
 
@@ -227,7 +238,57 @@ impl TreeSink for Sink {
 }
 
 /// XHTML closes elements with `<a id="x"/>`. The HTML algorithm ignores the slash, so this adds an end tag.
-struct Xhtml(TreeBuilder<usize, Sink>);
+///
+/// It also stops files that multiply themselves. One thousand unclosed `<b>` elements with different IDs make one million
+/// elements. After the limit, such elements close, and the rest of the chapter keeps its text without them.
+struct Xhtml {
+    builder: TreeBuilder<usize, Sink>,
+    /// The number of start tags in the file.
+    tags: Cell<usize>,
+    /// The formatting elements that the file did not close yet.
+    unclosed: RefCell<HashMap<LocalName, usize>>,
+    /// The number of copies that the parser can still make.
+    limit: Cell<usize>,
+    /// Formatting elements stay out from now on.
+    plain: Cell<bool>,
+}
+
+impl Xhtml {
+    fn new(builder: TreeBuilder<usize, Sink>) -> Self {
+        Self {
+            builder,
+            tags: Cell::new(0),
+            unclosed: RefCell::default(),
+            limit: Cell::new(MAX_COPIES),
+            plain: Cell::new(false),
+        }
+    }
+
+    fn close_formatting(&self, line: u64) {
+        let copies = self.builder.sink.made.get().saturating_sub(self.tags.get());
+        if copies <= self.limit.get() + 4 * self.tags.get() {
+            return;
+        }
+        self.plain.set(true);
+        self.limit.set(copies + MAX_COPIES);
+        // An end tag has no effect outside a table cell if the element started in it, so the list stays for the next time.
+        for (name, count) in self.unclosed.borrow().iter() {
+            for _ in 0..(*count).min(2000) {
+                let _ = self.builder.process_token(Token::TagToken(end_tag(name.clone())), line);
+            }
+        }
+    }
+}
+
+fn end_tag(name: LocalName) -> Tag {
+    Tag {
+        kind: TagKind::EndTag,
+        self_closing: false,
+        attrs: Vec::new(),
+        name,
+        had_duplicate_attributes: false,
+    }
+}
 
 const VOID: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
@@ -237,26 +298,32 @@ impl TokenSink for Xhtml {
     type Handle = usize;
 
     fn process_token(&self, token: Token, line: u64) -> TokenSinkResult<usize> {
-        let end = match &token {
-            Token::TagToken(tag) if tag.kind == TagKind::StartTag && !VOID.contains(&&*tag.name) => {
-                if self.0.sink.depth.get() > MAX_OPEN {
+        let mut end = None;
+        if let Token::TagToken(tag) = &token {
+            let formatting = FORMATTING.contains(&&*tag.name);
+            if tag.kind == TagKind::EndTag {
+                if let Some(count) = self.unclosed.borrow_mut().get_mut(&tag.name).filter(|_| formatting) {
+                    *count = count.saturating_sub(1);
+                }
+            } else {
+                let void = VOID.contains(&&*tag.name);
+                if formatting && self.plain.get() || !void && self.builder.sink.depth.get() > MAX_OPEN {
                     return TokenSinkResult::Continue;
                 }
-                tag.self_closing.then(|| Tag {
-                    kind: TagKind::EndTag,
-                    self_closing: false,
-                    attrs: Vec::new(),
-                    name: tag.name.clone(),
-                    had_duplicate_attributes: false,
-                })
+                self.tags.set(self.tags.get() + 1);
+                if tag.self_closing && !void {
+                    end = Some(end_tag(tag.name.clone()));
+                } else if formatting {
+                    *self.unclosed.borrow_mut().entry(tag.name.clone()).or_default() += 1;
+                }
             }
-            _ => None,
-        };
-        let result = self.0.process_token(token, line);
+        }
+        let result = self.builder.process_token(token, line);
+        self.close_formatting(line);
         match end {
             Some(end) => {
                 // The element is closed, so the tokenizer must not look for its raw text.
-                let _ = self.0.process_token(Token::TagToken(end), line);
+                let _ = self.builder.process_token(Token::TagToken(end), line);
                 TokenSinkResult::Continue
             }
             None => result,
@@ -264,22 +331,22 @@ impl TokenSink for Xhtml {
     }
 
     fn end(&self) {
-        self.0.end();
+        self.builder.end();
     }
 
     fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
-        self.0.adjusted_current_node_present_but_not_in_html_namespace()
+        self.builder.adjusted_current_node_present_but_not_in_html_namespace()
     }
 }
 
 fn run(builder: TreeBuilder<usize, Sink>, text: &str) -> Tree {
-    let tokenizer = Tokenizer::new(Xhtml(builder), TokenizerOpts::default());
+    let tokenizer = Tokenizer::new(Xhtml::new(builder), TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(StrTendril::from(text));
     // `Done` means that the input is empty. Other results stop at a script or an encoding label. Continue after them.
     while !matches!(tokenizer.feed(&input), html5ever::TokenizerResult::Done) {}
     tokenizer.end();
-    tokenizer.sink.0.sink.finish()
+    tokenizer.sink.builder.sink.finish()
 }
 
 fn options() -> TreeBuilderOpts {
@@ -690,6 +757,8 @@ struct Writer<'a> {
     tree: &'a Tree,
     path: &'a str,
     unit: Unit,
+    /// Only the first element with an ID keeps it, as for a link in a browser.
+    ids: HashSet<String>,
 }
 
 /// Cleans the chapter in the file `path`.
@@ -699,6 +768,7 @@ pub fn clean(path: &str, source: &str) -> Unit {
         tree: &tree,
         path,
         unit: Unit::default(),
+        ids: HashSet::new(),
     };
     writer.document();
     let mut unit = writer.unit;
@@ -849,7 +919,8 @@ impl Writer<'_> {
 
     /// Keeps the ID of an element that is not in the clean HTML, because a link can point to it.
     fn anchor(&mut self, node: usize) {
-        if self.tree.attribute(node, "id").is_some_and(|id| !id.trim().is_empty()) {
+        let id = self.tree.attribute(node, "id").map(str::trim).unwrap_or_default();
+        if !id.is_empty() && !self.ids.contains(id) {
             self.unit.html.push_str("<span");
             self.id(node);
             self.unit.html.push_str("></span>");
@@ -863,7 +934,7 @@ impl Writer<'_> {
             .map(str::trim)
             .filter(|id| !id.is_empty());
         let name = || self.tree.attribute(node, "name").filter(|_| self.tree.is(node, "a"));
-        if let Some(id) = id.or_else(name) {
+        if let Some(id) = id.or_else(name).filter(|id| self.ids.insert(id.to_string())) {
             self.put("id", &format!("b-{id}"));
         }
     }
@@ -1014,7 +1085,7 @@ impl Writer<'_> {
         for attribute in attributes {
             let value = attribute.value.trim();
             match &*attribute.name.local {
-                "id" => self.put("id", &format!("b-{value}")),
+                "id" if self.ids.insert(value.to_string()) => self.put("id", &format!("b-{value}")),
                 "href" if name == "use" => {
                     if let Some(id) = value.strip_prefix('#') {
                         self.put("href", &format!("#b-{id}"));
@@ -1067,9 +1138,7 @@ fn drawing_value<'a>(key: &str, value: &'a str) -> Option<Cow<'a, str>> {
         }
         "stop-color" => is_color(value),
         "transform" | "gradientTransform" => is_transform(value),
-        "font-family" => value
-            .chars()
-            .all(|next| next.is_alphanumeric() || " ,-_.'\"".contains(next)),
+        "font-family" if !value.contains(['/', '(']) => return css::font_family(value).map(Cow::Owned),
         // The signs around a formula, for example `(` or `|`. They are not CSS.
         "open" | "close" | "separators" => value.chars().count() <= 8,
         _ => is_plain(value),

@@ -365,6 +365,8 @@ fn compounds(input: &mut Parser, out: &mut String, inside: bool) -> Result<(), F
                 start = true;
                 continue;
             }
+            // Without an element before it, the selector would find elements of the app next to the text.
+            Token::Delim('>' | '+' | '~') if !inside && (after_root || out.trim().is_empty()) => return Err(invalid()),
             Token::Delim(combinator @ ('>' | '+' | '~')) => {
                 out.push(*combinator);
                 start = true;
@@ -494,10 +496,16 @@ fn read_declarations(input: &mut Parser, resolve: Resolve, allowed: &[&str]) -> 
                 return Err(invalid());
             }
             let mut value = String::new();
-            if name == "src" {
-                sources(input, &mut value, resolve)?;
-            } else {
-                values(input, &mut value, name, resolve)?;
+            match name {
+                "src" => sources(input, &mut value, resolve)?,
+                // The font of an `@font-face` rule.
+                "font-family" if allowed.contains(&"src") => {
+                    let family = family(input)?;
+                    write(&mut value, &Token::QuotedString(private(&family).into()));
+                }
+                "font-family" => families(input, &mut value)?,
+                "font" => font(input, &mut value, resolve)?,
+                name => values(input, &mut value, name, resolve)?,
             }
             let value = value.trim();
             if value.is_empty() {
@@ -539,83 +547,181 @@ fn url(out: &mut String, path: String) {
     out.push(')');
 }
 
+/// A font of a book gets a private name. A book font with the name of a system font must not change the app.
+fn private(family: &str) -> String {
+    format!("b-{family}")
+}
+
+/// Reads one name of a font: a text, or words such as `Times New Roman`.
+fn family(input: &mut Parser) -> Result<String, Failure> {
+    if let Ok(name) = input.try_parse(|input| input.expect_string_cloned()) {
+        return Ok(name.to_string());
+    }
+    let mut name = input.expect_ident_cloned()?.to_string();
+    while let Ok(word) = input.try_parse(|input| input.expect_ident_cloned()) {
+        name.push(' ');
+        name.push_str(&word);
+    }
+    Ok(name)
+}
+
+/// Reads a list of fonts. Each name can be a font of the book or of the system, so both names stay.
+fn families(input: &mut Parser, out: &mut String) -> Result<(), Failure> {
+    const KEYWORDS: &[&str] = &[
+        "serif",
+        "sans-serif",
+        "monospace",
+        "cursive",
+        "fantasy",
+        "system-ui",
+        "ui-serif",
+        "ui-sans-serif",
+        "ui-monospace",
+        "ui-rounded",
+        "math",
+        "inherit",
+        "initial",
+        "unset",
+        "revert",
+    ];
+    loop {
+        input.skip_whitespace();
+        let start = input.position();
+        let name = family(input)?;
+        let quoted = input.slice_from(start).starts_with(['"', '\'']);
+        if !quoted && KEYWORDS.contains(&name.to_ascii_lowercase().as_str()) {
+            write(out, &Token::Ident(name.into()));
+        } else {
+            write(out, &Token::QuotedString(private(&name).into()));
+            out.push(',');
+            write(out, &Token::QuotedString(name.into()));
+        }
+        match input.next().cloned() {
+            Err(_) => return Ok(()),
+            Ok(Token::Comma) => out.push(','),
+            Ok(Token::Delim('!')) => return Ok(input.expect_ident_matching("important")?),
+            Ok(_) => return Err(invalid()),
+        }
+    }
+}
+
+/// Cleans the `font-family` attribute of a drawing.
+pub fn font_family(source: &str) -> Option<String> {
+    let mut out = String::new();
+    families(&mut Parser::new(source), &mut out).ok()?;
+    Some(out)
+}
+
+/// `font: italic bold 12px/1.5 "Name", serif`, or one word such as `inherit`.
+fn font(input: &mut Parser, out: &mut String, resolve: Resolve) -> Result<(), Failure> {
+    const SIZES: &[&str] = &[
+        "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large", "smaller", "larger",
+    ];
+    let mut size = false;
+    while !size {
+        let Ok(token) = input.next().cloned() else {
+            return Ok(());
+        };
+        size = match &token {
+            Token::Dimension { .. } | Token::Percentage { .. } | Token::Function(_) => true,
+            Token::Ident(name) => SIZES.iter().any(|size| name.eq_ignore_ascii_case(size)),
+            _ => false,
+        };
+        value(&token, input, out, "font", resolve)?;
+        out.push(' ');
+    }
+    if input.try_parse(|input| input.expect_delim('/')).is_ok() {
+        out.push('/');
+        let token = input.next()?.clone();
+        value(&token, input, out, "font", resolve)?;
+        out.push(' ');
+    }
+    families(input, out)
+}
+
 fn values(input: &mut Parser, out: &mut String, property: &str, resolve: Resolve) -> Result<(), Failure> {
+    while let Ok(token) = input.next_including_whitespace().cloned() {
+        value(&token, input, out, property, resolve)?;
+    }
+    Ok(())
+}
+
+/// Writes one part of a value.
+fn value(token: &Token, input: &mut Parser, out: &mut String, property: &str, resolve: Resolve) -> Result<(), Failure> {
     // Sizes of text follow the size that the reader selected.
     let text_size = matches!(property, "font-size" | "font" | "line-height");
-    while let Ok(token) = input.next_including_whitespace().cloned() {
-        match &token {
-            Token::WhiteSpace(_) => out.push(' '),
-            Token::Delim('!') => {
-                // `!important` would win over the settings of the reader.
-                input.expect_ident_matching("important")?;
-            }
-            Token::UnquotedUrl(address) => url(out, resolve(address).ok_or_else(invalid)?),
-            Token::Function(name) if name.eq_ignore_ascii_case("url") => {
-                let address = input.parse_nested_block(|input| Ok::<_, Failure>(input.expect_string()?.to_string()))?;
-                url(out, resolve(&address).ok_or_else(invalid)?);
-            }
-            Token::Function(name) if FUNCTIONS.contains(&name.to_ascii_lowercase().as_str()) => {
-                let _ = write!(out, "{name}(");
-                input.parse_nested_block(|input| values(input, out, property, resolve))?;
-                out.push(')');
-            }
-            Token::ParenthesisBlock => {
-                out.push('(');
-                input.parse_nested_block(|input| values(input, out, property, resolve))?;
-                out.push(')');
-            }
-            Token::Dimension { value, unit, .. } => {
-                let pixels = match unit.to_ascii_lowercase().as_str() {
-                    "rem" => Some(value * 16.0),
-                    "px" if text_size => Some(*value),
-                    "pt" if text_size => Some(value * 4.0 / 3.0),
-                    _ => None,
-                };
-                match pixels {
-                    Some(pixels) => {
-                        let _ = write!(out, "calc({} * var(--book-size))", pixels / 16.0);
-                    }
-                    None => write(out, &token),
-                }
-            }
-            // `center` and `right` have a meaning. The other values follow the setting of the reader.
-            Token::Ident(name)
-                if property == "text-align"
-                    && ["justify", "left", "start"]
-                        .iter()
-                        .any(|value| name.eq_ignore_ascii_case(value)) =>
-            {
-                out.push_str("var(--book-align)");
-            }
-            Token::Ident(name) => {
-                let scale = match name.to_ascii_lowercase().as_str() {
-                    "xx-small" => 0.6,
-                    "x-small" => 0.7,
-                    "small" => 0.85,
-                    "medium" => 1.0,
-                    "large" => 1.2,
-                    "x-large" => 1.5,
-                    "xx-large" => 2.0,
-                    "always" | "page" | "left" | "right" if property.starts_with("break-") => {
-                        out.push_str("column");
-                        continue;
-                    }
-                    "expression" | "behavior" => return Err(invalid()),
-                    _ => 0.0,
-                };
-                if property == "font-size" && scale > 0.0 {
-                    let _ = write!(out, "calc({scale} * var(--book-size))");
-                } else {
-                    write(out, &token);
-                }
-            }
-            Token::QuotedString(_) if TEXTS.contains(&property) => write(out, &token),
-            Token::Number { .. } | Token::Percentage { .. } | Token::Comma => write(out, &token),
-            Token::Hash(_) | Token::IDHash(_) | Token::Delim('/' | '+' | '-' | '*') => write(out, &token),
-            // `unicode-range: U+4E00-9FFF`
-            Token::Delim('?') if property == "unicode-range" => out.push('?'),
-            _ => return Err(invalid()),
+    match token {
+        Token::WhiteSpace(_) => out.push(' '),
+        Token::Delim('!') => {
+            // `!important` would win over the settings of the reader.
+            input.expect_ident_matching("important")?;
         }
+        Token::UnquotedUrl(address) => url(out, resolve(address).ok_or_else(invalid)?),
+        Token::Function(name) if name.eq_ignore_ascii_case("url") => {
+            let address = input.parse_nested_block(|input| Ok::<_, Failure>(input.expect_string()?.to_string()))?;
+            url(out, resolve(&address).ok_or_else(invalid)?);
+        }
+        Token::Function(name) if FUNCTIONS.contains(&name.to_ascii_lowercase().as_str()) => {
+            let _ = write!(out, "{name}(");
+            input.parse_nested_block(|input| values(input, out, property, resolve))?;
+            out.push(')');
+        }
+        Token::ParenthesisBlock => {
+            out.push('(');
+            input.parse_nested_block(|input| values(input, out, property, resolve))?;
+            out.push(')');
+        }
+        Token::Dimension { value, unit, .. } => {
+            let pixels = match unit.to_ascii_lowercase().as_str() {
+                "rem" => Some(value * 16.0),
+                "px" if text_size => Some(*value),
+                "pt" if text_size => Some(value * 4.0 / 3.0),
+                _ => None,
+            };
+            match pixels {
+                Some(pixels) => {
+                    let _ = write!(out, "calc({} * var(--book-size))", pixels / 16.0);
+                }
+                None => write(out, token),
+            }
+        }
+        // `center` and `right` have a meaning. The other values follow the setting of the reader.
+        Token::Ident(name)
+            if property == "text-align"
+                && ["justify", "left", "start"]
+                    .iter()
+                    .any(|value| name.eq_ignore_ascii_case(value)) =>
+        {
+            out.push_str("var(--book-align)");
+        }
+        Token::Ident(name) => {
+            let scale = match name.to_ascii_lowercase().as_str() {
+                "xx-small" => 0.6,
+                "x-small" => 0.7,
+                "small" => 0.85,
+                "medium" => 1.0,
+                "large" => 1.2,
+                "x-large" => 1.5,
+                "xx-large" => 2.0,
+                "always" | "page" | "left" | "right" if property.starts_with("break-") => {
+                    out.push_str("column");
+                    return Ok(());
+                }
+                "expression" | "behavior" => return Err(invalid()),
+                _ => 0.0,
+            };
+            if property == "font-size" && scale > 0.0 {
+                let _ = write!(out, "calc({scale} * var(--book-size))");
+            } else {
+                write(out, token);
+            }
+        }
+        Token::QuotedString(_) if TEXTS.contains(&property) => write(out, token),
+        Token::Number { .. } | Token::Percentage { .. } | Token::Comma => write(out, token),
+        Token::Hash(_) | Token::IDHash(_) | Token::Delim('/' | '+' | '-' | '*') => write(out, token),
+        // `unicode-range: U+4E00-9FFF`
+        Token::Delim('?') if property == "unicode-range" => out.push('?'),
+        _ => return Err(invalid()),
     }
     Ok(())
 }
@@ -715,20 +821,62 @@ mod tests {
     fn a_value_cannot_close_the_rule() {
         let css = clean(r#"p{content:"</style><script>";color:red} p{font-family:"a\"}*{position:fixed"}"#);
         assert!(css.contains("color:red"));
-        assert!(!clean(r#"p{font-family:a\}b}"#).contains("a}"));
+        assert_eq!(
+            clean(r#"p{font-family:a\}b}"#),
+            r#".book-text p{font-family:"b-a}b","a}b";}"#
+        );
     }
 
     #[test]
     fn points_to_files_in_the_book() {
         assert_eq!(
             clean("@font-face{font-family:F;src:url(https://a.example/f.woff),url('../f/a b.ttf') format('truetype')}"),
-            "@font-face{font-family:F;src:url(\"paige:f/a b.ttf\") format(\"truetype\");}"
+            "@font-face{font-family:\"b-F\";src:url(\"paige:f/a b.ttf\") format(\"truetype\");}"
         );
         assert_eq!(clean("@font-face{font-family:F;src:url(res:///f.ttf)}"), "");
         assert_eq!(
             clean("p{background:url(a\\\".png)}"),
             ".book-text p{background:url(\"paige:css/a\\\".png\");}"
         );
+    }
+
+    #[test]
+    fn a_selector_cannot_find_elements_next_to_the_text() {
+        for selector in ["+ *", "~ *", "> *", "html ~ *", ":root + div", "html>+ *"] {
+            assert_eq!(clean(&format!("{selector}{{display:none}}")), "", "{selector}");
+        }
+        assert_eq!(clean("h1 + p{color:red}"), ".book-text h1 + p{color:red;}");
+        assert_eq!(
+            clean("html > body > p{color:red}"),
+            ".book-text .book-body > p{color:red;}"
+        );
+    }
+
+    #[test]
+    fn fonts_of_a_book_have_a_private_name() {
+        assert_eq!(
+            clean("@font-face{font-family:PingFang SC;src:url(f.ttf)}"),
+            "@font-face{font-family:\"b-PingFang SC\";src:url(\"paige:css/f.ttf\");}"
+        );
+        let cases = [
+            (
+                "font-family:Kai Ti , 'A\"b',serif",
+                r#"font-family:"b-Kai Ti","Kai Ti","b-A\"b","A\"b",serif;"#,
+            ),
+            ("font-family:'serif'!important", r#"font-family:"b-serif","serif";"#),
+            ("font-family:inherit", "font-family:inherit;"),
+            (
+                "font:italic bold 16px/1.5 F,sans-serif",
+                r#"font:italic bold calc(1 * var(--book-size)) /1.5 "b-F","F",sans-serif;"#,
+            ),
+            ("font:small-caps 700 120% F", r#"font:small-caps 700 120% "b-F","F";"#),
+            ("font:inherit", "font:inherit;"),
+            ("font:12px", ""),
+            ("font-family:F url(x)", ""),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(declarations(source, &|_| None), expected, "{source}");
+        }
     }
 
     #[test]

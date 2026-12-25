@@ -206,7 +206,6 @@ fn normal_drawings_and_formulas_do_not_change() {
         ("stop-color", "red"),
         ("stroke-dasharray", "4 2,1"),
         ("stroke-linejoin", "round"),
-        ("font-family", "'Songti SC', 宋体, Times-Roman, serif"),
         ("text-anchor", "middle"),
         ("orient", "auto-start-reverse"),
         ("offset", "50%"),
@@ -245,6 +244,10 @@ fn normal_drawings_and_formulas_do_not_change() {
             );
         }
     }
+    assert_eq!(
+        body("<svg><text font-family=\"'Songti SC', 宋体, serif\">a</text></svg>"),
+        "<svg><text font-family=\"&quot;b-Songti SC&quot;,&quot;Songti SC&quot;,&quot;b-宋体&quot;,&quot;宋体&quot;,serif\">a</text></svg>"
+    );
     assert_eq!(
         body("<svg><rect fill='url(#a) #fff'/></svg>"),
         "<svg><rect fill=\"url(#b-a) #fff\"></rect></svg>"
@@ -626,7 +629,7 @@ async fn returns_a_clean_unit() {
     assert_eq!(
         unit["css"],
         ".book-text p{margin:0;}\n.book-text .b-x p{color:red;}\n\
-         @font-face{font-family:F;src:url(\"paige:f.ttf\");}\n"
+         @font-face{font-family:\"b-F\";src:url(\"paige:f.ttf\");}\n"
     );
     let missing = app.call("book.unit", json!({ "id": id, "unit": "../../../a" })).await;
     assert_eq!(missing.unwrap_err().code, "notFound");
@@ -753,4 +756,67 @@ async fn reads_old_chinese_books_with_gbk_text_and_names() {
     let (_dir, app) = app();
     let id = import(&app, book(&[("a.xhtml", &chapter)])).await;
     assert_eq!(text(&app, &id, "a.xhtml").await.unwrap(), "今天晚上，很好的月光。");
+}
+
+// ---- Small files that need much memory or time ----
+
+#[test]
+fn unclosed_formatting_does_not_multiply_the_chapter() {
+    // The HTML algorithm opens each unclosed element again in every later paragraph.
+    let paragraphs = |count: usize, start: &str| -> String {
+        (0..count)
+            .map(|id| format!("{start}<p><b id=x{id}><i class=y{id}>字</p>"))
+            .collect()
+    };
+    let sources = [
+        (0..1000).map(|id| format!("<p><b id=x{id}></p>")).collect(),
+        paragraphs(8000, ""),
+        format!(
+            "<table><tr><td>{}</table>{}",
+            paragraphs(3000, ""),
+            paragraphs(3000, "")
+        ),
+        format!("{}{}", paragraphs(3000, "<table><tr><td>"), "<p>字</p>".repeat(3000)),
+        format!("{}{}", "<b><i><font size=2><u>".repeat(5000), "<p>字".repeat(20_000)),
+    ];
+    for source in sources {
+        let tree = super::html::parse(&source);
+        assert!(tree.below(0).count() < source.len(), "{}", &source[..60]);
+        let unit = clean("a", &source);
+        assert!(
+            unit.html.len() < source.len() * 10,
+            "{} bytes became {} bytes",
+            source.len(),
+            unit.html.len()
+        );
+        // The text stays complete.
+        assert_eq!(unit.text.matches('字').count(), source.matches('字').count());
+    }
+}
+
+#[test]
+fn a_few_unclosed_elements_work_as_in_a_browser() {
+    let html = body("<p><b>a<p>b<p><i>c</b>d");
+    assert_eq!(html, "<p><b>a</b></p><p><b>b</b></p><p><b><i>c</i></b><i>d</i></p>");
+    // An old book with one element that stays open for the whole chapter.
+    let long = body(&format!("<p><font class=k></p>{}", "<p>a</p>".repeat(5000)));
+    assert_eq!(long.matches("<span class=\"b-k\">").count(), 5001);
+}
+
+#[test]
+fn an_id_stays_unique() {
+    assert_eq!(body("<p id=a>1</p><p id=a>2</p>"), "<p id=\"b-a\">1</p><p>2</p>");
+}
+
+#[test]
+fn many_authors_do_not_stop_the_import() {
+    let creators: String = (0..50_000)
+        .map(|id| format!("<dc:creator id='c{id}'>a</dc:creator><meta refines='#c{id}' property='role'>aut</meta>"))
+        .collect();
+    let bytes = book_with(&creators, "", &[("a.xhtml", b"<p>a</p>")]);
+    let start = std::time::Instant::now();
+    let author = inspect(&bytes).unwrap().author;
+    assert_eq!(author.matches('a').count(), 50);
+    // The old way compared each author with each role and needed minutes.
+    assert!(start.elapsed().as_secs() < 20);
 }
