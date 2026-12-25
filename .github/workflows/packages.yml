@@ -6,13 +6,15 @@ on:
       server:
         description: The address of the account server
         default: http://127.0.0.1:8787
-  push:
-    branches: [main]
-    paths:
+  pull_request:
+    paths: &paths
       - src-tauri/**
       - packaging/**
       - e2e/native/**
       - .github/workflows/packages.yml
+  push:
+    branches: [main]
+    paths: *paths
 
 permissions:
   contents: read
