@@ -24,7 +24,7 @@ test("a large book opens and turns quickly", async ({ page, device }, info) => {
     look();
   })`;
   const open = () => page.evaluate(`(async () => {
-    const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "T");
+    const button = [...document.querySelectorAll("button")].find((item) => item.getAttribute("aria-label") === "T" || item.textContent.startsWith("T"));
     const start = performance.now();
     button.click();
     return (${drawn})(start, () => document.querySelector(".reader-foot")?.textContent.includes("/"));

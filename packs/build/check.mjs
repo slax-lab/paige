@@ -48,6 +48,7 @@ function checkPack(id) {
       if (typeof value !== "string" || value === "") fail(where, "quote is missing");
       else if (value.length > 1000) fail(where, "quote is longer than 1,000 characters");
       else if (!pages.some((page) => page.includes(value))) fail(where, `quote is not in the text: ${value}`);
+      else if (pages.reduce((sum, page) => sum + page.split(value).length - 1, 0) > 1) fail(where, `quote is in the text more than once: ${value}`);
     };
     if (index === 0 ? chapter.recap !== "" : !chapter.recap) fail(chapter.id, index === 0 ? "first recap must be empty" : "recap is missing");
     if (chapter.recap) filled(`${chapter.id} recap`, chapter.recap);

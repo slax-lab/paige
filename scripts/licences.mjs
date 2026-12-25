@@ -12,7 +12,7 @@ export const allowed = [
   "0BSD",
   "Apache-2.0",
   "BSD-3-Clause",
-  // For the list of root certificates in webpki-roots. It covers data, and it only asks to pass on its text.
+  // CDLA-Permissive-2.0 covers the list of root certificates. It only asks for its text, which the about page shows.
   "CDLA-Permissive-2.0",
   "ISC",
   "MIT",
