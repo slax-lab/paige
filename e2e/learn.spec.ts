@@ -72,9 +72,14 @@ test("a new user starts in the middle of a book, one time only", async ({ page, 
   const books = await here.call<{ progress: number }[]>("library.list");
   expect(books).toHaveLength(2);
   // The start is the place of the user, also when they close the book without a page turn.
-  await expect
-    .poll(async () => (await here.call<{ progress: number }[]>("library.list")).filter((book) => book.progress > 0).length)
-    .toBe(1);
+  const places = async () => {
+    const list = await here.call<{ id: string; progress: number }[]>("library.list");
+    const open = await Promise.all(list.map(({ id }) => here.call<{ place?: object }>("book.open", { id })));
+    return { places: open.filter(({ place }) => place).length, read: list.filter(({ progress }) => progress > 0).length };
+  };
+  await expect.poll(places).toEqual({ places: 1, read: 0 });
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(places).toEqual({ places: 1, read: 1 });
 });
 
 test("the panel of a chapter shows the recap, the ideas and the exercises", async ({ page, device }) => {

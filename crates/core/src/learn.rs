@@ -25,6 +25,8 @@ pub const TEST_PACKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/f
 
 /// `true` on this device after the shelf got the books of the packs.
 const INSTALLED: &str = "learn.installed";
+/// The local value with the book and the unit of the first start.
+const START: &str = "learn.start";
 /// A shorter unit is a title page or a copyright page. It does not grow the shell.
 const MIN_CHAPTER: usize = 200;
 const DUE_LIMIT: usize = 20;
@@ -583,5 +585,12 @@ async fn start(app: &App, language: &str) -> Result<Option<Value>> {
         }
         None => None,
     };
+    store.set_local(START, &(&bundle.book_id, unit))?;
     Ok(Some(json!({ "bookId": bundle.book_id, "place": place })))
+}
+
+/// `true` for the place where the app opened the first book of a new user.
+pub fn is_start(store: &Store, book: &str, place: &Place) -> Result<bool> {
+    let start: Option<(String, Option<String>)> = store.local(START)?;
+    Ok(place.start == 0 && start.is_some_and(|(id, unit)| id == book && unit.as_ref() == Some(&place.unit)))
 }

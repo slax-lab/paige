@@ -21,6 +21,7 @@ use serde_json::Value;
 use sha1::{Digest, Sha1};
 
 use crate::app::{args, reply, unknown};
+use crate::learn;
 use crate::library::{self, Book};
 use crate::store::now_ms;
 use crate::{App, Error, Place, Result};
@@ -158,9 +159,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             // The place of a deleted book must not come back with a late call.
             library::book(app, &id)?;
             let old: Progress = store.get("progress", &id)?.unwrap_or_default();
+            // A new user starts in the middle of a book. The place stays, but it is no progress before the first page turn.
+            let unread = old.progress == 0.0 && learn::is_start(&store, &id, &place)?;
             let new = Progress {
                 place: Some(place),
-                progress: progress.clamp(0.0, 1.0),
+                progress: if unread { 0.0 } else { progress.clamp(0.0, 1.0) },
                 seconds: old.seconds + seconds.clamp(0.0, 3600.0) as u64,
                 opened_at: now_ms(),
             };
