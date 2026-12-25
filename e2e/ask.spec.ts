@@ -92,6 +92,7 @@ test("the user selects text in the book and asks about it", async ({ page, devic
   await page.locator(".reader-popover").getByRole("button", { name: "提问" }).click();
   const panel = page.locator(".learn-ask");
   await expect(panel.locator("form")).toContainText("蜗牛缩进壳里");
+  await expect(panel.locator("form")).not.toContainText("关于整本书");
   await expect(panel).toContainText("问题发给 Claude");
   await expect(panel.getByLabel("想问什么")).toBeFocused();
   await panel.getByLabel("想问什么").fill("它怕风吗？");
@@ -102,6 +103,31 @@ test("the user selects text in the book and asks about it", async ({ page, devic
   const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
   for (const text of ["它怕风吗？", "蜗牛缩进壳里", "蜗牛过桥", "二 上桥"]) expect(prompt).toContain(text);
   expect(prompt).not.toContain("菜园里的露水");
+});
+
+test("a question without selected text says that it is about the whole book", async ({ page, device }) => {
+  const claude = await standIn();
+  await claude.finish();
+  const here = await device({ signedIn: true, firstRun: true, packs, programs: claude.directory });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+  await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
+  const field = page.getByLabel("想问什么");
+  await expect(page.locator(".learn-ask form")).toContainText("关于整本书");
+  await expect(field).toHaveAccessibleDescription(/没有选中文字，所以不会发送正文。/);
+
+  // The note is true: the model gets no text of the book.
+  await field.fill("这本书讲什么？");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".learn-question")).toContainText("线弯，但没有断。");
+  const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
+  for (const text of ["这本书讲什么？", "蜗牛过桥"]) expect(prompt).toContain(text);
+  expect(prompt).not.toContain("蜗牛缩进壳里");
 });
 
 test("a question on a phone without a computer waits", async ({ page, device }) => {

@@ -12,6 +12,7 @@ const zh = {
   history: "这本书的问答",
   noHistory: "问过的问题会留在这里。",
   wholeBook: "关于整本书",
+  wholeBookNote: "没有选中文字，所以不会发送正文。想问某一段，请先在书里选中它。",
   answering: "正在回答……",
   queued: "在排队。电脑上线后会回答，答案会出现在这里。",
   stopped: "已停止。",
@@ -23,6 +24,7 @@ const zh = {
     noneOnComputer: "这台电脑还没有选择 AI。可以在“设置”里选择，问题会先排队。",
   },
   sent: "发送的内容：选中的文字、前后文、书名、作者、章节名和问题。",
+  sentBook: "发送的内容：书名、作者、章节名和问题。",
 
   // Chapters
   recap: "前情提要",
@@ -55,8 +57,10 @@ const zh = {
   nextHours: (count: number) => `${count} 小时后再练一次。`,
   nextDays: (count: number) => `${count} 天后再看一次。`,
   next: "下一题",
+  result: "看结果",
   finish: "做完了",
   finished: (right: number, all: number) => `做完了 ${all} 道，答对 ${right} 道。`,
+  grew: (rings: number) => `壳长了${rings === 1 ? "一" : ` ${rings} `}圈。`,
 
   // The learning page
   title: "学习",
@@ -156,6 +160,7 @@ const en: typeof zh = {
   history: "Questions about this book",
   noHistory: "Your questions will stay here.",
   wholeBook: "About the whole book",
+  wholeBookNote: "No text is selected, so Paige sends no text of the book. To ask about a passage, select it first.",
   answering: "Answering…",
   queued: "Waiting. A computer will answer when it is online. The answer will appear here.",
   stopped: "Stopped.",
@@ -167,6 +172,7 @@ const en: typeof zh = {
     noneOnComputer: "This computer has no AI yet. Choose one in Settings. Until then, questions wait.",
   },
   sent: "Paige sends the selected text, the text around it, the title, the author, the chapter and your question.",
+  sentBook: "Paige sends the title, the author, the chapter and your question.",
 
   recap: "The story so far",
   chapterEnd: "Ideas and exercises",
@@ -197,8 +203,10 @@ const en: typeof zh = {
   nextHours: (count) => `Comes back in ${count} ${count === 1 ? "hour" : "hours"}.`,
   nextDays: (count) => `Comes back in ${count} ${count === 1 ? "day" : "days"}.`,
   next: "Next",
+  result: "See the result",
   finish: "Done",
   finished: (right, all) => `Done. ${right} of ${all} correct.`,
+  grew: (rings) => (rings === 1 ? "The shell grew by one ring." : `Your shells grew by ${rings} rings.`),
 
   title: "Learn",
   due: "Practice for today",
