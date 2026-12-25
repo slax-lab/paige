@@ -244,6 +244,16 @@
   text-indent: 0 !important;
 }
 
+/* A line of text adds space below a picture, and a picture as high as the page then makes an empty page. */
+.reader-figure img:not([data-note]),
+.reader-picture :is(img, svg) {
+  vertical-align: top;
+}
+
+.reader-picture :is(p, div, figure) {
+  margin-block: 0 !important;
+}
+
 [data-mode="paged"] .reader-picture > .book-body {
   display: grid;
   place-content: center;

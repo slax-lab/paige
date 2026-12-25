@@ -482,3 +482,14 @@ test("nothing on a narrow page is wider than the page", async ({ page, device })
   });
   expect(wide).toEqual([]);
 });
+
+test("a cover fills one page, also on a phone on its side", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.setViewportSize({ width: 740, height: 340 });
+  await openBook(page, one);
+  await expect(page.locator(".reader-host img").first()).toBeVisible();
+  await expect(foot(page)).toContainText("第 1 / 1 页");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+});
