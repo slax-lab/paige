@@ -114,13 +114,15 @@ function androidParts() {
   return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "licences/android.json"), "utf8"));
 }
 
-/** Two parts that no list of packages has: they come with the compiler and inside of libsqlite3-sys. */
+/** Parts that no list of packages has: they come with the compiler, inside of libsqlite3-sys and in the dictionary. */
 function otherParts() {
   const rust = { name: "Rust standard library", licence: "MIT OR Apache-2.0", source: "https://github.com/rust-lang/rust" };
   const version = execFileSync("rustc", ["--version"], { cwd: root, encoding: "utf8" }).split(" ")[1];
   return [
     { ...rust, version, texts: [fs.readFileSync(standard("Apache-2.0"), "utf8")] },
     { name: "SQLite", version: "", licence: "Public domain", source: "https://sqlite.org/copyright.html", texts: [] },
+    { name: "ECDICT", version: "", licence: "MIT", source: "https://github.com/skywind3000/ECDICT", texts: [fs.readFileSync(standard("ECDICT"), "utf8")] },
+    { name: "WordNet", version: "3.0", licence: "WordNet License", source: "https://wordnet.princeton.edu", texts: [fs.readFileSync(standard("WordNet"), "utf8")] },
   ];
 }
 

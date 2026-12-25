@@ -4,6 +4,7 @@ mod account;
 mod ai;
 mod app;
 mod book;
+mod dictionary;
 mod error;
 mod learn;
 mod library;

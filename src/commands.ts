@@ -136,6 +136,17 @@ export interface Bookmark {
   createdAt: number;
 }
 
+// ---- Dictionary ----
+
+export interface DictionaryEntry {
+  /** The basic form of the word: "go" for "went". */
+  word: string;
+  /** One line for each kind of word. */
+  chinese: string[];
+  /** Empty for a word such as "the". */
+  english: string[];
+}
+
 // ---- AI ----
 
 export type AiSource =
@@ -340,6 +351,9 @@ export interface Commands {
   "ai.retry": { args: { id: string }; result: Question };
   "ai.questions": { args: { bookId?: string }; result: Question[] };
   "ai.deleteQuestion": { args: { id: string }; result: null };
+
+  /** Looks up one English word in the dictionary of the app, without a network. `null` if it has no such word. */
+  "dictionary.lookup": { args: { word: string }; result: DictionaryEntry | null };
 
   "learn.pack": { args: { bookId: string }; result: Pack | null };
   "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };
