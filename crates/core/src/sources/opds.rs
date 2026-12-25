@@ -601,7 +601,10 @@ mod tests {
     #[test]
     fn deep_nesting_does_not_stop_the_app() {
         let (open, close) = ("<a>".repeat(700_000), "</a>".repeat(700_000));
-        let _ = parse(format!("<feed><entry><title>{open}x{close}</title></entry></feed>").as_bytes(), &base());
+        let _ = parse(
+            format!("<feed><entry><title>{open}x{close}</title></entry></feed>").as_bytes(),
+            &base(),
+        );
         let _ = parse(format!("<feed>{open}").as_bytes(), &base());
         let _ = parse("{\"links\":[".repeat(400_000).as_bytes(), &base());
     }

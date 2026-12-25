@@ -7,7 +7,7 @@ use crate::codes::Purpose;
 pub enum Mail {
     Terminal,
     Smtp {
-        transport: AsyncSmtpTransport<Tokio1Executor>,
+        transport: Box<AsyncSmtpTransport<Tokio1Executor>>,
         from: Mailbox,
     },
 }
@@ -18,9 +18,11 @@ impl Mail {
     /// `url` has the form `smtps://user:password@mail.example.com`. `from` is the sender address.
     pub fn smtp(url: &str, from: &str) -> Result<Self, Fail> {
         Ok(Self::Smtp {
-            transport: AsyncSmtpTransport::<Tokio1Executor>::from_url(url)?
-                .timeout(Some(std::time::Duration::from_secs(15)))
-                .build(),
+            transport: Box::new(
+                AsyncSmtpTransport::<Tokio1Executor>::from_url(url)?
+                    .timeout(Some(std::time::Duration::from_secs(15)))
+                    .build(),
+            ),
             from: from.parse()?,
         })
     }
