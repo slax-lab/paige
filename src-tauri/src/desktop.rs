@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use paige_core::Error;
 use serde::Deserialize;
@@ -127,6 +128,15 @@ pub fn show(handle: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// Tells the other devices that this computer is gone. Without this, they notice it only after some seconds.
+pub fn close(handle: &AppHandle) {
+    if let Some(window) = handle.get_webview_window("main") {
+        let _ = window.hide();
+    }
+    let app = handle.state::<paige_core::App>().inner().clone();
+    let _ = tauri::async_runtime::block_on(async { tokio::time::timeout(Duration::from_secs(4), app.close()).await });
 }
 
 /// Windows and Linux pass opened files as arguments.
