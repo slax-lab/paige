@@ -143,6 +143,8 @@ function OpenBook(props: {
     ends.move(next);
   };
 
+  /** The engine has its first place. */
+  const started = useRef(false);
   useEffect(() => {
     if (!host.current) return;
     const reader = new Engine({
@@ -156,6 +158,7 @@ function OpenBook(props: {
     return () => {
       reader.destroy();
       engine.current = null;
+      started.current = false;
     };
   }, [detail, loadUnit]);
 
@@ -163,7 +166,6 @@ function OpenBook(props: {
     engine.current?.configure({ paged: settings.mode === "paged", size: settings.size, margin: settings.margin });
   }, [settings, detail, loadUnit]);
 
-  const started = useRef(false);
   useEffect(() => {
     const first = !started.current;
     started.current = true;
@@ -362,21 +364,39 @@ function OpenBook(props: {
         setPopup((old) => (old?.type === "selection" ? undefined : old));
       } else timer = window.setTimeout(show, 200);
     };
+    // A mouse that stays at the edge with selected text turns the page, so a selection can continue there.
+    let edge = 0;
+    const move = (event: PointerEvent) => {
+      const frame = host.current?.getBoundingClientRect();
+      const selecting = pressed.current && document.getSelection()?.isCollapsed === false;
+      const step = !frame || !selecting ? 0 : event.clientX > frame.right - 30 ? 1 : event.clientX < frame.left + 30 ? -1 : 0;
+      if (!step) {
+        clearTimeout(edge);
+        edge = 0;
+      } else if (!edge) {
+        edge = window.setTimeout(() => turn(step === 1 === (detail.direction !== "rtl") ? 1 : -1), 700);
+      }
+    };
     const up = () => {
       pressed.current = false;
+      clearTimeout(edge);
+      edge = 0;
       clearTimeout(timer);
       timer = window.setTimeout(show, 30);
     };
+    if (settings.mode === "paged") window.addEventListener("pointermove", move);
     document.addEventListener("selectionchange", change);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => {
       clearTimeout(timer);
       document.removeEventListener("selectionchange", change);
+      clearTimeout(edge);
+      window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
-  }, []);
+  }, [settings.mode, detail, turn]);
 
   // Swipes. The listeners are not passive, because a horizontal swipe must not move the page of the browser.
   const swiped = useRef(false);

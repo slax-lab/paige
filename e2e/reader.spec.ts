@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
-import { epub, importBook, sampleBook } from "./epub";
+import { epub, importBook, png, sampleBook } from "./epub";
 
 /** Opens a book and waits for its text. */
 async function openBook(page: Page, device: Device, title: string | RegExp = /呐喊/) {
@@ -291,6 +291,42 @@ test("a selection by mouse opens the menu, and a click elsewhere only closes it"
   await page.mouse.click(1200, 600);
   await expect(page.locator(".reader-popover")).toHaveCount(0);
   await expect(foot(page)).toContainText("第 1 /");
+});
+
+test("a selection by mouse continues on the next page", async ({ page, device }, info) => {
+  test.skip(info.project.name === "phone", "phones select text with a long press");
+  const one = await device({ signedIn: true });
+  const id = await importBook(one, sampleBook());
+  await openDiary(page, one);
+  await page.mouse.move(500, 560);
+  await page.mouse.down();
+  await page.mouse.move(700, 600, { steps: 3 });
+  await page.mouse.move(1265, 660, { steps: 3 });
+  await expect(foot(page)).toContainText("第 2 /");
+  await page.mouse.move(600, 200, { steps: 3 });
+  await page.mouse.up();
+  await page.getByRole("button", { name: "划线 · 粉色" }).click();
+  const list = () => one.call<{ highlights: { place: { start: number; end: number; quote: string } }[] }>("notes.list", { bookId: id });
+  await expect.poll(async () => (await list()).highlights.length).toBe(1);
+  const place = (await list()).highlights[0]?.place;
+  expect((place?.end ?? 0) - (place?.start ?? 0)).toBeGreaterThan(60);
+  await expect(marks(page, "pink").last()).toBeInViewport();
+  await page.keyboard.press("ArrowLeft");
+  await expect(foot(page)).toContainText("第 1 /");
+  await expect(marks(page, "pink").first()).toBeInViewport();
+});
+
+test("pictures outside the directory of the package arrive", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const body = '<p>图</p><img src="../图 片/a b.png" alt="x"/>';
+  await importBook(one, epub({ title: "Paths", chapters: { "a.xhtml": { title: "a", body } }, files: { "../图 片/a b.png": png(200, 100) } }));
+  await openBook(page, one, "Paths");
+  await expect.poll(() => page.locator(".book-text img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(200);
+  await page.locator(".book-text img").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "放大" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("footnotes open next to the text, and links ask before they leave the app", async ({ page, device }) => {
