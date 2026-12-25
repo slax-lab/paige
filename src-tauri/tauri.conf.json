@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Paige",
+  "version": "../package.json",
   "identifier": "com.slax.paige",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -44,6 +45,13 @@
     },
     "iOS": {
       "minimumSystemVersion": "16.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["English", "SimpChinese"]
+      }
     },
     "macOS": {
       "minimumSystemVersion": "12.0",

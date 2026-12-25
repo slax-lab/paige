@@ -82,6 +82,6 @@ const files = {
   // iOS: a full square. The system cuts the corners.
   "icon-ios.svg": page(`<rect width="1024" height="1024" fill="${moss}"/>${scaled(0.94, snail(false))}`),
   // Android: the system can cut everything outside the central 66 %.
-  "icon-android.svg": page(scaled(0.74, snail(false))),
+  "icon-android.svg": page(scaled(0.68, snail(false))),
 };
 for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(import.meta.dirname, name), content);
