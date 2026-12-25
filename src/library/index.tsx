@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import type { OpenBook } from "../ui/types";
 import { useText } from "../ui/text";
 import { Find } from "./Find";
@@ -25,7 +25,7 @@ export function Library({ onOpen }: { onOpen: OpenBook }) {
   }, []);
 
   // The back button of Android. src/App.tsx closes an open dialog, and it can get the event before or after this.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (view === "shelf") return;
     const back = (event: Event) => {
       if (event.defaultPrevented || document.querySelector("dialog[open]")) return;

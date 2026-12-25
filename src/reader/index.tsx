@@ -1,4 +1,4 @@
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
 import type { BookDetail, Highlight, HighlightColor, NoteDraft, Place, TocItem, UnitContent } from "../commands";
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
@@ -565,7 +565,7 @@ function OpenBook(props: {
 
   // The Android app sends the volume keys only while this is set. Otherwise they change the volume.
   const covered = popup !== undefined || panel !== undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (covered) return;
     document.documentElement.dataset.reading = "true";
     return () => {
