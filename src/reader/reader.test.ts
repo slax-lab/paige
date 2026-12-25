@@ -56,9 +56,9 @@ test("typesetting does not change the text", () => {
   const before = root.textContent;
   typeset(root, true);
   expect(root.textContent).toBe(before);
-  const wrapped = (name: string) => [...root.querySelectorAll(`.reader-${name}`)].map((item) => item.textContent);
-  expect(wrapped("squeeze-end")).toEqual(["：", "。", "」", "』", "」"]);
-  expect(wrapped("squeeze-start")).toEqual(["『"]);
+  const wrapped = (name: string) => [...root.querySelectorAll(`[class^="reader-${name}"]`)].map((item) => item.textContent);
+  // In a pair, the first sign gives the space if it closes.
+  expect(wrapped("squeeze")).toEqual(["：", "。", "」", "『", "』", "」"]);
   expect(wrapped("space")).toEqual(["用", "t", "了", "0"]);
   expect(root.querySelector("pre")?.children).toHaveLength(0);
 });
@@ -70,17 +70,26 @@ test("quotes in Chinese text get the space of a full character", () => {
   const before = root.textContent;
   typeset(root, false);
   expect(root.textContent).toBe(before);
-  const wrapped = (name: string) => [...root.querySelectorAll(`.reader-${name}`)].map((item) => item.textContent).join("");
+  const wrapped = (name: string) => [...root.querySelectorAll(`[class^="reader-${name}"]`)].map((item) => item.textContent).join("");
   expect(wrapped("open-double")).toBe("“““““");
-  expect(wrapped("open-single-half")).toBe("‘");
-  expect(wrapped("close-single-half")).toBe("’");
   expect(wrapped("close-double")).toBe("”””””");
-  expect(wrapped("squeeze-before-open")).toBe("。：");
-  expect(wrapped("squeeze-before-close")).toBe("！。》");
-  expect(wrapped("squeeze-after-open")).toBe("《");
+  // Two signs next to each other share their space.
+  expect(wrapped("squeeze")).toBe("。！：‘’，》。《》");
   // The English paragraph and the apostrophe do not change.
   expect(root.querySelectorAll("p")[1]?.children).toHaveLength(0);
   expect(wrapped("close-single")).toBe("");
+});
+
+test("finds the poems between the paragraphs", () => {
+  const poems = (html: string) => {
+    const root = element(html);
+    typeset(root, false);
+    return root.querySelectorAll(".reader-poem").length;
+  };
+  expect(poems("<p>one<br>two</p>")).toBe(1);
+  expect(poems("<blockquote>one<br><em>two</em><br></blockquote>")).toBe(1);
+  expect(poems("<p>one<br></p><p>one<br> <em> </em><br></p><p><br>one</p>")).toBe(0);
+  expect(poems('<p style="text-align:center">one<br>two</p>')).toBe(0);
 });
 
 test("knows Chinese text from English text", () => {

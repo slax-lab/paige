@@ -30,7 +30,7 @@
 | 中文标点、避头尾 | 已测 | quotation marks are wide in Chinese；旧系统的 WebView 可能不挤压标点 |
 | 图片放大、表格、代码 | 已测 | nothing on a narrow page is wider than the page |
 | 目录、进度条、回到原处 | 已测 | contents, search and bookmarks lead to the text；the progress bar moves through the book |
-| 记住位置 | 未完成 | the book opens at the last place；在一台设备上打开书，会覆盖另一台设备更新的位置 |
+| 记住位置 | 已测 | the book opens at the last place；只看一眼不会覆盖另一台设备更新的位置 |
 | 书内搜索 | 已测 | contents, search and bookmarks lead to the text |
 | 脚注弹出 | 已测 | footnotes open next to the text |
 | 书签 | 已测 | contents, search and bookmarks lead to the text |
@@ -38,17 +38,17 @@
 | 笔记汇总 | 已测 | the notes of all books are in one place and open the book |
 | 邮箱验证码登录 | 已测 | a new user signs in with a code from the mail；真实邮件服务没有测试 |
 | 新设备由电脑批准 | 已测 | a computer approves a new device without the settings |
-| 多设备同步 | 未完成 | books and notes go in both directions；被移除的设备可能保留旧连接 |
+| 多设备同步 | 已测 | books and notes go in both directions；a removed device signs out and cannot sync again |
 | 电脑提供 AI 和同步 | 已测 | the computer answers a question from the phone |
 | 在外面连接家里的电脑 | 待平台检查 | 使用 iroh，还没有在真实网络上测试 |
 | 没有网络也能读书 | 已测 | the app opens without the account server；edits without a connection meet later |
-| 注销账号 | 未完成 | a deleted account leaves nothing on this device；断网注销失败后可能丢失本机数据 |
+| 注销账号 | 已测 | a deleted account leaves nothing on this device；断网注销失败后，本机数据保留 |
 | 选中文字提问 | 已测 | the user selects text in the book and asks about it；`claude` 和 `codex` 各用真实账号核对过 |
 | 手机用文字提问 | 已测 | the computer answers a question from the phone；a question on a phone without a computer waits |
-| 问答有记录，关联原文 | 未完成 | 换账号后，下一个用户能看到没有发出的问题 |
-| 试用额度 | 已测 | 内核测试；浏览器测试还没有写 |
+| 问答有记录，关联原文 | 已测 | the notes of all books are in one place and open the book；换账号后看不到上一个用户没有发出的问题 |
+| 试用额度 | 已测 | 浏览器测试使用真实的账号服务和模型服务的替身 |
 | 官方内容包的前情提要 | 已测 | the recap waits before a chapter |
-| 出题和安排 | 未完成 | exercises appear after a chapter, come back later；“再做一次”不显示题目 |
+| 出题和安排 | 已测 | exercises appear after a chapter, come back later；a new practice starts with its first exercise |
 | 学习记录 | 已测 | the panel of a chapter shows the recap, the ideas and the exercises |
 
 表里的行数多于清单的 36 项，因为有的功能需要分开检查。

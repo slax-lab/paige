@@ -95,6 +95,7 @@ test("a stop on the phone ends the work of the computer", async ({ page, device,
 });
 
 test("a question waits until the computer comes back", async ({ page, device, server, model }) => {
+  test.setTimeout(90_000);
   const { computer, phone } = await pair(device, server);
   await useModel(computer, model);
   model.finish();
@@ -112,9 +113,10 @@ test("a question waits until the computer comes back", async ({ page, device, se
   await expect(answer).toContainText("在排队。");
   expect(model.prompts).toHaveLength(0);
 
-  // Nobody touches the phone. The answer comes to its page.
+  // Nobody touches the phone. The answer comes to its page. The phone first notices that the old connection is dead
+  // (10 seconds), and the computer waits for the other computers (5 seconds).
   await computer.restart();
-  await expect(answer).toContainText("因为它很小心。", { timeout: 20_000 });
+  await expect(answer).toContainText("因为它很小心。", { timeout: 50_000 });
   await expect(answer).toContainText("Test computer · 127.0.0.1");
   expect(model.prompts).toHaveLength(1);
 });
