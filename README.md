@@ -9,3 +9,10 @@
 ## 状态
 
 项目刚开始，还没有可以使用的版本。
+
+## 开发
+
+先读 [AGENTS.md](AGENTS.md)。检查需要 Node.js 22 以上版本：
+
+    node scripts/check.mjs
+    node --test scripts/check.test.mjs
