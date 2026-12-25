@@ -116,6 +116,8 @@ export function NoteEditor(props: {
   /** The text of the last try, which was not saved. */
   draft?: string;
   color: HighlightColor;
+  /** The text changed. An empty text means that there is nothing to keep. */
+  onDraft: (note: string, color: HighlightColor) => void;
   onSave: (note: string, color: HighlightColor) => void;
   onClose: () => void;
 }) {
@@ -128,6 +130,11 @@ export function NoteEditor(props: {
   const leave = useRef(() => {});
   leave.current = () => {
     if (!finished.current && note.trim() && note !== props.note) props.onSave(note, color);
+  };
+  const change = (nextNote: string, nextColor: HighlightColor) => {
+    setNote(nextNote);
+    setColor(nextColor);
+    props.onDraft(nextNote.trim() && nextNote !== props.note ? nextNote : "", nextColor);
   };
   // A click next to the editor, a key or the end of the book can close it. Only "Cancel" discards the text.
   useEffect(() => () => leave.current(), []);
@@ -149,15 +156,16 @@ export function NoteEditor(props: {
           value={note}
           placeholder={text.notePlaceholder}
           aria-label={text.writeNote}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => change(event.target.value, color)}
         />
-        <Colors value={color} onSelect={setColor} />
+        <Colors value={color} onSelect={(next) => change(note, next)} />
         <div className="reader-actions">
           <button
             type="button"
             className="plain"
             onClick={() => {
               finished.current = true;
+              props.onDraft("", color);
               props.onClose();
             }}
           >

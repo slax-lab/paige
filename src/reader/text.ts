@@ -54,6 +54,7 @@ export const texts = {
     mode: "翻页方式",
     modes: { paged: "左右翻页", scroll: "上下滚动" },
     failed: "操作没有成功，请再试一次。",
+    continueNote: "继续写批注",
     errors: {
       drm: "这本书有版权保护，无法打开。",
       notReady: "这本书还没有传到这台设备。",
@@ -114,6 +115,7 @@ export const texts = {
     mode: "Page turning",
     modes: { paged: "Pages", scroll: "Scroll" },
     failed: "That did not work. Please try again.",
+    continueNote: "Continue your note",
     errors: {
       drm: "This book has copy protection and cannot be opened.",
       notReady: "This book is not on this device yet.",

@@ -12,6 +12,9 @@ use crate::{App, Error, Place, Result, library};
 
 const MAX_NOTE: usize = 20_000;
 const MAX_TITLE: usize = 200;
+/// The local value with the texts of notes that are not saved yet. They stay in the database of the account,
+/// so the next user of the device cannot see them, and they do not sync.
+const DRAFTS: &str = "noteDrafts";
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,11 +50,33 @@ struct Bookmark {
     created_at: u64,
 }
 
+/// The text of a note that the user writes now, or that the app could not save.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Draft {
+    /// The highlight, if the note is not new.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
+    book_id: String,
+    place: Place,
+    color: Color,
+    note: String,
+}
+
+impl Draft {
+    fn is_at(&self, book_id: &str, place: &Place) -> bool {
+        self.book_id == book_id
+            && (&self.place.unit, self.place.start, self.place.end) == (&place.unit, place.start, place.end)
+    }
+}
+
 pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     match action {
         "list" => list(app, args(value)?),
         "saveHighlight" => save_highlight(app, args(value)?),
         "saveBookmark" => save_bookmark(app, args(value)?),
+        "saveDraft" => save_draft(app, args(value)?),
+        "drafts" => drafts(app, args(value)?),
         "delete" => {
             #[derive(Deserialize)]
             struct Delete {
@@ -128,7 +153,51 @@ fn save_highlight(app: &App, new: SaveHighlight) -> Result<Value> {
         created_at: old.map_or_else(now_ms, |old| old.created_at),
     };
     app.put("highlight", &highlight.id, &highlight)?;
+    let store = app.store()?;
+    let mut drafts: Vec<Draft> = store.local(DRAFTS)?.unwrap_or_default();
+    let count = drafts.len();
+    // A new colour for the same text does not save the note.
+    drafts.retain(|draft| !draft.is_at(&highlight.book_id, &highlight.place) || draft.note.trim() != highlight.note);
+    if drafts.len() < count {
+        store.set_local(DRAFTS, &drafts)?;
+    }
     reply(highlight)
+}
+
+/// Keeps the text of a note while the user writes it. An empty text removes it.
+fn save_draft(app: &App, new: Draft) -> Result<Value> {
+    let store = app.store()?;
+    let new = Draft {
+        place: short(new.place),
+        note: new.note.chars().take(MAX_NOTE).collect(),
+        ..new
+    };
+    let mut drafts: Vec<Draft> = store.local(DRAFTS)?.unwrap_or_default();
+    drafts.retain(|draft| {
+        !draft.is_at(&new.book_id, &new.place) && matches!(store.get::<Value>("book", &draft.book_id), Ok(Some(_)))
+    });
+    if !new.note.trim().is_empty() {
+        library::book(app, &new.book_id)?;
+        drafts.push(new);
+    }
+    store.set_local(DRAFTS, &drafts)?;
+    Ok(Value::Null)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BookId {
+    book_id: String,
+}
+
+fn drafts(app: &App, BookId { book_id }: BookId) -> Result<Value> {
+    let drafts: Vec<Draft> = app.store()?.local(DRAFTS)?.unwrap_or_default();
+    reply(
+        drafts
+            .into_iter()
+            .filter(|draft| draft.book_id == book_id)
+            .collect::<Vec<_>>(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -199,6 +268,49 @@ mod tests {
     async fn save(app: &App, book: &str, id: Option<&str>, note: &str) -> Result<Value> {
         let args = json!({ "id": id, "bookId": book, "place": place(1, 3), "color": "yellow", "note": note });
         app.call("notes.saveHighlight", args).await
+    }
+
+    #[tokio::test]
+    async fn keeps_the_text_of_a_note_until_it_is_saved() {
+        let (_dir, app) = app();
+        let draft = |book: &str, start: u32, note: &str| {
+            let args = json!({ "bookId": book, "place": place(start, 3), "color": "pink", "note": note });
+            let app = app.clone();
+            async move { app.call("notes.saveDraft", args).await.unwrap() }
+        };
+        let texts = |book: &str| {
+            let (app, args) = (app.clone(), json!({ "bookId": book }));
+            async move {
+                let list = app.call("notes.drafts", args).await.unwrap();
+                let texts = list
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|draft| draft["note"].as_str().unwrap().to_string());
+                texts.collect::<Vec<_>>()
+            }
+        };
+        let synced = app.store().unwrap().changes(0, 100).unwrap();
+        draft("b1", 1, "一").await;
+        draft("b1", 1, "一二 ").await;
+        draft("b1", 2, "三").await;
+        draft("b2", 1, "四").await;
+        assert_eq!(texts("b1").await, ["一二 ", "三"]);
+        assert_eq!(app.store().unwrap().changes(0, 100).unwrap(), synced);
+
+        // A highlight without the note does not save the text.
+        save(&app, "b1", None, "").await.unwrap();
+        assert_eq!(texts("b1").await, ["一二 ", "三"]);
+        save(&app, "b1", None, "一二").await.unwrap();
+        assert_eq!(texts("b1").await, ["三"]);
+        draft("b1", 2, " ").await;
+        assert!(texts("b1").await.is_empty());
+
+        // The text of a deleted book goes away.
+        draft("b1", 2, "五").await;
+        app.call("library.delete", json!({ "ids": ["b2"] })).await.unwrap();
+        draft("b1", 2, "六").await;
+        assert!(texts("b2").await.is_empty());
     }
 
     #[tokio::test]

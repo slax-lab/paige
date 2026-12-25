@@ -32,6 +32,16 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
   );
 }
 
+/** Closes the dialog on the top in the same way as Escape. Returns `false` if no dialog is open. */
+export function closeTopDialog(): boolean {
+  const dialog =
+    document.activeElement?.closest<HTMLDialogElement>("dialog[open]") ??
+    [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  if (!dialog) return false;
+  if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+  return true;
+}
+
 /** Enter selects a word of an input method. It must not send the form. Safari reports this only with the key code 229. */
 export function ignoreComposition(event: KeyboardEvent) {
   if (event.key === "Enter" && (event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();

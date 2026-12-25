@@ -118,6 +118,14 @@ export interface Highlight {
   createdAt: number;
 }
 
+export interface NoteDraft {
+  /** The highlight, if the note is not new. */
+  id?: string;
+  place: Place;
+  color: HighlightColor;
+  note: string;
+}
+
 export interface Bookmark {
   id: string;
   bookId: string;
@@ -278,6 +286,9 @@ export interface Commands {
   "notes.list": { args: { bookId?: string }; result: { highlights: Highlight[]; bookmarks: Bookmark[] } };
   "notes.saveHighlight": { args: { id?: string; bookId: string; place: Place; color: HighlightColor; note: string }; result: Highlight };
   "notes.saveBookmark": { args: { bookId: string; place: Place; title: string }; result: Bookmark };
+  /** Keeps the text of a note that is not saved yet, on this device. An empty note removes it. `notes.saveHighlight` also removes it. */
+  "notes.saveDraft": { args: NoteDraft & { bookId: string }; result: null };
+  "notes.drafts": { args: { bookId: string }; result: NoteDraft[] };
   "notes.delete": { args: { kind: "highlight" | "bookmark"; id: string }; result: null };
 
   /** `computer` is `false` on a phone. A phone has no source of its own. */
