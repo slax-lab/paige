@@ -661,12 +661,9 @@ impl Drop for Busy {
 
 impl Peer {
     fn live(&self) -> Option<Connection> {
-        let connections = lock(&self.connections);
-        let live = connections
-            .iter()
-            .rev()
-            .find(|connection| connection.close_reason().is_none());
-        live.cloned()
+        // Older connections stay in the list only for the end of the approval. When a device stops, all of them are dead.
+        let newest = lock(&self.connections).last().cloned();
+        newest.filter(|connection| connection.close_reason().is_none())
     }
 }
 

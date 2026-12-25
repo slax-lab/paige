@@ -10,10 +10,12 @@ export interface ImportState {
   finished: number;
   /** The name of the file that the core reads now. */
   current?: string;
+  /** The number of files whose book was on the shelf before. */
+  known: number;
   failed: { id: number; name: string; code: string }[];
 }
 
-const idle: ImportState = { total: 0, finished: 0, current: undefined, failed: [] };
+const idle: ImportState = { total: 0, finished: 0, current: undefined, known: 0, failed: [] };
 let state = idle;
 let queue: File[] = [];
 let started = false;
@@ -34,17 +36,19 @@ async function run() {
   running = true;
   for (let file = queue.shift(); file; file = queue.shift()) {
     const owner = account;
+    const start = Date.now();
     let code: string | undefined;
+    let known = 0;
     update({ current: file.name });
     try {
       if (file.size > maxSize) throw { code: "tooLarge" };
-      await importBook(file);
+      if ((await importBook(file)).addedAt < start) known = 1;
     } catch (error) {
       code = (error as CallError).code;
     }
     if (owner !== account) continue;
     if (code) update({ failed: [...state.failed, { id: ++lastId, name: file.name, code }] });
-    update({ finished: state.finished + 1 });
+    update({ finished: state.finished + 1, known: state.known + known });
   }
   running = false;
   update({ current: undefined });

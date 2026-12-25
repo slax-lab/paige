@@ -40,6 +40,24 @@ test("imports many files and gives the reason for a bad one", async ({ page, dev
   await expect(status).toHaveCount(0);
 });
 
+test("says that a book is already on the shelf", async ({ page, device }) => {
+  const { url } = await device({ signedIn: true });
+  await page.goto(url);
+  const choose = async (button: string, ...files: ReturnType<typeof file>[]) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: button, exact: true }).click();
+    await (await chooser).setFiles(files);
+  };
+  const status = page.locator(".library-import");
+  await choose("选择文件", file("呐喊", "鲁迅"));
+  await expect(status).toHaveText("已加入 1 本书");
+  await choose("导入", file("呐喊", "鲁迅"), file("The Lost World", "Arthur Conan Doyle"));
+  await expect(status).toHaveText("已加入 1 本书1 本书已经在书架里");
+  await choose("导入", file("呐喊", "鲁迅"));
+  await expect(status).toHaveText("1 本书已经在书架里");
+  await expect(books(page)).toHaveCount(2);
+});
+
 test("takes files from a drop and from the system, also on another page", async ({ page, device }) => {
   const { url } = await device({ signedIn: true });
   await page.goto(url);

@@ -35,6 +35,7 @@ rustPlatform.buildRustPackage {
   dontUseCmakeConfigure = true;
   buildInputs = [
     glib-networking
+    libayatana-appindicator
     webkitgtk_4_1
   ];
 
@@ -42,6 +43,11 @@ rustPlatform.buildRustPackage {
   # The tests run in `npm run check`.
   doCheck = false;
   env = lib.optionalAttrs (server != null) { PAIGE_SERVER = server; };
+
+  # nixpkgs asks for system copies of AWS-LC and SQLite. The app uses the versions of Cargo.lock on every platform.
+  preBuild = ''
+    unset AWS_LC_SYS_USE_SYSTEM LIBSQLITE3_SYS_USE_PKG_CONFIG
+  '';
 
   # The app loads the tray library at run time.
   preFixup = ''

@@ -435,6 +435,16 @@ export class Engine {
     return view?.map.place(view.unit, start, end);
   }
 
+  /** The box of the first character of a place, if it is on the page. */
+  boxOf(place: Place): DOMRect | undefined {
+    const view = this.views.get(this.indexOf(place.unit));
+    const box = view?.rectAt(locate(view.map.text, place).start);
+    const frame = this.options.host.getBoundingClientRect();
+    const visible =
+      box && box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom;
+    return visible ? box : undefined;
+  }
+
   setMarks(marks: Mark[]) {
     this.marks = marks;
     for (const view of this.views.values()) view.setMarks(marks);

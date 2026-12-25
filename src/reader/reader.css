@@ -708,6 +708,8 @@
 }
 
 .reader-return,
+.reader-elsewhere,
+.reader-unsaved,
 .reader-toast {
   min-height: 34px;
   padding: 0 var(--gap-3);
@@ -725,9 +727,29 @@
 
 /* Two buttons and the page number do not fit next to each other on a phone. The name stays for screen readers. */
 @media (max-width: 719px) {
-  .reader-return:has(+ .learn-hint) {
+  .reader-return:has(+ button) {
     gap: 0;
     font-size: 0;
+  }
+}
+
+/* The name of a chapter can be long. Only the name gets shorter. */
+.reader-elsewhere {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: pre;
+}
+
+.reader-elsewhere span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On a phone, the button needs the space of the page number. */
+@media (max-width: 719px) {
+  .reader-stage:has(.reader-elsewhere) .reader-foot span {
+    visibility: hidden;
   }
 }
 

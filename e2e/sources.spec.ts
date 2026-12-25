@@ -103,6 +103,30 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
 });
 
+test("the search results are there again after reading a book", async ({ page, device, online }) => {
+  const { url } = await device({ signedIn: true, online: online.url });
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("button", { name: "更多" }).click();
+  const results = page.locator(".library-result");
+  await expect(results).toHaveCount(2);
+  const row = results.first();
+  await row.getByRole("button", { name: "下载" }).click();
+  await row.getByRole("button", { name: "阅读" }).click();
+  await page.locator(".reader-host p").first().waitFor();
+  await page.locator(".reader-stage").click();
+  const asked = online.requests.length;
+  await page.getByRole("button", { name: "返回书架" }).click();
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(page.getByRole("searchbox")).toHaveValue("alice");
+  await expect(results).toHaveCount(2);
+  expect(online.requests.slice(asked).filter((path) => path.includes("search.opds"))).toEqual([]);
+  await page.getByRole("button", { name: "← 返回" }).click();
+  await expect(results.first()).toContainText("Pride and Prejudice");
+});
+
 test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
   const { url } = await device({ signedIn: true, online: online.url });
   await page.goto(url);
@@ -216,7 +240,7 @@ test("adds a catalog with a password, and browses, searches and downloads", asyn
   await expect(results.locator("img")).toHaveAttribute("src", /^data:image\/png/);
   await expect(results).toContainText("茶峒的故事");
   await expect(results).not.toContainText("window.bad");
-  await page.getByRole("button", { name: "上一页" }).click();
+  await page.getByRole("button", { name: "← 返回" }).click();
   await expect(page.getByRole("button", { name: "中国小说" })).toBeVisible();
 
   await page.getByRole("searchbox").fill("边城");

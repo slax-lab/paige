@@ -6,6 +6,7 @@ import { Learn } from "./learn";
 import { Library } from "./library";
 import { Reader } from "./reader";
 import { Settings } from "./settings";
+import { closeTopDialog } from "./ui/Dialog";
 import { useLanguage, useText } from "./ui/text";
 
 const texts = {
@@ -43,6 +44,20 @@ export function App() {
     window.addEventListener("paige:open-files", showShelf);
     return () => window.removeEventListener("paige:open-files", showShelf);
   }, []);
+
+  // The back button of Android. The reader handles it while a book is open.
+  useEffect(() => {
+    if (reading) return;
+    const back = (event: Event) => {
+      if (closeTopDialog()) event.preventDefault();
+      else if (tab !== "library") {
+        event.preventDefault();
+        setTab("library");
+      }
+    };
+    window.addEventListener("paige:back", back);
+    return () => window.removeEventListener("paige:back", back);
+  }, [reading, tab]);
 
   const open = useCallback((bookId: string, place?: Place) => setReading({ bookId, place }), []);
 

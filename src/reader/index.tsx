@@ -1,9 +1,11 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { BookDetail, Highlight, HighlightColor, Place, TocItem, UnitContent } from "../commands";
+import type { BookDetail, Highlight, HighlightColor, NoteDraft, Place, TocItem, UnitContent } from "../commands";
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
+import { closeTopDialog } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
+import { Drafts } from "./drafts";
 import { Engine, type Position } from "./engine";
 import { footnote, isNoteLink } from "./footnotes";
 import { Icon } from "./icons";
@@ -19,7 +21,7 @@ import {
   type SearchState,
 } from "./panels";
 import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu } from "./popups";
-import { ChapterEnds, useSavePlace } from "./progress";
+import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import "./reader.css";
 import { useSettings } from "./settings";
 import { texts } from "./text";
@@ -30,7 +32,7 @@ type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout";
 type Popup =
   | { type: "selection"; place: Place; anchor: Anchor }
   | { type: "highlight"; id: string; anchor: Anchor }
-  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string }
+  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; color?: HighlightColor; failed?: boolean }
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
@@ -72,6 +74,18 @@ export function Reader(props: { bookId: string; place?: Place; recap?: boolean; 
     };
   }, [bookId]);
   useEffect(open, [open]);
+
+  // The back button of Android, while the book is not on the page. After that, `OpenBook` handles it.
+  const waiting = !detail || !!error;
+  useEffect(() => {
+    if (!waiting) return;
+    const back = (event: Event) => {
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("paige:back", back);
+    return () => window.removeEventListener("paige:back", back);
+  }, [waiting, onClose]);
 
   if (error) {
     return (
@@ -115,7 +129,9 @@ function OpenBook(props: {
   const [passed, setPassed] = useState<string>();
   /** The chapter panel shows this unit and not the current one. */
   const [reviewed, setReviewed] = useState<string>();
-  const save = useSavePlace(bookId);
+  const { save, isOwn } = useSavePlace(bookId);
+  /** The newer place of another device, and the pages that the user turned since it arrived. */
+  const [elsewhere, setElsewhere] = useState<{ place: Place; progress: number; turns: number }>();
   const { returned, reading, close: closeReturn } = useReturn(detail.book.openedAt);
   const lastColor = useRef<HighlightColor>("yellow");
   const latest = useRef({ position, popup, panel, bars, onClose });
@@ -166,7 +182,10 @@ function OpenBook(props: {
       if (start && touched.current) save(start, next.progress);
     }
     // One movement of a finger in scroll mode has many events, so only a whole page counts.
-    if (turnedPage) setTurnsAfterJump((count) => count + 1);
+    if (turnedPage) {
+      setTurnsAfterJump((count) => count + 1);
+      setElsewhere((old) => (old && old.turns < 4 ? { ...old, turns: old.turns + 1 } : undefined));
+    }
     if (turned) {
       // In scroll mode the line has its own space, and the text would move if the line went away now.
       if (settings.mode === "paged") closeReturn();
@@ -214,16 +233,25 @@ function OpenBook(props: {
     }
   }, [props.place, detail]);
 
-  // Another device can send a newer place while the book is open. After a movement, the place of the user is newer.
-  useEffect(() => {
-    if (props.place) return;
-    return on("records.changed", async ({ kinds, remote }) => {
-      if (!remote || !kinds.includes("progress") || touched.current) return;
-      const next = await call("book.open", { id: bookId }).catch(() => undefined);
-      // A menu or a note belongs to the text on the page.
-      if (next?.place && !touched.current && !latest.current.popup) void engine.current?.goTo(next.place, "open");
-    });
-  }, [bookId, props.place]);
+  // Another device can send a newer place while the book is open. The page goes there only if the user did not move yet.
+  // After that, the user decides with one tap.
+  const lastSeen = useRef(detail.place);
+  useEffect(
+    () =>
+      on("records.changed", async ({ kinds, remote }) => {
+        if (!remote || !kinds.includes("progress")) return;
+        const next = await call("book.open", { id: bookId }).catch(() => undefined);
+        const reader = engine.current;
+        // The news can be about another book.
+        if (!reader || !next?.place || samePlace(lastSeen.current, next.place) || isOwn(next.place)) return;
+        lastSeen.current = next.place;
+        if (reader.boxOf(next.place)) setElsewhere(undefined);
+        else if (touched.current || latest.current.popup || props.place) {
+          setElsewhere({ place: next.place, progress: next.book.progress, turns: 0 });
+        } else void reader.goTo(next.place, "open");
+      }),
+    [bookId, props.place],
+  );
 
   const remember = useCallback(() => {
     const { position } = latest.current;
@@ -292,17 +320,49 @@ function OpenBook(props: {
     void attempt(() => call("notes.saveHighlight", { id, bookId, place, color, note }));
   };
 
+  const drafts = useMemo(() => new Drafts(bookId), [bookId]);
+  /** The notes that the app could not save the last time. */
+  const [unsaved, setUnsaved] = useState<NoteDraft[]>([]);
+  useEffect(() => {
+    let active = true;
+    call("notes.drafts", { bookId }).then((found) => active && setUnsaved(found), () => undefined);
+    return () => {
+      active = false;
+    };
+  }, [bookId]);
+
+  const continueNote = async (draft: NoteDraft) => {
+    setUnsaved((old) => old.filter((item) => item !== draft));
+    setBars(false);
+    if (phone()) setPanel(undefined);
+    if (!engine.current?.boxOf(draft.place)) {
+      remember();
+      await engine.current?.goTo(draft.place);
+    }
+    const frame = host.current?.getBoundingClientRect();
+    if (!frame) return;
+    const middle = { left: frame.left, right: frame.right, top: frame.top + frame.height / 2, bottom: frame.top + frame.height / 2 };
+    // Another device can delete the highlight. Then the note becomes a new one.
+    const highlight = highlights.find((item) => item.id === draft.id);
+    const anchor = engine.current?.boxOf(draft.place) ?? middle;
+    setPopup({ type: "note", place: draft.place, highlight, anchor, draft: draft.note, color: draft.color });
+  };
+
   /** The user must never write a note again, so an error opens the editor with the text. */
   const saveNote = (from: Popup & { type: "note" }, note: string, color: HighlightColor) => {
     lastColor.current = color;
     document.getSelection()?.removeAllRanges();
-    call("notes.saveHighlight", { id: from.highlight?.id, bookId, place: from.place, color, note }).then(
-      () => setMessage(undefined),
-      () => {
-        setMessage(text.failed);
-        setPopup({ ...from, draft: note });
-      },
-    );
+    const id = from.highlight?.id;
+    drafts
+      .settled()
+      .then(() => call("notes.saveHighlight", { id, bookId, place: from.place, color, note }))
+      .then(
+        () => setMessage(undefined),
+        () => {
+          setMessage(text.failed);
+          setPopup({ ...from, draft: note, color, failed: true });
+        },
+      );
   };
 
   const remove = (kind: "highlight" | "bookmark", id: string) => {
@@ -353,6 +413,10 @@ function OpenBook(props: {
     [detail, entries],
   );
 
+  const elsewhereTitle = elsewhere && titleOf(elsewhere.place);
+  const elsewhereName =
+    elsewhereTitle && elsewhereTitle !== chapterTitle ? elsewhereTitle : `${Math.round((elsewhere?.progress ?? 0) * 100)}%`;
+
   // ---- Input ----
 
   const turn = useCallback((step: 1 | -1, animate = false) => {
@@ -362,14 +426,17 @@ function OpenBook(props: {
   }, []);
 
   useEffect(() => {
-    const volume = (event: Event) => turn((event as CustomEvent<string>).detail === "up" ? -1 : 1);
+    const volume = (event: Event) => {
+      const { popup, panel } = latest.current;
+      if (popup || panel || document.querySelector("dialog[open]")) return;
+      turn((event as CustomEvent<string>).detail === "up" ? -1 : 1);
+    };
     /** The back button of Android. */
     const back = (event: Event) => {
       event.preventDefault();
       const { popup, panel } = latest.current;
-      const dialog = document.querySelector<HTMLDialogElement>("dialog[open]");
-      if (dialog) dialog.close();
-      else if (popup) setPopup(undefined);
+      if (closeTopDialog()) return;
+      if (popup) setPopup(undefined);
       else if (panel) setPanel(undefined);
       else latest.current.onClose();
     };
@@ -413,15 +480,22 @@ function OpenBook(props: {
     window.addEventListener("keydown", key);
     window.addEventListener("paige:volume", volume);
     window.addEventListener("paige:back", back);
-    // The Android app sends the volume keys only while this is set.
-    document.documentElement.dataset.reading = "true";
     return () => {
-      delete document.documentElement.dataset.reading;
       window.removeEventListener("paige:back", back);
       window.removeEventListener("keydown", key);
       window.removeEventListener("paige:volume", volume);
     };
   }, [turn, detail, settings.mode]);
+
+  // The Android app sends the volume keys only while this is set. Otherwise they change the volume.
+  const covered = popup !== undefined || panel !== undefined;
+  useEffect(() => {
+    if (covered) return;
+    document.documentElement.dataset.reading = "true";
+    return () => {
+      delete document.documentElement.dataset.reading;
+    };
+  }, [covered]);
 
   // The selection of text. On phones the handles change it after the finger is up, so this follows the selection itself.
   const pressed = useRef(false);
@@ -715,7 +789,26 @@ function OpenBook(props: {
               {text.goBack}
             </button>
           )}
-          {position && !bars && !panel && !popup && !returned && (
+          {elsewhere && !popup && (
+            <button
+              type="button"
+              className="reader-elsewhere"
+              onClick={() => {
+                setElsewhere(undefined);
+                jump(elsewhere.place);
+              }}
+            >
+              {text.elsewhere[0]}
+              <span>{elsewhereName}</span>
+              {text.elsewhere[1]}
+            </button>
+          )}
+          {position && notes.data && unsaved[0] && !elsewhere && !popup && (
+            <button type="button" className="reader-unsaved" onClick={() => unsaved[0] && void continueNote(unsaved[0])}>
+              {text.continueNote}
+            </button>
+          )}
+          {position && !bars && !panel && !popup && !returned && !elsewhere && !unsaved.length && (
             <ChapterHint
               pack={pack.data}
               unit={unit}
@@ -762,7 +855,9 @@ function OpenBook(props: {
             anchor={popup.anchor}
             note={popup.highlight?.note ?? ""}
             draft={popup.draft}
-            color={popup.highlight?.color ?? lastColor.current}
+            failed={popup.failed}
+            color={popup.color ?? popup.highlight?.color ?? lastColor.current}
+            onDraft={(note, color) => drafts.keep({ id: popup.highlight?.id, place: popup.place, color, note })}
             onSave={(note, color) => saveNote(popup, note, color)}
             onClose={() => setPopup(undefined)}
           />
