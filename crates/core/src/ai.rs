@@ -2,24 +2,56 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::app::unknown;
-use crate::{App, Error, Result};
+use crate::app::{args, reply, unknown};
+use crate::{App, Result};
 
-pub async fn call(_app: &App, action: &str, _args: Value) -> Result<Value> {
-    Err(unknown(action))
+mod claude;
+mod codex;
+mod http;
+mod program;
+mod source;
+#[cfg(test)]
+mod source_tests;
+
+pub use source::answer_locally;
+
+/// What the AI module keeps in memory for one app.
+#[derive(Default)]
+pub struct State {
+    login_path: program::LoginPath,
 }
 
 /// A complete request to a model. A phone sends it to a computer or to the trial service.
-#[allow(dead_code)] // The first caller removes this line.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Prompt {
     pub system: String,
     pub user: String,
 }
 
-/// Answers with the AI source of this computer. Sends each new piece of text to `text`.
-/// Returns the name of the service, for example "Claude". The caller drops the future to stop.
-#[allow(dead_code)] // The first caller removes this line.
-pub async fn answer_locally(_app: &App, _prompt: Prompt, _text: mpsc::Sender<String>) -> Result<String> {
-    Err(Error::new("noSource", "this device has no AI source"))
+#[derive(Deserialize)]
+struct Select {
+    source: Option<source::AiSource>,
+    key: Option<String>,
+}
+
+pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
+    match action {
+        "sources" => reply(source::sources(app).await?),
+        "select" => {
+            let Select { source, key } = args(value)?;
+            reply(source::select(app, source, key).await?)
+        }
+        "test" => {
+            let prompt = Prompt {
+                system: "Answer with the word OK and nothing else.".into(),
+                user: "Hello".into(),
+            };
+            let (text, mut pieces) = mpsc::channel(16);
+            let (name, ()) = tokio::join!(answer_locally(app, prompt, text), async {
+                while pieces.recv().await.is_some() {}
+            });
+            reply(serde_json::json!({ "name": name? }))
+        }
+        _ => Err(unknown(action)),
+    }
 }

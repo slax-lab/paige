@@ -265,6 +265,8 @@ export interface Commands {
   "ai.sources": { args: None; result: { claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean } };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
+  /** Sends a very short question to the selected source. Fails with the code of the problem. */
+  "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };
   /** Returns immediately. The event `ai.answer` brings the text. */
   "ai.ask": { args: { bookId: string; place?: Place; question: string }; result: Question };

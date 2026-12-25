@@ -11,6 +11,7 @@ mod notes;
 mod place;
 mod secrets;
 mod sources;
+mod stand_ins;
 mod store;
 mod sync;
 
@@ -19,4 +20,5 @@ pub use app::{App, Config, Event};
 pub use error::{Error, Result};
 pub use place::Place;
 pub use secrets::Secrets;
+pub use stand_ins::StandIns;
 pub use store::{Record, Store};

@@ -1274,10 +1274,12 @@ name = "paige-core"
 version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
+ "axum",
  "keyring",
  "keyring-core",
  "reqwest",
  "rusqlite",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

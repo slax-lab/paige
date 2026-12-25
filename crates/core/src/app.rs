@@ -7,7 +7,7 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::account::AccountState;
-use crate::{Error, Record, Result, Store, account, ai, book, learn, library, notes, sources, sync};
+use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -39,6 +39,8 @@ struct Inner {
     events: broadcast::Sender<Event>,
     store: RwLock<Option<Arc<Store>>>,
     account: RwLock<AccountState>,
+    ai: ai::State,
+    stand_ins: RwLock<Arc<StandIns>>,
 }
 
 impl App {
@@ -54,6 +56,8 @@ impl App {
             events: broadcast::channel(256).0,
             store: RwLock::default(),
             account: RwLock::default(),
+            ai: ai::State::default(),
+            stand_ins: RwLock::default(),
         })))
     }
 
@@ -89,6 +93,24 @@ impl App {
 
     pub fn http(&self) -> &reqwest::Client {
         &self.0.http
+    }
+
+    pub(crate) fn ai(&self) -> &ai::State {
+        &self.0.ai
+    }
+
+    /// The replacements for outside services in tests.
+    pub fn stand_ins(&self) -> Arc<StandIns> {
+        let stand_ins = self.0.stand_ins.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        stand_ins.clone()
+    }
+
+    pub fn use_stand_ins(&self, stand_ins: StandIns) {
+        *self
+            .0
+            .stand_ins
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(stand_ins);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
