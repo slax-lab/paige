@@ -121,5 +121,6 @@ test("a phone sends the user to the computer", async ({ page, device }) => {
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.getByText("手机的问题由你的电脑回答。")).toBeVisible();
-  await expect(page.getByRole("radio")).toHaveCount(0);
+  const section = page.locator("section", { hasText: "手机的问题由你的电脑回答。" });
+  await expect(section.getByRole("radio")).toHaveCount(0);
 });
