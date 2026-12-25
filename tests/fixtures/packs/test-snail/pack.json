@@ -28,7 +28,7 @@
       ],
       "exercises": [
         {
-          "id": "c1-1",
+          "id": "test-snail-c1-1",
           "type": "choice",
           "question": "蜗牛要去哪里？",
           "options": [
@@ -42,7 +42,7 @@
           "quote": "要去桥那边看菜园"
         },
         {
-          "id": "c1-2",
+          "id": "test-snail-c1-2",
           "type": "choice",
           "question": "清早的天气怎么样？",
           "options": [
@@ -56,7 +56,7 @@
           "quote": "清早下了雨"
         },
         {
-          "id": "c1-3",
+          "id": "test-snail-c1-3",
           "type": "open",
           "question": "蜗牛怎样回答蚂蚁？",
           "answer": "走到的时候就到了。",
@@ -87,7 +87,7 @@
       ],
       "exercises": [
         {
-          "id": "c2-1",
+          "id": "test-snail-c2-1",
           "type": "choice",
           "question": "起风时蜗牛做了什么？",
           "options": [
@@ -101,7 +101,7 @@
           "quote": "蜗牛缩进壳里"
         },
         {
-          "id": "c2-2",
+          "id": "test-snail-c2-2",
           "type": "choice",
           "question": "蜗牛为什么能过缝？",
           "options": [
@@ -115,7 +115,7 @@
           "quote": "缝比壳窄"
         },
         {
-          "id": "c2-3",
+          "id": "test-snail-c2-3",
           "type": "open",
           "question": "银线说明了什么？",
           "answer": "路有弯，但是它一直没有停在半路。",
@@ -145,7 +145,7 @@
       ],
       "exercises": [
         {
-          "id": "c3-1",
+          "id": "test-snail-c3-1",
           "type": "choice",
           "question": "蜗牛睡在哪里？",
           "options": [
@@ -159,7 +159,7 @@
           "quote": "在背面睡着了"
         },
         {
-          "id": "c3-2",
+          "id": "test-snail-c3-2",
           "type": "choice",
           "question": "醒来后什么变了？",
           "options": [
@@ -173,7 +173,7 @@
           "quote": "壳比早上宽了一点点"
         },
         {
-          "id": "c3-3",
+          "id": "test-snail-c3-3",
           "type": "open",
           "question": "壳变宽可以怎样理解？",
           "answer": "走过的路让它长大了一点。",

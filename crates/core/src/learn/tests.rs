@@ -145,7 +145,7 @@ async fn a_pack_has_places_in_the_book() {
     let args = json!({ "bookId": book, "chapterId": "c2" });
     let exercises = app.call("learn.exercises", args).await.unwrap();
     assert_eq!(exercises.as_array().unwrap().len(), 3);
-    assert_eq!(exercises[0]["id"], "test-snail/c2-1");
+    assert_eq!(exercises[0]["id"], "test-snail-c2-1");
     assert_eq!(
         (&exercises[0]["type"], &exercises[0]["answer"]),
         (&json!("choice"), &json!(2))
@@ -170,21 +170,21 @@ async fn exercises_wait_until_their_chapter_is_read_and_their_time_comes() {
     read(&app, &book, "text/c2-2.xhtml").await;
     assert_eq!(
         due(&app).await,
-        ["test-snail/c2-1", "test-snail/c2-2", "test-snail/c2-3"]
+        ["test-snail-c2-1", "test-snail-c2-2", "test-snail-c2-3"]
     );
 
-    answer(&app, "test-snail/c2-1", true).await;
-    answer(&app, "test-snail/c2-2", false).await;
-    assert_eq!(due(&app).await, ["test-snail/c2-3"]);
+    answer(&app, "test-snail-c2-1", true).await;
+    answer(&app, "test-snail-c2-2", false).await;
+    assert_eq!(due(&app).await, ["test-snail-c2-3"]);
     advance(&app, 11 * 60 * 1000);
     // An exercise that comes back is first.
-    assert_eq!(due(&app).await, ["test-snail/c2-2", "test-snail/c2-3"]);
-    answer(&app, "test-snail/c2-2", true).await;
-    answer(&app, "test-snail/c2-3", true).await;
+    assert_eq!(due(&app).await, ["test-snail-c2-2", "test-snail-c2-3"]);
+    answer(&app, "test-snail-c2-2", true).await;
+    answer(&app, "test-snail-c2-3", true).await;
     assert!(due(&app).await.is_empty());
     advance(&app, DAY + HOUR);
     assert_eq!(due(&app).await.len(), 3);
-    let next = answer(&app, "test-snail/c2-1", true).await;
+    let next = answer(&app, "test-snail-c2-1", true).await;
     assert_eq!((next - app.now() + 500) / DAY, 3);
 }
 
@@ -194,7 +194,7 @@ async fn a_ring_needs_the_chapter_and_all_its_exercises() {
     let app = app(dir.path());
     let book = start(&app).await;
     for id in ["c1-1", "c1-2", "c1-3"] {
-        answer(&app, &format!("test-snail/{id}"), id != "c1-2").await;
+        answer(&app, &format!("test-snail-{id}"), id != "c1-2").await;
     }
     let before = learning(&app, &book).await;
     assert_eq!((&before["correct"], &before["weak"]), (&json!(2), &json!(1)));
@@ -210,7 +210,7 @@ async fn a_ring_needs_the_chapter_and_all_its_exercises() {
     // Reading the chapter again and more answers do not move the ring.
     advance(&app, 30 * DAY);
     read(&app, &book, "c1").await;
-    answer(&app, "test-snail/c1-2", true).await;
+    answer(&app, "test-snail-c1-2", true).await;
     let later = learning(&app, &book).await;
     assert_eq!(later["chapters"][0]["ringAt"], ring_at);
     assert_eq!(
@@ -254,12 +254,12 @@ async fn learning_goes_with_the_book() {
     let app = app(dir.path());
     let book = start(&app).await;
     read(&app, &book, "c1").await;
-    answer(&app, "test-snail/c1-1", true).await;
+    answer(&app, "test-snail-c1-1", true).await;
     app.call("library.delete", json!({ "ids": [book] })).await.unwrap();
     let store = app.store().unwrap();
     for kind in ["attempt", "review", "chapter"] {
         assert!(Store::list::<Value>(&store, kind).unwrap().is_empty(), "{kind}");
     }
-    let args = json!({ "exerciseId": "test-snail/c1-1", "correct": true });
+    let args = json!({ "exerciseId": "test-snail-c1-1", "correct": true });
     assert_eq!(app.call("learn.answer", args).await.unwrap_err().code, "notFound");
 }

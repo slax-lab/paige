@@ -28,9 +28,9 @@ SNAIL = dict(
             ideas=[("目的地", "蜗牛一开始就知道要去哪里。", "要去桥那边看菜园"),
                    ("不赶时间", "它不用钟点来回答蚂蚁。", "走到的时候就到了")],
             exercises=[
-                choice("c1-1", "蜗牛要去哪里？", ["井边", "桥那边的菜园", "屋顶", "蚂蚁家"], 1, "第一段写明它要去看菜园。", "要去桥那边看菜园"),
-                choice("c1-2", "清早的天气怎么样？", ["下过雨", "下雪", "刮大风", "很热"], 0, "石板路很亮，因为下过雨。", "清早下了雨"),
-                opened("c1-3", "蜗牛怎样回答蚂蚁？", "走到的时候就到了。", "它不说时间，只说会走到。", "走到的时候就到了"),
+                choice("test-snail-c1-1", "蜗牛要去哪里？", ["井边", "桥那边的菜园", "屋顶", "蚂蚁家"], 1, "第一段写明它要去看菜园。", "要去桥那边看菜园"),
+                choice("test-snail-c1-2", "清早的天气怎么样？", ["下过雨", "下雪", "刮大风", "很热"], 0, "石板路很亮，因为下过雨。", "清早下了雨"),
+                opened("test-snail-c1-3", "蜗牛怎样回答蚂蚁？", "走到的时候就到了。", "它不说时间，只说会走到。", "走到的时候就到了"),
             ]),
         dict(
             id="c2", title="二 上桥",
@@ -41,9 +41,9 @@ SNAIL = dict(
             ideas=[("先停再走", "起风时停下，不等于放弃。", "等风停了再走"),
                    ("弯而不断", "银线记录了它走过的路。", "线是弯的，可是没有断")],
             exercises=[
-                choice("c2-1", "起风时蜗牛做了什么？", ["往回走", "跳下桥", "缩进壳里等", "叫蚂蚁来"], 2, "它等风停了再走。", "蜗牛缩进壳里"),
-                choice("c2-2", "蜗牛为什么能过缝？", ["缝比壳窄", "有人搭了板", "它会飞", "缝不见了"], 0, "它先量，再贴着边过去。", "缝比壳窄"),
-                opened("c2-3", "银线说明了什么？", "路有弯，但是它一直没有停在半路。", "看“弯”和“没有断”两个词。", "线是弯的，可是没有断"),
+                choice("test-snail-c2-1", "起风时蜗牛做了什么？", ["往回走", "跳下桥", "缩进壳里等", "叫蚂蚁来"], 2, "它等风停了再走。", "蜗牛缩进壳里"),
+                choice("test-snail-c2-2", "蜗牛为什么能过缝？", ["缝比壳窄", "有人搭了板", "它会飞", "缝不见了"], 0, "它先量，再贴着边过去。", "缝比壳窄"),
+                opened("test-snail-c2-3", "银线说明了什么？", "路有弯，但是它一直没有停在半路。", "看“弯”和“没有断”两个词。", "线是弯的，可是没有断"),
             ]),
         dict(
             id="c3", title="三 菜园",
@@ -51,9 +51,9 @@ SNAIL = dict(
             recap="蜗牛在桥上遇到风和一道缝。它等风停，量过宽窄，贴着边过了缝，在桥心留下一条弯的银线。",
             ideas=[("到达", "它在菜叶背面休息。", "在背面睡着了"), ("长大", "变化很小，但是看得见。", "壳比早上宽了一点点")],
             exercises=[
-                choice("c3-1", "蜗牛睡在哪里？", ["桥心", "井里", "墙根", "菜叶背面"], 3, "它找到一片菜叶。", "在背面睡着了"),
-                choice("c3-2", "醒来后什么变了？", ["天黑了", "壳宽了一点", "桥断了", "菜没了"], 1, "壳长得很慢。", "壳比早上宽了一点点"),
-                opened("c3-3", "壳变宽可以怎样理解？", "走过的路让它长大了一点。", "把这一句和前两章放在一起读。", "壳比早上宽了一点点"),
+                choice("test-snail-c3-1", "蜗牛睡在哪里？", ["桥心", "井里", "墙根", "菜叶背面"], 3, "它找到一片菜叶。", "在背面睡着了"),
+                choice("test-snail-c3-2", "醒来后什么变了？", ["天黑了", "壳宽了一点", "桥断了", "菜没了"], 1, "壳长得很慢。", "壳比早上宽了一点点"),
+                opened("test-snail-c3-3", "壳变宽可以怎样理解？", "走过的路让它长大了一点。", "把这一句和前两章放在一起读。", "壳比早上宽了一点点"),
             ]),
     ])
 
@@ -67,9 +67,9 @@ BOAT = dict(
             ideas=[("A new use", "The letter becomes a boat.", "folded a letter into a boat"),
                    ("The current", "The boat needs a moment.", "then found the current")],
             exercises=[
-                choice("b1-1", "What was the boat before?", ["A map", "A letter", "A hat", "A bill"], 1, "The first sentence tells it.", "folded a letter into a boat"),
-                choice("b1-2", "How often did it turn?", ["Twice", "Once", "Never", "Ten times"], 0, "It turned two times.", "It turned twice"),
-                opened("b1-3", "What moved the boat?", "The current of the stream.", "The boat had no sail.", "found the current"),
+                choice("test-boat-b1-1", "What was the boat before?", ["A map", "A letter", "A hat", "A bill"], 1, "The first sentence tells it.", "folded a letter into a boat"),
+                choice("test-boat-b1-2", "How often did it turn?", ["Twice", "Once", "Never", "Ten times"], 0, "It turned two times.", "It turned twice"),
+                opened("test-boat-b1-3", "What moved the boat?", "The current of the stream.", "The boat had no sail.", "found the current"),
             ]),
         dict(
             id="b2", title="2. The Mill",
@@ -77,9 +77,9 @@ BOAT = dict(
             recap="Ada folded a letter into a boat and set it on the stream.",
             ideas=[("A reader", "The letter finds a reader.", "read it"), ("An answer", "The miller writes back.", "sent an answer in a bottle")],
             exercises=[
-                choice("b2-1", "Who read the letter?", ["Ada", "A fish", "The miller", "Nobody"], 2, "He lifted the boat out.", "The miller lifted the boat out"),
-                choice("b2-2", "How did he answer?", ["By phone", "By bird", "Not at all", "In a bottle"], 3, "See the last sentence.", "in a bottle"),
-                opened("b2-3", "Why could he catch the boat?", "The water was slow there.", "Look at the first sentence.", "the water was slow"),
+                choice("test-boat-b2-1", "Who read the letter?", ["Ada", "A fish", "The miller", "Nobody"], 2, "He lifted the boat out.", "The miller lifted the boat out"),
+                choice("test-boat-b2-2", "How did he answer?", ["By phone", "By bird", "Not at all", "In a bottle"], 3, "See the last sentence.", "in a bottle"),
+                opened("test-boat-b2-3", "Why could he catch the boat?", "The water was slow there.", "Look at the first sentence.", "the water was slow"),
             ]),
     ])
 

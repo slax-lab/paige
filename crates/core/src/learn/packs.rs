@@ -80,11 +80,6 @@ impl Bundle {
     pub fn chapter(&self, id: &str) -> Option<&Chapter> {
         self.pack.chapters.iter().find(|chapter| chapter.id == id)
     }
-
-    /// The ID of an exercise outside its pack. Two packs can use the same short ID.
-    pub fn exercise_id(&self, exercise: &Exercise) -> String {
-        format!("{}/{}", self.pack.id, exercise.id)
-    }
 }
 
 fn official() -> Vec<Result<Bundle>> {
@@ -214,6 +209,10 @@ mod tests {
             for exercise in &chapter.exercises {
                 let id = &exercise.id;
                 check(exercises.insert(id), format!("{id}: the ID is not unique"));
+                check(
+                    id.starts_with(&format!("{}-", pack.id)),
+                    format!("{id}: the ID does not start with the pack ID"),
+                );
                 let full = !exercise.question.trim().is_empty() && !exercise.explanation.trim().is_empty();
                 check(full, format!("{id}: no question or explanation"));
                 match &exercise.task {
@@ -286,9 +285,16 @@ mod tests {
         bundle.pack.start_chapter = "none".into();
         bundle.pack.chapters[1].ideas[0].quote = "not in the book".into();
         bundle.pack.chapters[1].exercises[0].id = bundle.pack.chapters[0].exercises[0].id.clone();
+        bundle.pack.chapters[1].exercises[1].id = "c2-2".into();
         bundle.pack.chapters[2].units = vec!["text/none.xhtml".into()];
         let found = problems(&app, &bundle).await.join("\n");
-        for text in ["startChapter", "the quote of", "is not unique", "notFound"] {
+        for text in [
+            "startChapter",
+            "the quote of",
+            "is not unique",
+            "start with the pack",
+            "notFound",
+        ] {
             assert!(found.contains(text), "{text} is not in:\n{found}");
         }
     }

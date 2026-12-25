@@ -83,7 +83,7 @@ struct IdeaView<'a> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ExerciseView<'a> {
-    id: String,
+    id: &'a str,
     book_id: &'a str,
     chapter_id: &'a str,
     #[serde(flatten)]
@@ -217,7 +217,7 @@ async fn pack(app: &App, book_id: &str) -> Result<Value> {
 
 async fn view<'a>(app: &App, bundle: &'a Bundle, chapter: &'a Chapter, exercise: &'a Exercise) -> ExerciseView<'a> {
     ExerciseView {
-        id: bundle.exercise_id(exercise),
+        id: &exercise.id,
         book_id: &bundle.book_id,
         chapter_id: &chapter.id,
         task: &exercise.task,
@@ -281,7 +281,7 @@ impl History {
 
     /// The time since when the exercise waits. A new exercise waits from the end of its chapter.
     fn due_since(&self, bundle: &Bundle, chapter: &Chapter, exercise: &Exercise, now: u64) -> Option<u64> {
-        let since = match self.reviews.get(&bundle.exercise_id(exercise)) {
+        let since = match self.reviews.get(&exercise.id) {
             Some(review) => review.next_at,
             None => self.chapter(&bundle.book_id, &chapter.id)?.read_at,
         };
@@ -302,7 +302,7 @@ async fn due(app: &App, book_id: Option<&str>, limit: usize) -> Result<Value> {
             for exercise in &chapter.exercises {
                 if let Some(since) = history.due_since(bundle, chapter, exercise, now) {
                     // An exercise that comes back is more urgent than a new one.
-                    let new = !history.reviews.contains_key(&bundle.exercise_id(exercise));
+                    let new = !history.reviews.contains_key(&exercise.id);
                     found.push(((new, since), bundle, chapter, exercise));
                 }
             }
@@ -322,7 +322,7 @@ async fn answer(app: &App, exercise_id: &str, correct: bool) -> Result<Value> {
         .iter()
         .find(|bundle| {
             let mut exercises = bundle.pack.chapters.iter().flat_map(|chapter| &chapter.exercises);
-            exercises.any(|exercise| bundle.exercise_id(exercise) == exercise_id)
+            exercises.any(|exercise| exercise.id == exercise_id)
         })
         .ok_or_else(|| Error::not_found("the exercise"))?;
     let store = app.store()?;
@@ -467,7 +467,7 @@ impl BookLearning {
             if history.due_since(bundle, chapter, exercise, now).is_some() {
                 self.due += 1;
             }
-            let attempts = history.attempts.get(&bundle.exercise_id(exercise));
+            let attempts = history.attempts.get(&exercise.id);
             let Some((first, last)) = attempts.and_then(|all| Some((all.first()?, all.last()?))) else {
                 continue;
             };

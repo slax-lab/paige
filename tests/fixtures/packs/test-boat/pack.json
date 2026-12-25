@@ -28,7 +28,7 @@
       ],
       "exercises": [
         {
-          "id": "b1-1",
+          "id": "test-boat-b1-1",
           "type": "choice",
           "question": "What was the boat before?",
           "options": [
@@ -42,7 +42,7 @@
           "quote": "folded a letter into a boat"
         },
         {
-          "id": "b1-2",
+          "id": "test-boat-b1-2",
           "type": "choice",
           "question": "How often did it turn?",
           "options": [
@@ -56,7 +56,7 @@
           "quote": "It turned twice"
         },
         {
-          "id": "b1-3",
+          "id": "test-boat-b1-3",
           "type": "open",
           "question": "What moved the boat?",
           "answer": "The current of the stream.",
@@ -86,7 +86,7 @@
       ],
       "exercises": [
         {
-          "id": "b2-1",
+          "id": "test-boat-b2-1",
           "type": "choice",
           "question": "Who read the letter?",
           "options": [
@@ -100,7 +100,7 @@
           "quote": "The miller lifted the boat out"
         },
         {
-          "id": "b2-2",
+          "id": "test-boat-b2-2",
           "type": "choice",
           "question": "How did he answer?",
           "options": [
@@ -114,7 +114,7 @@
           "quote": "in a bottle"
         },
         {
-          "id": "b2-3",
+          "id": "test-boat-b2-3",
           "type": "open",
           "question": "Why could he catch the boat?",
           "answer": "The water was slow there.",
