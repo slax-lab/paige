@@ -602,6 +602,25 @@ async fn a_removed_device_loses_all_its_connections() {
     }
 }
 
+/// Two connections to a device that stopped are both dead. Each silent one costs a question some seconds, so only the
+/// newest one counts.
+#[tokio::test]
+async fn an_older_connection_does_not_replace_a_closed_one() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let id = b.id();
+    let fake = Fake::new(&world, &b).await;
+    let first = fake.connect(&a).await;
+    ask(&first, &Request::Status, REPLY_LIMIT).await.unwrap();
+    let second = fake.connect(&a).await;
+    ask(&second, &Request::Status, REPLY_LIMIT).await.unwrap();
+    let engine = engine(&a.app).unwrap();
+    assert!(engine.is_connected(&id));
+    second.close(0u32.into(), b"");
+    until("the end of the newest connection", || !engine.is_connected(&id)).await;
+    assert!(first.close_reason().is_none());
+}
+
 #[tokio::test]
 async fn a_book_record_with_a_wrong_id_does_not_download_the_file_again_and_again() {
     let world = World::new().await;
