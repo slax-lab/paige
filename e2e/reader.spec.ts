@@ -789,6 +789,11 @@ test("a note comes back in the next opening when the book closed without a save"
   await expect(field).toBeVisible();
   await page.route("**/core/call/notes.saveHighlight", (route) => route.abort());
   await back();
+  // The save fails, so the editor comes back with the text. The next try to leave works.
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(field).toHaveValue("想了很久才写好的一段笔记");
+  await back();
+  await expect(field).toHaveCount(0);
   await back();
   await expect(foot(page)).toHaveCount(0);
   await page.unroute("**/core/call/notes.saveHighlight");

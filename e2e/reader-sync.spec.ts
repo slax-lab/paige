@@ -53,10 +53,12 @@ test("an unsaved note stays with its account", async ({ page, device, server }) 
   };
   const offer = page.getByRole("button", { name: "继续写批注" });
   const field = page.locator(".reader-note-editor textarea");
-  await open("first@example.com");
+  const bookId = await open("first@example.com");
   await select(page, "很好的月光");
   await page.getByRole("button", { name: "写批注" }).click();
   await field.pressSequentially("我的私人批注");
+  // The app stores the text while the user writes. No user signs out before the last letter is stored.
+  await expect.poll(async () => (await one.call<{ note: string }[]>("notes.drafts", { bookId })).map(({ note }) => note)).toEqual(["我的私人批注"]);
   // The save starts after the account is closed, so it fails.
   await one.call("account.signOut");
   await expect(page.locator(".account-page")).toBeVisible();

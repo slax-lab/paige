@@ -115,6 +115,8 @@ export function NoteEditor(props: {
   note: string;
   /** The text of the last try, which was not saved. */
   draft?: string;
+  /** The last try failed just now. The app keeps the draft, so the user can leave without another try. */
+  failed?: boolean;
   color: HighlightColor;
   /** The text changed. An empty text means that there is nothing to keep. */
   onDraft: (note: string, color: HighlightColor) => void;
@@ -129,7 +131,8 @@ export function NoteEditor(props: {
   const finished = useRef(false);
   const leave = useRef(() => {});
   leave.current = () => {
-    if (!finished.current && note.trim() && note !== props.note) props.onSave(note, color);
+    const tried = props.failed && note === props.draft;
+    if (!finished.current && !tried && note.trim() && note !== props.note) props.onSave(note, color);
   };
   const change = (nextNote: string, nextColor: HighlightColor) => {
     setNote(nextNote);
