@@ -19,6 +19,8 @@ pub struct Config {
     pub device_name: String,
     /// `true` for a computer. A computer can run AI programs and approve devices.
     pub computer: bool,
+    /// `true` keeps secrets in the key store of the system. Tests use `false`, which keeps them in a file.
+    pub key_store: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -41,6 +41,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Test phone".into()
         },
         computer,
+        key_store: false,
     })?;
 
     if rest.iter().any(|arg| arg == "signed-in") {
