@@ -112,6 +112,8 @@ try {
   await snapshot("first-book.png");
   await closeBook(app);
   openFile(books.tables);
+  // The app goes to the shelf when the file arrives. On a slow computer this once closed the next book.
+  await app.wait(`[...document.querySelectorAll(".library-book-open")].some((item) => item.textContent.includes("长表格"))`);
   const place = await read(app);
   await snapshot("reading.png");
   await quit();
