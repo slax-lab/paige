@@ -88,7 +88,7 @@ const zh = {
   results: "搜索结果",
   findEmpty: "没有找到书。换一个词试试。",
   catalogEmpty: "这里没有书。",
-  backTo: "上一页",
+  backTo: "返回",
   open: "打开",
   read: "阅读",
   download: "下载",

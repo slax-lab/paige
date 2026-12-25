@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { type CallError, call } from "../api";
+import { type CallError, call, on } from "../api";
 import type { OnlineBook, Source } from "../commands";
 import { ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
@@ -24,16 +24,39 @@ interface Result {
   next?: string;
 }
 
+interface Visit {
+  query: string;
+  steps: Step[];
+  result?: Result;
+}
+
+/** The last page of each catalog. It lives here, so it stays when the user reads a book and comes back. */
+const visits = new Map<string, Visit>();
+let lastSource = gutenberg;
+let watching = false;
+
+function watch() {
+  if (watching) return;
+  watching = true;
+  // The next account must not see the searches of this one.
+  on("account.changed", ({ status }) => {
+    if (status !== "signedOut") return;
+    visits.clear();
+    lastSource = gutenberg;
+  });
+}
+
 export function Find({ onOpen }: { onOpen: OpenBook }) {
   const text = useText(texts);
   const sources = useData(() => call("sources.list"), ["source"]);
-  const [sourceId, setSourceId] = useState(gutenberg);
+  const [sourceId, setSourceId] = useState(lastSource);
   const [dialog, setDialog] = useState<{ source?: Source }>();
   // A new address or password starts the catalog again.
   const [saves, setSaves] = useState(0);
 
   // A download can end during a visit to another page. The shelf shows a new book, and this page shows a failure.
   useEffect(() => {
+    watch();
     forgetDownloads(({ book }) => !!book);
     return () => forgetDownloads(({ received }) => !received);
   }, []);
@@ -41,6 +64,11 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
   const list = sources.data ?? [];
   const source = list.find(({ id }) => id === sourceId);
   const active = source?.id ?? gutenberg;
+  const place = `${active} ${source?.url} ${saves}`;
+
+  useEffect(() => {
+    lastSource = sourceId;
+  }, [sourceId]);
 
   return (
     <>
@@ -55,7 +83,8 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
         </button>
       </div>
       <Catalog
-        key={`${active} ${source?.url} ${saves}`}
+        key={place}
+        place={place}
         sourceId={active}
         onOpen={onOpen}
         onEdit={source && (() => setDialog({ source }))}
@@ -65,6 +94,7 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
           source={dialog.source}
           onClose={() => setDialog(undefined)}
           onSaved={({ id }) => {
+            visits.clear();
             setSourceId(id);
             setSaves(saves + 1);
           }}
@@ -74,13 +104,15 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
   );
 }
 
-function Catalog({ sourceId, onOpen, onEdit }: { sourceId: string; onOpen: OpenBook; onEdit?: () => void }) {
+function Catalog(props: { place: string; sourceId: string; onOpen: OpenBook; onEdit?: () => void }) {
+  const { place, sourceId, onOpen, onEdit } = props;
   const text = useText(texts);
-  const [query, setQuery] = useState("");
-  const [steps, setSteps] = useState<Step[]>([{}]);
-  const [result, setResult] = useState<Result>();
+  const [last] = useState(() => visits.get(place));
+  const [query, setQuery] = useState(last?.query ?? "");
+  const [steps, setSteps] = useState<Step[]>(last?.steps ?? [{}]);
+  const [result, setResult] = useState(last?.result);
   const [error, setError] = useState<CallError>();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!last?.result);
   const run = useRef(0);
   const step = steps[steps.length - 1];
 
@@ -102,12 +134,17 @@ function Catalog({ sourceId, onOpen, onEdit }: { sourceId: string; onOpen: OpenB
   );
 
   useEffect(() => {
+    visits.set(place, { query, steps, result });
+  }, [place, query, steps, result]);
+
+  useEffect(() => {
+    if (last?.result && step === last.steps[last.steps.length - 1]) return setResult(last.result);
     setResult(undefined);
     void load({ query: step.query, url: step.url }, []);
     return () => {
       run.current++;
     };
-  }, [load, step]);
+  }, [load, step, last]);
 
   const search = (event: FormEvent) => {
     event.preventDefault();
