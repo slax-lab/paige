@@ -31,6 +31,16 @@ export function App() {
     if (signedOut) setReading(undefined);
   }, [signedOut]);
 
+  // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it.
+  useEffect(() => {
+    const showShelf = () => {
+      setReading(undefined);
+      setTab("library");
+    };
+    window.addEventListener("paige:open-files", showShelf);
+    return () => window.removeEventListener("paige:open-files", showShelf);
+  }, []);
+
   const open = useCallback((bookId: string, place?: Place) => setReading({ bookId, place }), []);
 
   if (!account) return null;
