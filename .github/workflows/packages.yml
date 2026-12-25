@@ -1,0 +1,148 @@
+name: Packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: The address of the account server
+        default: http://127.0.0.1:8787
+  pull_request:
+    paths: &paths
+      - src-tauri/**
+      - packaging/**
+      - e2e/native/**
+      - .github/workflows/packages.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+env:
+  PAIGE_SERVER: ${{ inputs.server || 'http://127.0.0.1:8787' }}
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: packaging/macos.sh
+      - run: packaging/server.sh
+      - run: npx tauri build --debug --features e2e --bundles app
+      - run: node e2e/native/macos.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: |
+            dist-packages/macos/*.dmg
+            dist-packages/server-macos
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-check
+          path: test-results/native
+          if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: npx tauri build --ci --bundles nsis
+      - name: Install the package without questions
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe
+          Start-Process -Wait -FilePath $setup -ArgumentList '/S'
+          Test-Path "$env:LOCALAPPDATA/Paige/paige.exe"
+      # The runner image has msedgedriver for its own version of Edge, which is also the version of WebView2.
+      - run: node e2e/native/windows.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/release/bundle/nsis/*-setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-check
+          path: test-results/native
+          if-no-files-found: ignore
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/linux.sh
+      - run: e2e/native/linux.sh deb
+      - run: e2e/native/linux.sh appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist-packages/linux
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-check
+          path: test-results/native
+          if-no-files-found: ignore
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup target add aarch64-linux-android armv7-linux-androideabi
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: packaging/android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist-packages/android
+
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: packaging/ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator
+          path: dist-packages/ios

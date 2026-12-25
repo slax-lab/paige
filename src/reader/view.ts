@@ -123,7 +123,7 @@ export class UnitView {
     this.tables = [...this.content.querySelectorAll("table")];
     typeset(this.content, space);
     this.map = new TextMap(this.content);
-    this.ownFonts = css.includes("font-family") || html.includes("font-family");
+    this.ownFonts = /font(-family)?[:=]/.test(css) || /font(-family)?[:=]/.test(html);
     this.tune();
   }
 

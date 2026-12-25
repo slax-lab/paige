@@ -17,12 +17,12 @@ impl Place {
         let quote: Vec<u16> = self.quote.encode_utf16().collect();
         let length = self.end.saturating_sub(self.start);
         if quote.is_empty() {
-            return (self.end as usize <= units.len()).then_some((self.start, self.end));
+            return (self.start <= self.end && self.end as usize <= units.len()).then_some((self.start, self.end));
         }
 
         let start = self.start as usize;
-        if units.get(start..start + quote.len()) == Some(&quote[..]) {
-            return Some((self.start, self.end.min(units.len() as u32)));
+        if units.get(start..).is_some_and(|rest| rest.starts_with(&quote)) {
+            return Some((self.start, self.end.clamp(self.start, units.len() as u32)));
         }
 
         let found = units
@@ -31,7 +31,7 @@ impl Place {
             .filter(|(_, window)| *window == &quote[..])
             .map(|(index, _)| index)
             .min_by_key(|index| index.abs_diff(start))? as u32;
-        Some((found, (found + length).min(units.len() as u32)))
+        Some((found, found.saturating_add(length).min(units.len() as u32)))
     }
 }
 
@@ -71,5 +71,12 @@ mod tests {
     #[test]
     fn reports_a_missing_quote() {
         assert_eq!(place(0, 1, "z").locate("abc"), None);
+    }
+    #[test]
+    fn a_wrong_place_from_another_device_does_not_stop_the_app() {
+        assert_eq!(place(0, u32::MAX, "b").locate("ab"), Some((1, 2)));
+        assert_eq!(place(u32::MAX, u32::MAX, "b").locate("ab"), Some((1, 1)));
+        assert_eq!(place(1, 0, "b").locate("ab"), Some((1, 1)));
+        assert_eq!(place(2, 1, "").locate("abc"), None);
     }
 }
