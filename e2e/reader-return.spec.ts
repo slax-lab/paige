@@ -17,8 +17,12 @@ async function openMark(page: Page, device: Device) {
   const place = { unit: "a.xhtml", start: 0, end: 4, quote: "第0段。" };
   await device.call("notes.saveHighlight", { bookId: id, place, color: "yellow", note: "旧的批注" });
   await openBook(page, device, "批注");
-  const mark = (await page.locator(".reader-mark").first().boundingBox()) as { x: number; y: number };
-  await page.mouse.click(mark.x + 10, mark.y + 10);
+  // The page can draw the mark again at any moment, for example when a font arrives.
+  await expect(async () => {
+    const mark = await page.locator(".reader-mark").first().boundingBox({ timeout: 1000 });
+    if (!mark) throw new Error("the mark is not on the page");
+    await page.mouse.click(mark.x + 10, mark.y + 10);
+  }).toPass();
 }
 
 async function openNote(page: Page, device: Device) {
