@@ -58,6 +58,8 @@ export class Engine {
   private ready = false;
   private closed = false;
   private reported?: string;
+  /** The frame that reports the last page turn. */
+  private frame = 0;
   private idle = 0;
   private filling = false;
   /** Scroll mode: the position that the app set. A scroll away from it is reading. */
@@ -82,6 +84,7 @@ export class Engine {
   destroy() {
     this.closed = true;
     this.run++;
+    cancelAnimationFrame(this.frame);
     clearTimeout(this.idle);
     this.observer.disconnect();
     this.options.host.removeEventListener("scroll", this.scrolled);
@@ -147,11 +150,13 @@ export class Engine {
   }
 
   private fontsChanged = () => {
+    this.reportTurn();
     for (const view of this.views.values()) view.tune();
     this.relayout();
   };
 
   relayout = () => {
+    this.reportTurn();
     const { host } = this.options;
     const width = Math.floor(host.clientWidth);
     const height = host.clientHeight;
@@ -237,6 +242,7 @@ export class Engine {
     try {
       const view = await this.view(index);
       if (run !== this.run) return;
+      this.reportTurn();
       this.index = index;
       this.ready = true;
       this.anchor = offset(view);
@@ -257,6 +263,7 @@ export class Engine {
       host.scrollTop += step * (host.clientHeight - this.line() * 2);
       return host.scrollTop !== from;
     }
+    this.reportTurn();
     const current = this.views.get(this.index);
     if (!current) return false;
     const page = this.page + step;
@@ -279,9 +286,20 @@ export class Engine {
     else this.arrange();
     // The new page is visible first. Then the app finds the text on it.
     this.anchor = -1;
-    requestAnimationFrame(() => this.report("turn"));
+    this.frame = requestAnimationFrame(this.reportTurn);
     return true;
   }
+
+  /**
+   * Reports the last page turn, if this did not happen yet. A busy device draws late, so the next turn or a new layout
+   * can come first. Without this report, the end of a chapter is missed, or the page goes back to the start of the chapter.
+   */
+  private reportTurn = () => {
+    if (!this.frame) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.report("turn");
+  };
 
   /** Moves the page with a finger. */
   drag(distance: number) {

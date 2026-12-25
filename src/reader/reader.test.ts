@@ -238,3 +238,14 @@ test("a content pack decides what a chapter is", () => {
   const pack = { id: "p", title: "", chapters: [chapter] };
   expect(read(pack, [[0, true, "jump"], [1, false, "turn"], [1, true, "turn"], [2, true, "turn"]])).toEqual(["ch1"]);
 });
+
+test("a chapter that ends before its content pack arrives counts with the ID of the pack", () => {
+  const step = { start: 0, end: 0, page: 0, pages: 1, progress: 0 };
+  const ends = new ChapterEnds("b", ["cover", "one", "two"]);
+  ends.move({ ...step, index: 1, atEnd: true, reason: "open" });
+  ends.move({ ...step, index: 2, atEnd: false, reason: "turn" });
+  expect(requests).toEqual([]);
+  const chapter = { id: "ch1", title: "", units: ["one"], recap: "", ideas: [] };
+  ends.setPack({ id: "p", title: "", chapters: [chapter] });
+  expect(requests).toEqual(["ch1"]);
+});

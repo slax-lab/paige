@@ -100,6 +100,8 @@
 
 .book-text[data-script="latin"] {
   font-family: var(--book-font-latin);
+  /* Without a Latin font of the list, a Chinese font draws the text. Its quotation marks are as wide as a Chinese character. */
+  font-variant-east-asian: proportional-width;
 }
 
 /* Never use a height that depends on the box around it. When the grid of the page finds its size, that height is 0 for a

@@ -146,10 +146,11 @@ function measure(root: HTMLElement, fonts: Font[]): Map<string, string>[] {
       const [first, second] = pairs.get(name) as readonly [string, string];
       const gives = closes(first) ? first : second;
       if (isNarrow(gives)) return [name, missing(gives, 0.5)] as const;
-      // The browser removes the space between some signs itself.
-      const both = (rest[signs.length + at] ?? 0) - han;
-      if (both < (width.get(first) ?? 0) + (width.get(second) ?? 0) - 0.05) return [name, 0] as const;
       const [before, after] = [free.get(first)?.end ?? 0, free.get(second)?.start ?? 0];
+      // The browser removes the space between some signs itself. For slanted signs, it can remove too much.
+      const both = (rest[signs.length + at] ?? 0) - han;
+      const removed = (width.get(first) ?? 0) + (width.get(second) ?? 0) - both;
+      if (removed > 0.05) return [name, Math.max(0, removed + GAP - before - after)] as const;
       const space = Math.min(closes(first) ? before : after, before + after) - GAP;
       return [name, -Math.min(0.5, Math.max(0, space))] as const;
     });

@@ -28,20 +28,23 @@ export class ReadingTime {
 
 interface Saver {
   time: ReadingTime;
+  /** Runs after each page turn. While it runs, the next turn belongs to the same quick series. */
   timer?: number;
   next?: { place: Place; progress: number };
   /** The last two places of this device. The core can still write the last one. */
   sent: Place[];
 }
 
-/** Saves the place shortly after the last page turn, and immediately when the app goes to the background. */
+/**
+ * Saves the place at once after a page turn. In a quick series of turns, it saves the first and the last one.
+ * A late save would be newer than the place of another device that the user read after this turn, and would replace it.
+ */
 export function useSavePlace(bookId: string) {
   const state = useRef<Saver>(null);
   state.current ??= { time: new ReadingTime(), sent: [] };
   const saver = state.current;
 
   const flush = () => {
-    clearTimeout(saver.timer);
     const { next } = saver;
     if (!next) return;
     saver.next = undefined;
@@ -60,6 +63,8 @@ export function useSavePlace(bookId: string) {
     return () => {
       document.removeEventListener("visibilitychange", change);
       window.removeEventListener("pagehide", flush);
+      clearTimeout(saver.timer);
+      saver.timer = undefined;
       flush();
     };
   }, [bookId]);
@@ -67,8 +72,12 @@ export function useSavePlace(bookId: string) {
   const save = (place: Place, progress: number) => {
     saver.time.tick();
     saver.next = { place, progress };
+    if (saver.timer === undefined) flush();
     clearTimeout(saver.timer);
-    saver.timer = window.setTimeout(flush, 800);
+    saver.timer = window.setTimeout(() => {
+      saver.timer = undefined;
+      flush();
+    }, 800);
   };
   const isOwn = (place: Place) => saver.sent.some((sent) => samePlace(sent, place));
   return { save, isOwn };
@@ -83,12 +92,20 @@ export class ChapterEnds {
   private last?: Position;
   /** The unit whose end the reader reached without its text: after a jump, or from the next unit. */
   private skipped?: number;
+  /** The units that ended before the content pack was known. */
+  private early: number[] = [];
 
   constructor(
     private readonly bookId: string,
     private readonly units: string[],
-    private readonly pack: Pack | null,
+    /** `null`: the book has no pack. Not set: not known yet. */
+    private pack?: Pack | null,
   ) {}
+
+  setPack(pack: Pack | null) {
+    this.pack = pack;
+    for (const index of this.early.splice(0)) this.finish(index);
+  }
 
   move(position: Position) {
     const before = this.last;
@@ -109,6 +126,10 @@ export class ChapterEnds {
   }
 
   private finish(index: number) {
+    if (this.pack === undefined) {
+      this.early.push(index);
+      return;
+    }
     const unit = this.units[index] ?? "";
     const chapter = this.pack?.chapters.find((item) => item.units[item.units.length - 1] === unit);
     // The cover and the contents page of a book with a pack are not chapters.

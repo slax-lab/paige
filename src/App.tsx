@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountNotices, SignIn } from "./account";
 import { call, on } from "./api";
 import type { AccountState, Place } from "./commands";
@@ -46,7 +46,8 @@ export function App() {
   }, []);
 
   // The back button of Android. The reader handles it while a book is open.
-  useEffect(() => {
+  // The listener changes together with the page. With `useEffect`, a fast second press still gets the old one.
+  useLayoutEffect(() => {
     if (reading) return;
     const back = (event: Event) => {
       if (closeTopDialog()) event.preventDefault();
