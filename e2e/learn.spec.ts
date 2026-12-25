@@ -294,3 +294,17 @@ test("the exercises of a chapter with one page stay reachable on the next page",
   await page.keyboard.press("ArrowLeft");
   await expect(passed).toHaveCount(0);
 });
+
+test("a new practice starts with its first exercise", async ({ page, device }) => {
+  const here = await device({ signedIn: true, packs });
+  const { bookId } = await start(here);
+  await here.call("learn.readChapter", { bookId, chapterId: "text/c1-1.xhtml" });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: "开始" }).click();
+  // The first answer is wrong, so this exercise becomes a weak point below the practice.
+  await page.getByRole("button", { name: "井边" }).click();
+  await page.getByRole("button", { name: "下一题" }).click();
+  await page.getByRole("button", { name: "再做一次" }).click();
+  await expect(page.getByRole("button", { name: "桥那边的菜园" })).toBeVisible();
+});
