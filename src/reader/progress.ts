@@ -6,6 +6,8 @@ import type { Position } from "./engine";
 /** A longer time without a page turn is a break. */
 const MAX_PAUSE = 180;
 
+export const samePlace = (a: Place | undefined, b: Place) => a?.unit === b.unit && a.start === b.start;
+
 /** Counts the seconds between page turns while the window is visible. */
 export class ReadingTime {
   private last = performance.now();
@@ -24,10 +26,18 @@ export class ReadingTime {
   }
 }
 
+interface Saver {
+  time: ReadingTime;
+  timer?: number;
+  next?: { place: Place; progress: number };
+  /** The last two places of this device. The core can still write the last one. */
+  sent: Place[];
+}
+
 /** Saves the place shortly after the last page turn, and immediately when the app goes to the background. */
 export function useSavePlace(bookId: string) {
-  const state = useRef<{ time: ReadingTime; timer?: number; next?: { place: Place; progress: number } }>(null);
-  state.current ??= { time: new ReadingTime() };
+  const state = useRef<Saver>(null);
+  state.current ??= { time: new ReadingTime(), sent: [] };
   const saver = state.current;
 
   const flush = () => {
@@ -35,6 +45,7 @@ export function useSavePlace(bookId: string) {
     const { next } = saver;
     if (!next) return;
     saver.next = undefined;
+    saver.sent = [...saver.sent.slice(-1), next.place];
     // The next page turn saves again, so an error here needs no message.
     call("book.savePlace", { id: bookId, ...next, seconds: saver.time.take() }).catch(() => undefined);
   };
@@ -53,12 +64,14 @@ export function useSavePlace(bookId: string) {
     };
   }, [bookId]);
 
-  return (place: Place, progress: number) => {
+  const save = (place: Place, progress: number) => {
     saver.time.tick();
     saver.next = { place, progress };
     clearTimeout(saver.timer);
     saver.timer = window.setTimeout(flush, 800);
   };
+  const isOwn = (place: Place) => saver.sent.some((sent) => samePlace(sent, place));
+  return { save, isOwn };
 }
 
 /**
