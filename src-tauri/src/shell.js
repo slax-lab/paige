@@ -1,7 +1,7 @@
 // Runs in the window before the interface. It connects the system to the `window` events of the interface:
 // - `paige:open-files`, detail `File[]`: files from the file manager, a drop or a share.
-// - `paige:volume`, detail "up" or "down": the volume keys of Android, only while the reader is open.
-//   The reader sets `document.documentElement.dataset.reading = "true"`.
+// - `paige:volume`, detail "up" or "down": the volume keys of Android, only while the reader shows a page
+//   and nothing is open over it. Then the reader sets `document.documentElement.dataset.reading = "true"`.
 // - `paige:back`: the back button of Android. The interface calls `preventDefault()` when it closes something.
 //   If not, the app goes to the background.
 (() => {

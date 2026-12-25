@@ -739,6 +739,7 @@
 }
 
 .reader-return,
+.reader-unsaved,
 .reader-toast {
   min-height: 34px;
   padding: 0 var(--gap-3);
@@ -756,7 +757,7 @@
 
 /* Two buttons and the page number do not fit next to each other on a phone. The name stays for screen readers. */
 @media (max-width: 719px) {
-  .reader-return:has(+ .learn-hint) {
+  .reader-return:has(+ button) {
     gap: 0;
     font-size: 0;
   }

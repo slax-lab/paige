@@ -752,3 +752,89 @@ test("the way back stays for some pages in scroll mode", async ({ page, device }
   await scroll(12, 0.5);
   await expect(back).toHaveCount(0);
 });
+
+test("the volume keys turn no page while something is open over the text", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const field = await writeNote(page, one);
+  const volume = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("paige:volume", { detail: "down" })));
+  // Without this value, Android gives the keys back to the system, and they change the volume.
+  const reading = () => page.evaluate(() => document.documentElement.dataset.reading);
+  const stays = async () => {
+    expect(await reading()).toBeUndefined();
+    const before = await foot(page).textContent();
+    await volume();
+    await page.waitForTimeout(200);
+    expect(await foot(page).textContent()).toBe(before);
+  };
+  await stays();
+  await expect(field).toBeVisible();
+  await page.getByRole("button", { name: "取消" }).click();
+  await showBars(page);
+  await page.getByRole("button", { name: "目录" }).click();
+  await expect(page.locator(".reader-panel")).toBeVisible();
+  await stays();
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await expect.poll(reading).toBe("true");
+  const before = await foot(page).textContent();
+  await volume();
+  await expect(foot(page)).not.toHaveText(before ?? "");
+});
+
+test("a note comes back in the next opening when the book closed without a save", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const field = await writeNote(page, one);
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  const notes = async () => (await one.call<{ highlights: { note: string }[] }>("notes.list", {})).highlights.map(({ note }) => note);
+  const offer = page.getByRole("button", { name: "继续写批注" });
+  await expect(field).toBeVisible();
+  await page.route("**/core/call/notes.saveHighlight", (route) => route.abort());
+  await back();
+  await back();
+  await expect(foot(page)).toHaveCount(0);
+  await page.unroute("**/core/call/notes.saveHighlight");
+  expect(await notes()).toEqual([]);
+
+  // The reader is on another page now. The note goes to its own text.
+  await openBook(page, one);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await offer.click();
+  await expect(field).toHaveValue("想了很久才写好的一段笔记");
+  await expect(page.locator(".reader-head")).toHaveText("狂人日记");
+  await expect(marks(page, "chosen").first()).toBeVisible();
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect.poll(notes).toEqual(["想了很久才写好的一段笔记"]);
+  await openBook(page, one);
+  await page.waitForTimeout(300);
+  await expect(offer).toHaveCount(0);
+});
+
+test("a note survives the end of the app, and Cancel discards it for good", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  const field = await writeNote(page, one);
+  const offer = page.getByRole("button", { name: "继续写批注" });
+  await expect.poll(async () => (await one.call<unknown[]>("notes.drafts", { bookId: await bookId(one) })).length).toBe(1);
+  // Nothing in the page runs any more.
+  await page.route("**/core/call/notes.saveHighlight", (route) => route.abort());
+  await page.goto("about:blank");
+  await openBook(page, one);
+  await offer.click();
+  await expect(field).toHaveValue("想了很久才写好的一段笔记");
+  await page.getByRole("button", { name: "取消" }).click();
+  await expect(field).toHaveCount(0);
+  await expect(offer).toHaveCount(0);
+  await expect.poll(() => bookId(one).then((id) => one.call("notes.drafts", { bookId: id }))).toEqual([]);
+});
+
+const bookId = async (device: Device) => (await device.call<{ id: string }[]>("library.list"))[0]?.id;
+
+test("the back button works while a book does not open", async ({ page, device }) => {
+  const one = await device({ signedIn: true });
+  await importBook(one, sampleBook());
+  await page.route("**/core/call/book.open", (route) => route.fulfill({ status: 400, json: { code: "badBook", message: "" } }));
+  await page.goto(one.url);
+  await page.getByText(/呐喊/).first().click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })))).toBe(false);
+  await expect(page.locator(".library")).toBeVisible();
+});
