@@ -106,6 +106,10 @@ function OpenBook(props: {
   /** The places before each jump. */
   const [history, setHistory] = useState<Place[]>([]);
   const [turnsAfterJump, setTurnsAfterJump] = useState(0);
+  /** The chapter before this one had one page, and the user just turned it. */
+  const [passed, setPassed] = useState<string>();
+  /** The chapter panel shows this unit and not the current one. */
+  const [reviewed, setReviewed] = useState<string>();
   const save = useSavePlace(bookId);
   const lastColor = useRef<HighlightColor>("yellow");
   const latest = useRef({ position, popup, panel, bars });
@@ -135,8 +139,12 @@ function OpenBook(props: {
   );
   const moved = useRef((_: Position) => {});
   moved.current = (next) => {
+    const before = position;
     setPosition(next);
     if (next.reason !== "layout") {
+      const short = next.reason === "turn" && before?.pages === 1 && before.atEnd && next.index === before.index + 1;
+      if (short) setPassed(detail.units[before.index]?.unit);
+      else if (next.index !== before?.index || next.page > 0) setPassed(undefined);
       setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
       const start = engine.current?.place(next.start);
       if (start) save(start, next.progress);
@@ -144,6 +152,10 @@ function OpenBook(props: {
     if (next.reason === "turn") setTurnsAfterJump((count) => count + 1);
     ends.move(next);
   };
+
+  useEffect(() => {
+    if (panel !== "chapter") setReviewed(undefined);
+  }, [panel]);
 
   /** The engine has its first place. */
   const started = useRef(false);
@@ -633,10 +645,14 @@ function OpenBook(props: {
             <ChapterHint
               pack={pack.data}
               unit={unit}
+              passed={passed}
               page={position.page}
               atEnd={position.atEnd}
               fresh={!history.length && !turnsAfterJump}
-              onOpen={() => setPanel("chapter")}
+              onOpen={(target) => {
+                setReviewed(target === unit ? undefined : target);
+                setPanel("chapter");
+              }}
             />
           )}
         </div>
@@ -738,7 +754,14 @@ function OpenBook(props: {
               )}
               {panel === "layout" && <LayoutPanel />}
               {panel === "ask" && <AskPanel bookId={bookId} place={asked} onGoTo={jump} />}
-              {panel === "chapter" && <ChapterPanel bookId={bookId} unit={unit} atEnd={position?.atEnd} onGoTo={jump} />}
+              {panel === "chapter" && (
+                <ChapterPanel
+                  bookId={bookId}
+                  unit={reviewed ?? unit}
+                  atEnd={reviewed !== undefined || position?.atEnd}
+                  onGoTo={jump}
+                />
+              )}
             </div>
           </aside>
         </>
