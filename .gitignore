@@ -17,3 +17,5 @@ node_modules/
 target/
 /test-results/
 /playwright-report/
+/dist-packages/
+/src-tauri/gen/schemas/

@@ -19,10 +19,14 @@ use tokio_stream::{Stream, StreamExt};
 use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
-/// The same policy as `src-tauri/tauri.conf.json`, so browser tests find violations.
-const POLICY: &str = "default-src 'self'; img-src 'self' data: blob: https:; font-src 'self' data: blob:; \
-    style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'self' blob:; \
-    base-uri 'none'; form-action 'none'";
+/// The app and the browser tests use the same policy, so browser tests find violations.
+fn policy() -> Result<HeaderValue, Box<dyn std::error::Error>> {
+    let config: Value = serde_json::from_str(include_str!("../../../src-tauri/tauri.conf.json"))?;
+    let policy = config["app"]["security"]["csp"]
+        .as_str()
+        .ok_or("the app has no policy")?;
+    Ok(HeaderValue::from_str(policy)?)
+}
 
 type Failure = (StatusCode, Json<Error>);
 
@@ -57,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/events", get(events))
         .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
         .with_state(app);
-    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
+    let policy = SetResponseHeaderLayer::overriding(header::CONTENT_SECURITY_POLICY, policy()?);
     let router = Router::new()
         .nest("/core", core)
         .fallback_service(ServeDir::new("dist"))
