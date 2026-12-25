@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" font-family="'Source Han Sans SC VF','Source Han Sans SC','Noto Sans CJK SC',sans-serif">
+<rect width="1200" height="1600" fill="#8f1d1a"/>
+<rect x="250" y="260" width="700" height="430" fill="#161212"/>
+<rect x="274" y="284" width="652" height="382" fill="none" stroke="#f4ece0" stroke-width="4"/>
+<text x="616" y="530" font-size="220" font-weight="800" letter-spacing="32" text-anchor="middle" fill="#f4ece0">呐喊</text>
+<text x="611" y="625" font-size="52" font-weight="500" letter-spacing="22" text-anchor="middle" fill="#f4ece0">鲁迅</text>
+</svg>

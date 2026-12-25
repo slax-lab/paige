@@ -35,7 +35,7 @@ test("imports many files and gives the reason for a bad one", async ({ page, dev
   await expect(books(page)).toHaveCount(2);
   const status = page.locator(".library-import");
   await expect(status).toContainText("1 个文件没有导入");
-  await expect(status).toContainText("照片.epub 这不是 EPUB 文件。");
+  await expect(status).toContainText("照片.epub 这不是 EPUB 文件，或者文件已损坏。");
   await status.getByRole("button", { name: "知道了" }).click();
   await expect(status).toHaveCount(0);
 });
@@ -171,31 +171,17 @@ test("a book whose file is on another device explains the wait", async ({ page, 
 test("the notes of all books are in one place and open the book", async ({ page, device }) => {
   const phone = await device({ signedIn: true });
   const [first, second] = [await add(phone, "呐喊"), await add(phone, "边城")];
-  const place = (quote: string) => ({ unit: "a.xhtml", start: 0, end: 4, quote });
-  const highlight = (id: string, bookId: string, quote: string, note: string, createdAt: number) => ({
-    id,
-    bookId,
-    place: place(quote),
-    color: "green",
-    note,
-    createdAt,
-  });
-  await page.route("**/core/call/notes.list", (route) =>
-    route.fulfill({
-      json: {
-        highlights: [
-          highlight("1", first.id, "从前有一只蜗牛", "想到了自己", 1000),
-          highlight("2", second.id, "它走得很慢", "", 2000),
-        ],
-        bookmarks: [{ id: "3", bookId: first.id, place: place("蜗牛"), title: "第一章", createdAt: 3000 }],
-      },
-    }),
-  );
+  const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };
+  const highlight = (bookId: string, note: string) =>
+    phone.call("notes.saveHighlight", { bookId, place, color: "green", note });
+  await highlight(first.id, "想到了自己");
+  await highlight(second.id, "");
+  await phone.call("notes.saveBookmark", { bookId: first.id, place, title: "第一章" });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "笔记", exact: true }).click();
   const notes = page.locator(".library-note");
   await expect(notes).toHaveCount(3);
-  await expect(notes.first()).toContainText("书签 · 第一章");
+  await expect(notes.filter({ hasText: "书签 · 第一章" })).toHaveCount(1);
   await page.getByRole("searchbox").fill("想到");
   await expect(notes).toHaveCount(1);
   await page.getByRole("searchbox").fill("");

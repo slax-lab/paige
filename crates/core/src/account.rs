@@ -33,7 +33,6 @@ pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
 }
 
 /// Asks with the trial quota of the account. The same contract as `ai::answer_locally`.
-#[allow(dead_code)] // The AI module removes this line.
 pub async fn ask_trial(_app: &App, _prompt: Prompt, _text: mpsc::Sender<String>) -> Result<String> {
     Err(Error::new("noTrial", "the trial does not exist yet"))
 }

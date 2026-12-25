@@ -1,31 +1,28 @@
 import { useSyncExternalStore } from "react";
 
+/** The theme of the whole app. It stays on this device. `system` follows the settings of the system. */
 export type Theme = "system" | "light" | "dark" | "eink";
 
-const names: Theme[] = ["system", "light", "dark", "eink"];
-const saved = localStorage.getItem("theme") as Theme;
-let theme: Theme = names.includes(saved) ? saved : "system";
+const themes: readonly string[] = ["system", "light", "dark", "eink"];
 const listeners = new Set<() => void>();
-// The test environment has no matchMedia.
-const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
+const saved = localStorage.getItem("theme");
+let theme: Theme = saved && themes.includes(saved) ? (saved as Theme) : "system";
 
-function show() {
-  document.documentElement.dataset.theme = theme === "system" ? (systemDark?.matches ? "dark" : "light") : theme;
+const dark = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+const monochrome = globalThis.matchMedia?.("(monochrome)");
+
+function apply() {
+  const system = monochrome?.matches ? "eink" : dark?.matches ? "dark" : "light";
+  const next = theme === "system" ? system : theme;
+  if (next === "light") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = next;
+  for (const listener of listeners) listener();
 }
 
-show();
-systemDark?.addEventListener("change", show);
-
-export function getTheme(): Theme {
-  return theme;
-}
-
-/** The theme stays on this device, because an e-ink device needs its own. */
 export function setTheme(next: Theme) {
   theme = next;
   localStorage.setItem("theme", next);
-  show();
-  for (const listener of listeners) listener();
+  apply();
 }
 
 function subscribe(listener: () => void) {
@@ -34,5 +31,9 @@ function subscribe(listener: () => void) {
 }
 
 export function useTheme(): Theme {
-  return useSyncExternalStore(subscribe, getTheme);
+  return useSyncExternalStore(subscribe, () => theme);
 }
+
+dark?.addEventListener("change", apply);
+monochrome?.addEventListener("change", apply);
+apply();

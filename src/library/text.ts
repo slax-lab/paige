@@ -114,9 +114,8 @@ const zh = {
   deleteCatalogText: "已经下载的书会留下。",
 
   errors: {
-    notEpub: "这不是 EPUB 文件。",
+    badBook: "这不是 EPUB 文件，或者文件已损坏。",
     drm: "这本书有版权保护，无法打开。",
-    damaged: "文件已损坏，无法打开。",
     tooLarge: "文件太大。一本书最大 200 MB。",
     signedOut: "请先登录。",
     storage: "无法保存。请检查设备的剩余空间。",
@@ -265,9 +264,8 @@ const en: typeof zh = {
   deleteCatalogText: "Books that you downloaded stay.",
 
   errors: {
-    notEpub: "This is not an EPUB file.",
+    badBook: "This is not an EPUB file, or the file is damaged.",
     drm: "This book is copy-protected and cannot be opened.",
-    damaged: "The file is damaged and cannot be opened.",
     tooLarge: "The file is too large. A book can have up to 200 MB.",
     signedOut: "Sign in first.",
     storage: "Could not save. Check the free space on this device.",
