@@ -13,7 +13,7 @@ mod source;
 #[cfg(test)]
 mod source_tests;
 
-pub use source::answer_locally;
+pub use source::{answer_locally, selected};
 
 /// What the AI module keeps in memory for one app.
 #[derive(Default)]

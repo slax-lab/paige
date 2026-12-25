@@ -7,4 +7,6 @@ pub struct StandIns {
     pub programs: Option<PathBuf>,
     /// The address of the Anthropic API.
     pub anthropic: Option<String>,
+    /// The devices on this computer find each other through this directory. They then use no public service.
+    pub network: Option<PathBuf>,
 }

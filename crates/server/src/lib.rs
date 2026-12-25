@@ -33,7 +33,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 
-pub use codes::Purpose;
+pub use codes::{CODE_PAUSE_MS, Purpose};
 use codes::{Codes, Limits};
 use db::{Caller, Db};
 pub use mail::Mail;
@@ -143,6 +143,8 @@ pub struct Options {
     pub upstream: Option<Upstream>,
     /// `true` behind a reverse proxy that sets `X-Forwarded-For`.
     pub behind_proxy: bool,
+    /// The time between two mails to one address. `CODE_PAUSE_MS`, or less in tests.
+    pub code_pause_ms: u64,
 }
 
 #[derive(Clone)]
@@ -241,7 +243,7 @@ impl Server {
     }
 
     async fn send_code(&self, email: String, purpose: Purpose) -> Result<(), Fault> {
-        let code = lock(&self.0.codes).create(&email, purpose, now_ms())?;
+        let code = lock(&self.0.codes).create(&email, purpose, self.0.options.code_pause_ms, now_ms())?;
         if self.0.options.mail.send(&email, purpose, &code).await.is_err() {
             // The error of the mail service can contain the address, so the log does not get it.
             eprintln!("the mail service refused a mail");

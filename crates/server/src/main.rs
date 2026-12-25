@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use paige_server::{Kind, Mail, Options, Server, Upstream};
+use paige_server::{CODE_PAUSE_MS, Kind, Mail, Options, Server, Upstream};
 
 type Fail = Box<dyn std::error::Error>;
 
@@ -46,10 +46,13 @@ async fn main() -> Result<(), Fail> {
     if upstream.is_none() {
         eprintln!("PAIGE_AI_TYPE is not set. There are no trial questions.");
     }
+    // Tests sign in many devices with one address. A server that sends real mail ignores this.
+    let pause = var("PAIGE_TEST_CODE_PAUSE_MS").filter(|_| matches!(mail, Mail::Terminal));
     let options = Options {
         mail,
         upstream,
         behind_proxy: var("PAIGE_BEHIND_PROXY").is_some_and(|value| value == "1"),
+        code_pause_ms: pause.map(|text| text.parse()).transpose()?.unwrap_or(CODE_PAUSE_MS),
     };
     let database = PathBuf::from(var("PAIGE_DATABASE").unwrap_or_else(|| "paige-server.db".into()));
     let server = Server::open(&database, options)?;

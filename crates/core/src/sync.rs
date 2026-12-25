@@ -1,22 +1,675 @@
+//! Sync between the approved devices of one account. See docs/spec.md section 6.
+//!
+//! Each device reads the new records of the other devices and merges them. It keeps a cursor per device.
+
+mod books;
+mod network;
+mod protocol;
+#[cfg(test)]
+mod tests;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};
+use iroh::{Endpoint, PublicKey};
+use paige_wire::DeviceInfo;
+use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, Semaphore, mpsc, watch};
+use tokio::task::JoinSet;
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 
-use crate::ai::Prompt;
-use crate::app::unknown;
-use crate::{App, Error, Result};
+use crate::account::{Session, lock, session_of};
+use crate::ai::{Prompt, answer_locally};
+use crate::app::{reply, unknown};
+use crate::store::{Cursor, now_ms};
+use crate::{AccountState, App, Error, Result, ai};
+use protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, read, read_reply, unexpected, write};
 
-pub async fn call(_app: &App, action: &str, _args: Value) -> Result<Value> {
-    Err(unknown(action))
+const INTERVAL: Duration = Duration::from_secs(30);
+const AFTER_WRITE: Duration = Duration::from_secs(2);
+/// The other device reads all new records before it answers.
+const CHANGED_LIMIT: Duration = Duration::from_secs(60);
+/// How long a question waits for the computers before it uses another way.
+const FIND_LIMIT: Duration = Duration::from_secs(4);
+/// A device that did not answer now does not get another try from a question in this time.
+const UNREACHABLE: Duration = Duration::from_secs(5);
+const MAX_ANSWERS: usize = 4;
+const LAST_SYNC: &str = "lastSyncAt";
+
+/// The same shape as `SyncState` in src/commands.ts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncState {
+    status: Status,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_sync_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_code: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Status {
+    #[default]
+    Idle,
+    Syncing,
+    Offline,
+    Pending,
+    Failed,
+}
+
+/// The connections of the open account to its other devices.
+pub struct Engine {
+    app: App,
+    endpoint: Endpoint,
+    local: Option<PathBuf>,
+    peers: Mutex<Vec<Arc<Peer>>>,
+    tasks: Mutex<JoinSet<()>>,
+    books: Notify,
+    answers: Semaphore,
+    progress: Mutex<Progress>,
+}
+
+#[derive(Default)]
+struct Progress {
+    busy: usize,
+    last_sync_at: Option<u64>,
+    /// A problem with the files of the books, for example a full disk.
+    book_error: Option<&'static str>,
+    sent: Option<SyncState>,
+}
+
+/// Another approved device.
+struct Peer {
+    info: DeviceInfo,
+    key: PublicKey,
+    connection: Mutex<Option<Connection>>,
+    /// Holds the time of the last failure. The lock keeps two tasks from connecting at the same time.
+    dial: tokio::sync::Mutex<Option<Instant>>,
+    pull: tokio::sync::Mutex<()>,
+    exchange: tokio::sync::Mutex<()>,
+    /// The result of the last exchange. `None` before the first one.
+    result: Mutex<Option<std::result::Result<(), &'static str>>>,
+}
+
+pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
+    match action {
+        "state" => reply(state(app)),
+        "now" => {
+            if let Some(session) = session_of(app) {
+                session.retry();
+            }
+            if let Some(engine) = engine(app) {
+                engine.endpoint.network_change().await;
+                let _busy = engine.busy();
+                engine.exchange_all().await;
+            }
+            reply(state(app))
+        }
+        _ => Err(unknown(action)),
+    }
+}
+
+fn engine(app: &App) -> Option<Arc<Engine>> {
+    lock(&session_of(app)?.engine).clone()
+}
+
+fn state(app: &App) -> SyncState {
+    if let Some(engine) = engine(app) {
+        return engine.state(&lock(&engine.progress));
+    }
+    let pending = matches!(app.account(), AccountState::SignedIn { approved: false, .. });
+    SyncState {
+        status: if pending { Status::Pending } else { Status::Idle },
+        last_sync_at: app.store().ok().and_then(|store| store.local(LAST_SYNC).ok().flatten()),
+        error_code: None,
+    }
 }
 
 /// The name of an approved computer that is online and has an AI source.
 #[allow(dead_code)] // The first caller removes this line.
-pub async fn computer_online(_app: &App) -> Option<String> {
-    None
+pub async fn computer_online(app: &App) -> Option<String> {
+    let (peer, _) = engine(app)?.find_computer().await?;
+    Some(peer.info.name.clone())
 }
 
 /// Asks an approved computer. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
+/// The name has the form "MacBook Pro · Claude". The code `noComputer` means that no computer got the question.
 #[allow(dead_code)] // The first caller removes this line.
-pub async fn ask_computer(_app: &App, _prompt: Prompt, _text: mpsc::Sender<String>) -> Result<String> {
-    Err(Error::new("noComputer", "no computer is online"))
+pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
+    let none = || Error::new("noComputer", "no computer is online");
+    let engine = engine(app).ok_or_else(none)?;
+    let (peer, connection) = engine.find_computer().await.ok_or_else(none)?;
+    let question = Request::Ask { prompt };
+    let mut receive = protocol::send(&connection, &question).await.map_err(|_| none())?;
+    // The end of this future drops `receive`. The computer sees this and stops the answer.
+    loop {
+        match read_reply(&mut receive).await? {
+            Reply::Text { text: piece } => {
+                if text.send(piece).await.is_err() {
+                    return Err(Error::new("stopped", "nobody waits for the answer"));
+                }
+            }
+            Reply::Done { name } => return Ok(format!("{} · {name}", peer.info.name)),
+            _ => return Err(unexpected()),
+        }
+    }
+}
+
+/// Runs the sync of one account until the account closes. A pending device waits here for the approval.
+pub async fn run(session: &Arc<Session>) {
+    let mut known = session.devices.subscribe();
+    if !known.borrow().approved {
+        session.app.emit("sync.changed", state(&session.app));
+    }
+    if known.wait_for(|known| known.approved).await.is_err() {
+        return;
+    }
+    let local = session.app.stand_ins().network.clone();
+    let endpoint = loop {
+        match network::open(session.key.clone(), local.as_deref()).await {
+            Ok(endpoint) => break endpoint,
+            Err(_) => sleep(INTERVAL).await,
+        }
+    };
+    let last_sync_at = session.app.store().and_then(|store| store.local(LAST_SYNC));
+    let engine = Arc::new(Engine {
+        app: session.app.clone(),
+        endpoint,
+        local,
+        peers: Mutex::default(),
+        tasks: Mutex::default(),
+        books: Notify::new(),
+        answers: Semaphore::new(MAX_ANSWERS),
+        progress: Mutex::new(Progress {
+            last_sync_at: last_sync_at.ok().flatten(),
+            ..Progress::default()
+        }),
+    });
+    *lock(&session.engine) = Some(engine.clone());
+    engine.update(|_| {});
+    tokio::join!(engine.schedule(session, known), engine.get_books());
+}
+
+impl Engine {
+    async fn schedule(self: &Arc<Self>, session: &Session, mut known: watch::Receiver<crate::account::Known>) {
+        let mut events = self.app.subscribe();
+        let mut tick = tokio::time::interval(INTERVAL);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut write_at = None;
+        known.mark_changed();
+        loop {
+            tokio::select! {
+                incoming = self.endpoint.accept() => match incoming {
+                    Some(incoming) => {
+                        let engine = self.clone();
+                        self.spawn(async move { engine.accept(incoming).await });
+                    }
+                    None => return,
+                },
+                event = events.recv() => {
+                    let local = match event {
+                        Ok(event) => event.name == "records.changed" && event.data["remote"] == false,
+                        // The lost events can contain a write.
+                        Err(_) => true,
+                    };
+                    if local {
+                        write_at.get_or_insert_with(|| Instant::now() + AFTER_WRITE);
+                    }
+                }
+                () = sleep_until(write_at.unwrap_or_else(Instant::now)), if write_at.is_some() => {
+                    write_at = None;
+                    self.start_exchange(&[0]);
+                }
+                _ = tick.tick() => self.start_exchange(&[0]),
+                changed = known.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    let devices = known.borrow_and_update().devices.clone();
+                    if self.use_devices(devices, &session.device_id) {
+                        // The other device gets the same list at almost the same time, so the first try can be too early.
+                        self.start_exchange(&[0, 1, 2, 4]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs a task that ends with this engine.
+    fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let mut tasks = lock(&self.tasks);
+        while tasks.try_join_next().is_some() {}
+        tasks.spawn(task);
+    }
+
+    /// Stops all work. `wait` waits until the other devices know about it.
+    pub async fn close(&self, wait: bool) {
+        lock(&self.tasks).abort_all();
+        let endpoint = self.endpoint.clone();
+        let close = tokio::spawn(async move {
+            let _ = timeout(Duration::from_secs(3), endpoint.close()).await;
+        });
+        if wait {
+            let _ = close.await;
+        }
+    }
+
+    // ---- The other devices ----
+
+    /// Keeps the connections of devices that are still approved, and closes the others. Returns `true` for a new device.
+    fn use_devices(&self, devices: Vec<DeviceInfo>, own_id: &str) -> bool {
+        let mut peers = lock(&self.peers);
+        let old = std::mem::take(&mut *peers);
+        let mut is_new = false;
+        for info in devices.into_iter().filter(|info| info.approved && info.id != own_id) {
+            let Ok(key) = info.key.parse::<PublicKey>() else {
+                continue;
+            };
+            match old.iter().find(|peer| peer.key == key && peer.info.id == info.id) {
+                Some(peer) => peers.push(peer.clone()),
+                None => {
+                    is_new = true;
+                    peers.push(Arc::new(Peer {
+                        info,
+                        key,
+                        connection: Mutex::default(),
+                        dial: tokio::sync::Mutex::default(),
+                        pull: tokio::sync::Mutex::default(),
+                        exchange: tokio::sync::Mutex::default(),
+                        result: Mutex::default(),
+                    }));
+                }
+            }
+        }
+        for peer in old {
+            if !peers.iter().any(|kept| Arc::ptr_eq(kept, &peer)) {
+                if let Some(connection) = lock(&peer.connection).take() {
+                    refuse(&connection);
+                }
+            }
+        }
+        drop(peers);
+        self.update(|_| {});
+        is_new
+    }
+
+    fn all(&self) -> Vec<Arc<Peer>> {
+        lock(&self.peers).clone()
+    }
+
+    pub fn is_connected(&self, device_id: &str) -> bool {
+        self.all()
+            .iter()
+            .any(|peer| peer.info.id == device_id && peer.live().is_some())
+    }
+
+    /// Uses a connection only while the device is in the list. Both sides call this, so both sides check.
+    fn adopt(self: &Arc<Self>, peer: &Arc<Peer>, connection: Connection) -> Result<()> {
+        // The lock of the list stays until the end, so a removal at the same time finds the connection.
+        let peers = lock(&self.peers);
+        if connection.remote_id() != peer.key || !peers.iter().any(|known| Arc::ptr_eq(known, peer)) {
+            refuse(&connection);
+            return Err(gone(()));
+        }
+        // Both devices can connect at the same time. Both connections then work until one device closes them.
+        *lock(&peer.connection) = Some(connection.clone());
+        let (engine, peer) = (self.clone(), peer.clone());
+        self.spawn(async move { engine.serve(peer, connection).await });
+        Ok(())
+    }
+
+    async fn accept(self: Arc<Self>, incoming: Incoming) {
+        let handshake = async { incoming.accept().ok()?.await.ok() };
+        let Ok(Some(connection)) = timeout(REPLY_LIMIT, handshake).await else {
+            return;
+        };
+        let peer = self.all().into_iter().find(|peer| peer.key == connection.remote_id());
+        match peer {
+            Some(peer) => {
+                let _ = self.adopt(&peer, connection);
+            }
+            None => refuse(&connection),
+        }
+    }
+
+    async fn connect(self: &Arc<Self>, peer: &Arc<Peer>) -> Result<Connection> {
+        let mut failed_at = peer.dial.lock().await;
+        if let Some(connection) = peer.live() {
+            return Ok(connection);
+        }
+        match network::connect(&self.endpoint, peer.key, self.local.as_deref()).await {
+            Ok(connection) => {
+                self.adopt(peer, connection.clone())?;
+                *failed_at = None;
+                Ok(connection)
+            }
+            Err(error) => {
+                *failed_at = Some(Instant::now());
+                Err(error)
+            }
+        }
+    }
+
+    // ---- Sync ----
+
+    /// Starts exchanges after these pauses in seconds. Stops when all devices are current.
+    fn start_exchange(self: &Arc<Self>, pauses: &'static [u64]) {
+        let engine = self.clone();
+        self.spawn(async move {
+            for pause in pauses {
+                sleep(Duration::from_secs(*pause)).await;
+                if engine.exchange_all().await {
+                    return;
+                }
+            }
+        });
+    }
+
+    /// Reads and sends the new records of all devices. Returns `true` if all of them are current.
+    async fn exchange_all(self: &Arc<Self>) -> bool {
+        let mut tasks = JoinSet::new();
+        for peer in self.all() {
+            let engine = self.clone();
+            tasks.spawn(async move { engine.exchange(&peer).await });
+        }
+        let mut good = true;
+        while let Some(result) = tasks.join_next().await {
+            good &= result.unwrap_or(false);
+        }
+        good
+    }
+
+    async fn exchange(self: &Arc<Self>, peer: &Arc<Peer>) -> bool {
+        let _one = peer.exchange.lock().await;
+        let result = async {
+            let connection = self.connect(peer).await?;
+            let (pulled, pushed) = tokio::join!(self.pull(peer, &connection), push(&connection));
+            pulled.and(pushed)
+        }
+        .await;
+        if result.is_ok() {
+            let now = now_ms();
+            if let Ok(store) = self.app.store() {
+                let _ = store.set_local(LAST_SYNC, &now);
+            }
+            self.update(|progress| progress.last_sync_at = Some(now));
+        }
+        *lock(&peer.result) = Some(result.as_ref().map(|_| ()).map_err(|error| error.code));
+        self.update(|_| {});
+        // The other device can have a file that was missing before.
+        self.books.notify_one();
+        result.is_ok()
+    }
+
+    /// Reads the new records of another device.
+    async fn pull(self: &Arc<Self>, peer: &Arc<Peer>, connection: &Connection) -> Result<()> {
+        let _one = peer.pull.lock().await;
+        let store = self.app.store()?;
+        let name = format!("cursor {}", peer.info.id);
+        let after = store.local::<Cursor>(&name)?;
+        let (mut reply, mut stream) = ask(connection, &Request::Records { after }, REPLY_LIMIT).await?;
+        let mut changed = false;
+        let mut busy = None;
+        loop {
+            let Reply::Records { page } = reply else {
+                return Err(unexpected());
+            };
+            if !page.records.is_empty() {
+                busy.get_or_insert_with(|| self.busy());
+                let (app, store, name) = (self.app.clone(), store.clone(), name.clone());
+                let merge = move || {
+                    let merged = app.merge(page.records)?;
+                    // The cursor comes after the records. After a crash between them, the same records come again.
+                    store.set_local(&name, &page.cursor)?;
+                    Ok::<_, Error>(!merged.is_empty())
+                };
+                changed |= tokio::task::spawn_blocking(merge).await.map_err(|_| stopped())??;
+            }
+            if !page.more {
+                break;
+            }
+            reply = quiet(REPLY_LIMIT, read_reply(&mut stream)).await??;
+        }
+        if changed {
+            self.books.notify_one();
+            // The third device can be connected to this device only.
+            for other in self.all() {
+                let Some(connection) = other.live().filter(|_| !Arc::ptr_eq(&other, peer)) else {
+                    continue;
+                };
+                self.spawn(async move {
+                    let _ = push(&connection).await;
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Gets missing books one after the other. The records do not wait for them.
+    async fn get_books(self: &Arc<Self>) {
+        loop {
+            self.books.notified().await;
+            let app = self.app.clone();
+            let missing = tokio::task::spawn_blocking(move || books::missing(&app)).await;
+            let mut error = None;
+            for file in missing.ok().and_then(Result::ok).unwrap_or_default() {
+                for peer in self.all() {
+                    let Some(connection) = peer.live() else {
+                        continue;
+                    };
+                    let _busy = self.busy();
+                    match books::download(&self.app, &connection, &file).await {
+                        Ok(()) => break,
+                        Err(problem) if matches!(problem.code, "deviceOffline" | "noBook") => {}
+                        Err(problem) => error = Some(problem.code),
+                    }
+                }
+            }
+            self.update(|progress| progress.book_error = error);
+        }
+    }
+
+    // ---- State ----
+
+    fn state(&self, progress: &Progress) -> SyncState {
+        let results: Vec<_> = self.all().iter().filter_map(|peer| *lock(&peer.result)).collect();
+        let failed = results
+            .iter()
+            .filter_map(|result| result.err())
+            .find(|code| *code != "deviceOffline")
+            .or(progress.book_error);
+        let status = if progress.busy > 0 {
+            Status::Syncing
+        } else if failed.is_some() {
+            Status::Failed
+        } else if !results.is_empty() && results.iter().all(|result| result.is_err()) {
+            Status::Offline
+        } else {
+            Status::Idle
+        };
+        SyncState {
+            status,
+            last_sync_at: progress.last_sync_at,
+            error_code: failed.filter(|_| status == Status::Failed),
+        }
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Progress)) {
+        let mut progress = lock(&self.progress);
+        change(&mut progress);
+        let state = self.state(&progress);
+        if progress.sent.as_ref() != Some(&state) {
+            progress.sent = Some(state.clone());
+            self.app.emit("sync.changed", state);
+        }
+    }
+
+    /// Shows the state "syncing" until the result drops.
+    fn busy(self: &Arc<Self>) -> Busy {
+        self.update(|progress| progress.busy += 1);
+        Busy(self.clone())
+    }
+
+    // ---- Answers to other devices ----
+
+    async fn serve(self: Arc<Self>, peer: Arc<Peer>, connection: Connection) {
+        // The requests end with the connection, so a removed device gets nothing more.
+        let mut requests = JoinSet::new();
+        loop {
+            tokio::select! {
+                stream = connection.accept_bi() => match stream {
+                    Ok((send, receive)) => {
+                        let (engine, peer, connection) = (self.clone(), peer.clone(), connection.clone());
+                        requests.spawn(async move { engine.answer(&peer, &connection, send, receive).await });
+                    }
+                    Err(_) => return,
+                },
+                Some(_) = requests.join_next() => {}
+            }
+        }
+    }
+
+    async fn answer(self: Arc<Self>, peer: &Arc<Peer>, connection: &Connection, send: SendStream, receive: RecvStream) {
+        let (mut send, mut receive) = (send, receive);
+        let request = timeout(REPLY_LIMIT, read(&mut receive)).await;
+        let result = match request {
+            Ok(Ok(request)) => self.handle(peer, connection, request, &mut send).await,
+            Ok(Err(error)) => Err(error),
+            Err(_) => return,
+        };
+        if let Err(error) = result {
+            let failed = Reply::Failed {
+                code: error.code.into(),
+            };
+            let _ = write(&mut send, &failed).await;
+        }
+        let _ = send.finish();
+    }
+
+    async fn handle(
+        self: &Arc<Self>,
+        peer: &Arc<Peer>,
+        connection: &Connection,
+        request: Request,
+        send: &mut SendStream,
+    ) -> Result<()> {
+        match request {
+            Request::Records { mut after } => loop {
+                let store = self.app.store()?;
+                let read = move || store.page(after.as_ref());
+                let page = tokio::task::spawn_blocking(read).await.map_err(|_| stopped())??;
+                let more = page.more;
+                after = page.cursor.clone();
+                write(send, &Reply::Records { page }).await?;
+                if !more {
+                    return Ok(());
+                }
+            },
+            Request::Changed => {
+                self.pull(peer, connection).await?;
+                write(send, &Reply::Done { name: String::new() }).await
+            }
+            Request::Book { file, offset } => books::send(&self.app, send, &file, offset).await,
+            Request::Status => {
+                let answers = ai::selected(&self.app)?.is_some();
+                write(send, &Reply::Status { answers }).await
+            }
+            Request::Ask { prompt } => self.answer_question(prompt, send).await,
+        }
+    }
+
+    async fn answer_question(&self, prompt: Prompt, send: &mut SendStream) -> Result<()> {
+        if !self.app.config().computer {
+            return Err(Error::new("noSource", "only a computer answers"));
+        }
+        let _one = self
+            .answers
+            .try_acquire()
+            .map_err(|_| Error::new("busy", "this computer answers other questions"))?;
+        let stop = send.stopped();
+        let (text, mut pieces) = mpsc::channel(16);
+        let work = async {
+            let forward = async {
+                while let Some(text) = pieces.recv().await {
+                    write(send, &Reply::Text { text }).await?;
+                }
+                Ok::<_, Error>(())
+            };
+            let (name, sent) = tokio::join!(answer_locally(&self.app, prompt, text), forward);
+            sent?;
+            write(send, &Reply::Done { name: name? }).await
+        };
+        tokio::select! {
+            result = work => result,
+            // The other device does not wait any more. This also stops the model.
+            _ = stop => Ok(()),
+        }
+    }
+
+    /// Finds the first computer that answers now.
+    async fn find_computer(self: &Arc<Self>) -> Option<(Arc<Peer>, Connection)> {
+        let mut tasks = JoinSet::new();
+        for peer in self.all().into_iter().filter(|peer| peer.info.computer) {
+            let engine = self.clone();
+            tasks.spawn(async move {
+                if peer.live().is_none() {
+                    // A user waits, so do not wait for a device that was unreachable a moment ago.
+                    let failed_at = *peer.dial.lock().await;
+                    if failed_at.is_some_and(|time| time.elapsed() < UNREACHABLE) {
+                        return None;
+                    }
+                }
+                let connection = engine.connect(&peer).await.ok()?;
+                let (reply, _) = ask(&connection, &Request::Status, FIND_LIMIT).await.ok()?;
+                matches!(reply, Reply::Status { answers: true }).then_some((peer, connection))
+            });
+        }
+        let first = async {
+            while let Some(result) = tasks.join_next().await {
+                if let Ok(Some(found)) = result {
+                    return Some(found);
+                }
+            }
+            None
+        };
+        timeout(FIND_LIMIT, first).await.ok().flatten()
+    }
+}
+
+struct Busy(Arc<Engine>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.update(|progress| progress.busy -= 1);
+    }
+}
+
+impl Peer {
+    fn live(&self) -> Option<Connection> {
+        lock(&self.connection)
+            .clone()
+            .filter(|connection| connection.close_reason().is_none())
+    }
+}
+
+/// Tells another device to read the new records of this one, and waits until it has them.
+async fn push(connection: &Connection) -> Result<()> {
+    let mut receive = protocol::send(connection, &Request::Changed).await?;
+    match quiet(CHANGED_LIMIT, read_reply(&mut receive)).await?? {
+        Reply::Done { .. } => Ok(()),
+        _ => Err(unexpected()),
+    }
+}
+
+/// The device is not in the list of this account.
+fn refuse(connection: &Connection) {
+    connection.close(403u32.into(), b"not approved");
+}
+
+fn stopped() -> Error {
+    Error::new("storage", "the work on the records stopped")
 }

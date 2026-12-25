@@ -6,12 +6,14 @@ publish.workspace = true
 
 [dependencies]
 base64 = "0.23"
-getrandom = "0.4"
+getrandom.workspace = true
+iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem"] }
+paige-wire.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.11"
+sha2.workspace = true
 tempfile = "3"
 thiserror.workspace = true
 tokio.workspace = true
@@ -28,4 +30,6 @@ rustix = { version = "1", features = ["process"] }
 
 [dev-dependencies]
 axum.workspace = true
+paige-server.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+tokio-stream = "0.1"

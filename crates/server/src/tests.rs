@@ -34,6 +34,7 @@ async fn start(upstream: Option<Upstream>) -> Test {
         mail: Mail::Terminal,
         upstream,
         behind_proxy: true,
+        code_pause_ms: CODE_PAUSE_MS,
     };
     let server = Server::open(&data.path().join("test.db"), options).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -67,7 +68,7 @@ impl Test {
     fn code(&self, email: &str, purpose: Purpose) -> String {
         let mut codes = lock(&self.server.0.codes);
         codes.forget(email);
-        codes.create(email, purpose, now_ms()).unwrap()
+        codes.create(email, purpose, CODE_PAUSE_MS, now_ms()).unwrap()
     }
 
     async fn request(&self, email: &str, code: &str, computer: bool, key: &SecretKey) -> SignInRequest {
