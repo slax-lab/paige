@@ -662,7 +662,7 @@
 }
 
 /* Between the page number and the percentage, so it covers no text. */
-.reader-return,
+.reader-center,
 .reader-toast {
   position: absolute;
   bottom: calc(4px + env(safe-area-inset-bottom));
@@ -672,16 +672,34 @@
   align-items: center;
   gap: var(--gap-2);
   max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+}
+
+.reader-return,
+.reader-toast {
   min-height: 34px;
   padding: 0 var(--gap-3);
   border-radius: 99px;
   box-shadow: var(--shadow);
   font-size: var(--text-small);
   white-space: nowrap;
-  transform: translateX(-50%);
 }
 
-.reader-stage[data-bars] .reader-return {
+.reader-return {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+/* Two buttons and the page number do not fit next to each other on a phone. The name stays for screen readers. */
+@media (max-width: 719px) {
+  .reader-return:has(+ .learn-hint) {
+    gap: 0;
+    font-size: 0;
+  }
+}
+
+.reader-stage[data-bars] .reader-center {
   bottom: calc(150px + env(safe-area-inset-bottom));
 }
 

@@ -1,4 +1,4 @@
-import type { Pack } from "../src/commands";
+import type { BookLearning, Pack } from "../src/commands";
 import { type Device, expect, test } from "./device";
 
 const packs = "tests/fixtures/packs";
@@ -82,7 +82,10 @@ test("the panel of a chapter shows the recap, the ideas and the exercises", asyn
   await page.getByRole("button", { name: "本章" }).click();
   const panel = page.locator(".learn-chapter");
   await expect(panel).toContainText("雨后的清早，蜗牛离开墙根");
-  await expect(panel).toContainText("弯而不断");
+  // The ideas tell what happens in the chapter, so the user must open them before the chapter is read.
+  await expect(panel.getByText("弯而不断")).toBeHidden();
+  await panel.getByText("先看要点").click();
+  await expect(panel.getByText("弯而不断")).toBeVisible();
   await expect(panel).toContainText("读完这一章再做题，一共 3 道。");
   await panel.getByRole("button", { name: "现在就做" }).click();
   await panel.getByRole("button", { name: "缩进壳里等" }).click();
@@ -121,4 +124,66 @@ test("a shelf without packs has a quiet learning page", async ({ page, device })
   await expect(page.getByText("问过的问题会留在这里。")).toBeVisible();
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   expect(fits).toBe(true);
+});
+
+test("the recap waits before a chapter, the ideas and the exercises wait after it", async ({ page, device }) => {
+  const here = await device({ signedIn: true, packs: "packs" });
+  const { bookId, pack } = await start(here);
+  const [chapter, after] = pack.chapters.slice(5, 7);
+  if (!chapter || !after) throw new Error("the pack is too short");
+  const place = { unit: chapter.units[0] ?? "", start: 0, end: 0, quote: "" };
+  await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
+  await page.goto(here.url);
+  await page.getByText("呐喊").first().click();
+  await expect(page.locator(".reader-head")).toHaveText(chapter.title);
+
+  // The reader shows a button, not the panel, and the button leaves when the user reads on.
+  const recap = page.getByRole("button", { name: "前情提要" });
+  const end = page.getByRole("button", { name: "要点和练习" });
+  const panel = page.locator(".learn-chapter");
+  await expect(recap).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await recap.click();
+  await expect(panel.locator("section").first()).toContainText(chapter.recap);
+  await expect(panel.getByText(chapter.ideas[0]?.title ?? "")).toBeHidden();
+  await page.getByRole("button", { name: "关闭" }).click();
+  await page.keyboard.press("ArrowRight");
+  await expect(recap).toHaveCount(0);
+  await expect(end).toHaveCount(0);
+
+  // The last page of the chapter.
+  const foot = page.locator(".reader-foot");
+  for (let turns = 0; turns < 60 && !(await end.isVisible()); turns++) {
+    const old = await foot.textContent();
+    await page.keyboard.press("ArrowRight");
+    await expect(foot).not.toHaveText(old ?? "");
+  }
+  await expect(page.locator(".reader-head")).toHaveText(chapter.title);
+  await end.click();
+  await expect(panel.locator("section").first()).toContainText(chapter.ideas[0]?.title ?? "none");
+  await expect(panel.locator("section").first()).toBeVisible();
+
+  // All exercises of the chapter, the first option each time.
+  await panel.getByRole("button", { name: /^做题，一共 \d 道$/ }).click();
+  for (;;) {
+    const show = panel.getByRole("button", { name: "看参考答案" });
+    if (await show.isVisible()) {
+      await show.click();
+      await panel.getByRole("button", { name: "答对了" }).click();
+    } else await panel.locator(".learn-options button").first().click();
+    await panel.getByRole("button", { name: "下一题" }).click();
+    if (await panel.getByText(/^做完了 \d+ 道/).isVisible()) break;
+  }
+  const overview = await here.call<BookLearning[]>("learn.overview");
+  const rings = overview.find((book) => book.bookId === bookId)?.chapters.filter((item) => item.ringDone);
+  expect(rings?.map((item) => item.id)).toEqual([chapter.id]);
+
+  // The next chapter starts with its own recap.
+  await panel.getByRole("button", { name: "做完了" }).click();
+  await page.getByRole("button", { name: "关闭" }).click();
+  await expect(async () => {
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator(".reader-head")).toHaveText(after.title, { timeout: 500 });
+  }).toPass();
+  await expect(recap).toBeVisible();
 });

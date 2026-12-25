@@ -1,69 +1,101 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { call } from "../api";
-import type { Exercise, Place } from "../commands";
+import type { Chapter, Exercise, Pack, Place } from "../commands";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { Exercises } from "./Exercises";
 import { Loaded } from "./parts";
 import { texts } from "./text";
 
-/** The recap, the key ideas and the exercises of the chapter that contains `unit`. */
-export function ChapterPanel(props: { bookId: string; unit: string; onGoTo: (place: Place) => void }) {
+/**
+ * A quiet button in the reader. It offers the recap before a chapter, and the ideas and the exercises after it.
+ * `fresh` means that the user did not turn a page since the book opened.
+ */
+export function ChapterHint(props: {
+  pack?: Pack | null;
+  unit: string;
+  page: number;
+  atEnd: boolean;
+  fresh: boolean;
+  onOpen: () => void;
+}) {
+  const text = useText(texts);
+  const { unit } = props;
+  const chapter = props.pack?.chapters.find((item) => item.units.includes(unit));
+  if (!chapter) return null;
+  const ended = props.atEnd && chapter.units.at(-1) === unit;
+  const starts = props.fresh || (props.page === 0 && chapter.units[0] === unit);
+  if (!ended && !(starts && chapter.recap)) return null;
+  return (
+    <button type="button" className="learn-hint" onClick={props.onOpen}>
+      {ended ? text.chapterEnd : text.recap}
+    </button>
+  );
+}
+
+/**
+ * The recap, the key ideas and the exercises of the chapter that contains `unit`.
+ * `atEnd` means that the end of the unit is on the page.
+ */
+export function ChapterPanel(props: {
+  bookId: string;
+  unit: string;
+  atEnd?: boolean;
+  onGoTo: (place: Place) => void;
+}) {
   const text = useText(texts);
   const { bookId, unit, onGoTo } = props;
   const chapter = useData(
     async () => {
-      const pack = await call("learn.pack", { bookId });
+      const [pack, overview] = await Promise.all([call("learn.pack", { bookId }), call("learn.overview")]);
       const found = pack?.chapters.find((item) => item.units.includes(unit));
       const exercises = found ? await call("learn.exercises", { bookId, chapterId: found.id }) : [];
-      return { hasPack: !!pack, chapter: found, exercises };
+      const book = overview.find((item) => item.bookId === bookId);
+      const state = book?.chapters.find((item) => item.id === found?.id);
+      return { hasPack: !!pack, chapter: found, exercises, read: !!state?.read, answered: state?.answered ?? 0 };
     },
-    ["book"],
+    ["book", "chapter", "attempt"],
     [bookId, unit],
   );
+  // The panel makes the page smaller, so the end can leave the page. The user has read it.
+  const ended = useRef(new Set<string>());
+  if (props.atEnd) ended.current.add(unit);
   return (
     <div className="learn-chapter">
       <Loaded from={chapter}>
-        {({ hasPack, chapter, exercises }) => {
+        {({ hasPack, chapter, exercises, read, answered }) => {
           if (!chapter) return <p className="muted">{hasPack ? text.noChapter : text.noPack}</p>;
+          const finished = read || ended.current.has(chapter.units.at(-1) ?? "");
+          const recap = chapter.recap && (
+            <section key="recap">
+              <h3>{text.recap}</h3>
+              <p className="learn-prose">{chapter.recap}</p>
+            </section>
+          );
           return (
             <>
-              {chapter.recap && (
-                <section>
-                  <h3>{text.recap}</h3>
-                  <p className="learn-prose">{chapter.recap}</p>
-                </section>
-              )}
-              <section>
+              {!finished && recap}
+              <section key="ideas">
                 <h3>{text.ideas}</h3>
-                <ul className="learn-list">
-                  {chapter.ideas.map((idea) => (
-                    <li key={idea.title} className="learn-idea">
-                      <strong>{idea.title}</strong>
-                      <p className="learn-prose">{idea.text}</p>
-                      {idea.place && (
-                        <button
-                          type="button"
-                          className="learn-quote"
-                          title={text.goTo}
-                          onClick={() => idea.place && onGoTo(idea.place)}
-                        >
-                          {idea.place.quote}
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                {finished ? (
+                  <Ideas ideas={chapter.ideas} onGoTo={onGoTo} />
+                ) : (
+                  <details>
+                    <summary>{text.ideasEarly}</summary>
+                    <Ideas ideas={chapter.ideas} onGoTo={onGoTo} />
+                  </details>
+                )}
               </section>
               {exercises.length > 0 && (
                 <ChapterExercises
                   key={chapter.id}
-                  bookId={bookId}
-                  chapterId={chapter.id}
                   exercises={exercises}
+                  finished={finished}
+                  answered={answered}
                   onGoTo={onGoTo}
                 />
               )}
+              {finished && recap}
             </>
           );
         }}
@@ -72,26 +104,34 @@ export function ChapterPanel(props: { bookId: string; unit: string; onGoTo: (pla
   );
 }
 
+function Ideas(props: { ideas: Chapter["ideas"]; onGoTo: (place: Place) => void }) {
+  const text = useText(texts);
+  return (
+    <ul className="learn-list">
+      {props.ideas.map(({ title, text: explanation, place }) => (
+        <li key={title}>
+          <strong>{title}</strong>
+          <p className="learn-prose">{explanation}</p>
+          {place && (
+            <button type="button" className="learn-quote" title={text.goTo} onClick={() => props.onGoTo(place)}>
+              {place.quote}
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function ChapterExercises(props: {
-  bookId: string;
-  chapterId: string;
   exercises: Exercise[];
+  finished: boolean;
+  answered: number;
   onGoTo: (place: Place) => void;
 }) {
   const text = useText(texts);
-  const { bookId, chapterId, exercises } = props;
+  const { exercises, finished, answered } = props;
   const [open, setOpen] = useState(false);
-  const state = useData(
-    async () => {
-      const books = await call("learn.overview");
-      const book = books.find((item) => item.bookId === bookId);
-      return book?.chapters.find((item) => item.id === chapterId) ?? null;
-    },
-    ["chapter", "attempt"],
-    [bookId, chapterId],
-  );
-  const read = state.data?.read ?? false;
-  const answered = state.data?.answered ?? 0;
   return (
     <section>
       <h3>{text.exercises}</h3>
@@ -99,11 +139,11 @@ function ChapterExercises(props: {
         <Exercises exercises={exercises} onGoTo={props.onGoTo} onClose={() => setOpen(false)} />
       ) : (
         <div className="learn-row">
-          {!read && !answered && <p className="muted">{text.exercisesLater(exercises.length)}</p>}
-          <button type="button" className={read && !answered ? "primary" : undefined} onClick={() => setOpen(true)}>
+          {!finished && !answered && <p className="muted">{text.exercisesLater(exercises.length)}</p>}
+          <button type="button" className={finished && !answered ? "primary" : undefined} onClick={() => setOpen(true)}>
             {answered >= exercises.length
               ? text.exercisesAgain
-              : read || answered
+              : finished || answered
                 ? text.exercisesStart(exercises.length)
                 : text.exercisesNow}
           </button>
