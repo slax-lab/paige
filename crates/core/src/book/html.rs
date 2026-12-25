@@ -527,6 +527,8 @@ pub struct Unit {
     pub text: String,
     /// The UTF-16 length of `text`.
     pub length: u32,
+    /// From this UTF-16 offset to the end of the file, there is nothing to see.
+    pub end: u32,
     /// The UTF-16 offsets of the elements with an ID.
     pub anchors: HashMap<String, u32>,
     /// The UTF-16 offsets where a block starts or ends. A search does not join words over them.
@@ -1234,12 +1236,18 @@ fn read_text(unit: &mut Unit) {
         if let Data::Text(text) = &tree.0[node].data {
             unit.length += text.encode_utf16().count() as u32;
             unit.text.push_str(text);
+            if !text.trim().is_empty() {
+                unit.end = unit.length;
+            }
             continue;
         }
         if let Some((name, _)) = tree.name(node) {
             if is_block(name) || name == "br" {
                 unit.mark_break();
                 steps.push(Step::Break);
+            }
+            if matches!(name, "img" | "svg" | "math") {
+                unit.end = unit.length + 1;
             }
             if let Some(id) = tree.attribute(node, "id").and_then(|id| id.strip_prefix("b-")) {
                 unit.anchors.entry(id.to_string()).or_insert(unit.length);

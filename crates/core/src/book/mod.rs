@@ -368,7 +368,14 @@ impl BookFile {
                 .iter()
                 .position(|item| item.eq_ignore_ascii_case(path))
         })?;
-        let start = fragment.and_then(|fragment| self.units[index].anchors.get(fragment.trim()).copied());
+        let unit = &self.units[index];
+        let start = fragment.and_then(|fragment| unit.anchors.get(fragment.trim()).copied());
+        // Some makers cut a book in the wrong place: the mark of a chapter is the last thing in the file before it.
+        if let Some(next) = self.package.spine.get(index + 1)
+            && start.is_some_and(|start| start > 0 && start >= unit.end)
+        {
+            return Some((self.package.relative(next), 0));
+        }
         Some((self.package.relative(&self.package.spine[index]), start.unwrap_or(0)))
     }
 

@@ -635,6 +635,47 @@ async fn returns_a_clean_unit() {
     assert_eq!(missing.unwrap_err().code, "notFound");
 }
 
+/// Some makers cut a book into files of one size, so the mark of a chapter can be the last thing in the file before it.
+#[tokio::test]
+async fn a_link_to_the_empty_end_of_a_file_opens_the_next_file() {
+    let (_dir, app) = app();
+    let contents = b"<a href='b.xhtml#two'>2</a><a href='b.xhtml#one'>1</a><a href='b.xhtml#cut'>c</a>\
+        <a href='c.xhtml#p'>p</a><a href='c.xhtml#end'>e</a>";
+    let files: [(&str, &[u8]); 3] = [
+        ("a.xhtml", contents),
+        (
+            "b.xhtml",
+            b"<p>First</p><p id='one'>last</p><hr/><p><a id='two'> </a></p> <p id='cut'/>\n",
+        ),
+        (
+            "c.xhtml",
+            b"<h2>Two</h2><p id='p'><img src='p.png'/></p><p id='end'></p>",
+        ),
+    ];
+    let id = import(&app, book(&files)).await;
+    let unit = app
+        .call("book.unit", json!({ "id": id, "unit": "a.xhtml" }))
+        .await
+        .unwrap();
+    let html = unit["html"].as_str().unwrap();
+    let targets: Vec<&str> = html
+        .split("data-unit=")
+        .skip(1)
+        .filter_map(|part| part.split('>').next())
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            r#""c.xhtml" data-start="0""#,
+            r#""b.xhtml" data-start="5""#,
+            r#""c.xhtml" data-start="0""#,
+            // A picture has no text, but there is something to see.
+            r#""c.xhtml" data-start="3""#,
+            r#""c.xhtml" data-start="3""#,
+        ]
+    );
+}
+
 #[tokio::test]
 async fn resources_are_only_pictures_and_fonts_of_the_book() {
     let (_dir, app) = app();
