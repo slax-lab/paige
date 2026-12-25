@@ -5,6 +5,7 @@ import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { useLanguage, useText } from "../ui/text";
 import { leave } from "./end";
 import { CodeInput, ErrorText, Resend } from "./fields";
+import { hasNoApprover } from "./Notices";
 import { errorText, texts } from "./text";
 import { useAction } from "./useAction";
 
@@ -226,8 +227,8 @@ function Devices(props: { devices?: Device[]; error?: CallError; approved: boole
   return (
     <section>
       <h2>{text.devices}</h2>
-      {!approved && <p>{text.waitingText}</p>}
-      {!approved && <p className="small muted">{text.waitingLost}</p>}
+      {!approved && <p>{hasNoApprover(devices) ? text.waitingAlone : text.waitingText}</p>}
+      {!approved && !hasNoApprover(devices) && <p className="small muted">{text.waitingLost}</p>}
       {approved && !canApprove && devices?.some((device) => !device.approved) && <p>{text.approveOnComputer}</p>}
       {!devices && !props.error && <p className="muted">{text.loading}</p>}
       {!devices && props.error && (

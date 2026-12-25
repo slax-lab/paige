@@ -14,6 +14,7 @@ const MAX_PER_DAY: usize = 30;
 /// More entries than this are an attack. The server then refuses new ones until the old ones end.
 const MAX_ENTRIES: usize = 100_000;
 
+/// What the mail says about the code.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Purpose {
     SignIn,
@@ -22,50 +23,55 @@ pub enum Purpose {
 
 struct Code {
     code: String,
-    purpose: Purpose,
     sent_at: u64,
     tries: u32,
 }
 
+/// Each code belongs to an address and to the device that asked for it. A stranger who asks for a code for the same
+/// address gets a code of their own, so the stranger cannot use up the tries of the owner.
 #[derive(Default)]
 pub struct Codes {
-    codes: HashMap<String, Code>,
+    codes: HashMap<(String, String), Code>,
     sent: Limits,
 }
 
+fn entry(email: &str, device: &str) -> (String, String) {
+    (email.into(), device.into())
+}
+
 impl Codes {
-    /// Makes a new code. The old code of this address stops working.
-    pub fn create(&mut self, email: &str, purpose: Purpose, pause: u64, now: u64) -> Result<String, Fault> {
+    /// Makes a new code. The old code of this device stops working.
+    pub fn create(&mut self, email: &str, device: &str, pause: u64, now: u64) -> Result<String, Fault> {
         self.codes.retain(|_, code| now < code.sent_at + LIFE_MS);
-        if let Some(last) = self.codes.get(email).filter(|code| now < code.sent_at + pause) {
-            // `TOO_SOON` tells the user to take the last code, so that code must still work.
-            let works = last.tries < MAX_TRIES && last.purpose == purpose;
+        // The pause is for the address, because it protects the mailbox.
+        let is_early = |((to, _), code): (&(String, String), &Code)| to == email && now < code.sent_at + pause;
+        if self.codes.iter().any(is_early) {
+            // `TOO_SOON` sends the user to the last mail, so the code of this device must still work.
+            let own = self.codes.get(&entry(email, device));
+            let works = own.is_some_and(|code| code.tries < MAX_TRIES);
             return Err(if works { Fault::TOO_SOON } else { Fault::NOT_YET });
         }
         if self.codes.len() >= MAX_ENTRIES || !self.sent.allow(email, MAX_PER_DAY, DAY_MS, now) {
             return Err(Fault::TOO_MANY);
         }
         let code = random_code();
-        let entry = Code {
+        let new = Code {
             code: code.clone(),
-            purpose,
             sent_at: now,
             tries: 0,
         };
-        self.codes.insert(email.into(), entry);
+        self.codes.insert(entry(email, device), new);
         Ok(code)
     }
 
-    /// The mail did not leave, so the user can try again at once.
-    pub fn forget(&mut self, email: &str) {
-        self.codes.remove(email);
+    /// The user does not need to wait because of this code, for example when its mail did not leave.
+    pub fn forget(&mut self, email: &str, device: &str) {
+        self.codes.remove(&entry(email, device));
     }
 
     /// Checks a code. A correct code works once.
-    pub fn check(&mut self, email: &str, purpose: Purpose, code: &str, now: u64) -> Result<(), Fault> {
-        let Some(entry) = self.codes.get_mut(email).filter(|entry| entry.purpose == purpose) else {
-            return Err(Fault::CODE_EXPIRED);
-        };
+    pub fn check(&mut self, email: &str, device: &str, code: &str, now: u64) -> Result<(), Fault> {
+        let entry = self.codes.get_mut(&entry(email, device)).ok_or(Fault::CODE_EXPIRED)?;
         if now >= entry.sent_at + LIFE_MS || entry.tries >= MAX_TRIES {
             return Err(Fault::CODE_EXPIRED);
         }
@@ -123,97 +129,94 @@ mod tests {
     use super::*;
 
     const EMAIL: &str = "a@example.com";
+    const DEVICE: &str = "device";
 
     #[test]
     fn a_code_works_once() {
         let mut codes = Codes::default();
-        let code = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
+        let code = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
         assert_eq!(code.len(), 6);
-        assert_eq!(codes.check(EMAIL, Purpose::SignIn, &code, 1), Ok(()));
-        assert_eq!(codes.check(EMAIL, Purpose::SignIn, &code, 2), Err(Fault::CODE_EXPIRED));
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, 1), Ok(()));
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, 2), Err(Fault::CODE_EXPIRED));
     }
 
     #[test]
     fn a_code_ends_after_ten_minutes() {
         let mut codes = Codes::default();
-        let code = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
-        assert_eq!(
-            codes.check(EMAIL, Purpose::SignIn, &code, LIFE_MS),
-            Err(Fault::CODE_EXPIRED)
-        );
-        assert_eq!(codes.check(EMAIL, Purpose::SignIn, &code, LIFE_MS - 1), Ok(()));
+        let code = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, LIFE_MS), Err(Fault::CODE_EXPIRED));
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, LIFE_MS - 1), Ok(()));
     }
 
     #[test]
     fn five_wrong_tries_end_a_code() {
         let mut codes = Codes::default();
-        let code = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
+        let code = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
         let wrong = if code == "000000" { "000001" } else { "000000" };
         for _ in 0..4 {
-            assert_eq!(codes.check(EMAIL, Purpose::SignIn, wrong, 1), Err(Fault::WRONG_CODE));
+            assert_eq!(codes.check(EMAIL, DEVICE, wrong, 1), Err(Fault::WRONG_CODE));
         }
-        assert_eq!(codes.check(EMAIL, Purpose::SignIn, wrong, 1), Err(Fault::CODE_EXPIRED));
-        assert_eq!(codes.check(EMAIL, Purpose::SignIn, &code, 1), Err(Fault::CODE_EXPIRED));
+        assert_eq!(codes.check(EMAIL, DEVICE, wrong, 1), Err(Fault::CODE_EXPIRED));
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, 1), Err(Fault::CODE_EXPIRED));
     }
 
     #[test]
     fn a_second_code_needs_a_pause_and_replaces_the_first() {
         let mut codes = Codes::default();
-        let first = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
+        let first = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
         assert_eq!(
-            codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, PAUSE_MS - 1),
+            codes.create(EMAIL, DEVICE, PAUSE_MS, PAUSE_MS - 1),
             Err(Fault::TOO_SOON)
         );
-        assert!(codes.create("b@example.com", Purpose::SignIn, PAUSE_MS, 1).is_ok());
-        let second = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, PAUSE_MS).unwrap();
+        assert!(codes.create("b@example.com", DEVICE, PAUSE_MS, 1).is_ok());
+        let second = codes.create(EMAIL, DEVICE, PAUSE_MS, PAUSE_MS).unwrap();
         if first != second {
-            assert_eq!(
-                codes.check(EMAIL, Purpose::SignIn, &first, PAUSE_MS),
-                Err(Fault::WRONG_CODE)
-            );
+            assert_eq!(codes.check(EMAIL, DEVICE, &first, PAUSE_MS), Err(Fault::WRONG_CODE));
         }
-        assert_eq!(codes.check(EMAIL, Purpose::SignIn, &second, PAUSE_MS), Ok(()));
+        assert_eq!(codes.check(EMAIL, DEVICE, &second, PAUSE_MS), Ok(()));
     }
 
     #[test]
     fn a_used_code_does_not_remove_the_pause() {
         let mut codes = Codes::default();
-        let code = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
-        codes.check(EMAIL, Purpose::SignIn, &code, 1).unwrap();
+        let code = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
+        codes.check(EMAIL, DEVICE, &code, 1).unwrap();
         // The last code is no help here, so the user must wait.
-        assert_eq!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 2), Err(Fault::NOT_YET));
-        assert!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, PAUSE_MS).is_ok());
+        assert_eq!(codes.create(EMAIL, DEVICE, PAUSE_MS, 2), Err(Fault::NOT_YET));
+        assert!(codes.create(EMAIL, DEVICE, PAUSE_MS, PAUSE_MS).is_ok());
     }
 
     #[test]
-    fn a_code_for_another_purpose_is_no_help() {
+    fn a_stranger_cannot_end_the_code_of_the_owner() {
         let mut codes = Codes::default();
-        codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
-        assert_eq!(codes.create(EMAIL, Purpose::Delete, PAUSE_MS, 1), Err(Fault::NOT_YET));
-        assert_eq!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 1), Err(Fault::TOO_SOON));
+        let code = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
+        // The stranger has no code yet, so the last mail does not help.
+        assert_eq!(codes.create(EMAIL, "stranger", PAUSE_MS, 1), Err(Fault::NOT_YET));
+        assert_eq!(codes.create(EMAIL, DEVICE, PAUSE_MS, 1), Err(Fault::TOO_SOON));
+        codes.create(EMAIL, "stranger", PAUSE_MS, PAUSE_MS).unwrap();
+        for _ in 0..10 {
+            assert!(codes.check(EMAIL, "stranger", "wrong", PAUSE_MS).is_err());
+        }
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, PAUSE_MS), Ok(()));
     }
 
     #[test]
-    fn a_code_serves_one_purpose() {
+    fn a_code_works_only_for_its_device() {
         let mut codes = Codes::default();
-        let code = codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, 0).unwrap();
-        assert_eq!(codes.check(EMAIL, Purpose::Delete, &code, 1), Err(Fault::CODE_EXPIRED));
+        let code = codes.create(EMAIL, DEVICE, PAUSE_MS, 0).unwrap();
+        assert_eq!(codes.check(EMAIL, "stranger", &code, 1), Err(Fault::CODE_EXPIRED));
+        assert_eq!(codes.check(EMAIL, DEVICE, &code, 1), Ok(()));
     }
 
     #[test]
     fn one_address_gets_a_limited_number_of_codes_per_day() {
         let mut codes = Codes::default();
         for number in 0..MAX_PER_DAY as u64 {
-            codes
-                .create(EMAIL, Purpose::SignIn, PAUSE_MS, number * PAUSE_MS)
-                .unwrap();
+            codes.create(EMAIL, DEVICE, PAUSE_MS, number * PAUSE_MS).unwrap();
         }
         let next = MAX_PER_DAY as u64 * PAUSE_MS;
-        assert_eq!(
-            codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, next),
-            Err(Fault::TOO_MANY)
-        );
-        assert!(codes.create(EMAIL, Purpose::SignIn, PAUSE_MS, next + DAY_MS).is_ok());
+        assert_eq!(codes.create(EMAIL, DEVICE, PAUSE_MS, next), Err(Fault::TOO_MANY));
+        assert!(codes.create(EMAIL, DEVICE, PAUSE_MS, next + DAY_MS).is_ok());
     }
 
     #[test]
