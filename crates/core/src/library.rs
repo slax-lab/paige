@@ -233,6 +233,7 @@ fn update(app: &App, update: Update) -> Result<Value> {
 }
 
 /// What an online service knows about a book.
+#[allow(dead_code)] // The sources module removes this line.
 pub struct Info {
     pub title: String,
     pub author: String,
@@ -242,6 +243,7 @@ pub struct Info {
 }
 
 /// Replaces the title and the author, and the description and the cover if the service has them.
+#[allow(dead_code)] // The sources module removes this line.
 pub fn apply(app: &App, id: &str, info: Info) -> Result<Value> {
     if app.store()?.get::<BookRecord>("book", id)?.is_none() {
         return Err(Error::not_found("the book"));

@@ -186,6 +186,8 @@ async fn a_delete_on_another_device_removes_the_file_here() {
     let id = a.add('a');
     b.add('b');
     b.add('a');
+    // The delete must be later than both imports, also when all happen in one millisecond.
+    a.app.merge(b.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
     a.call("library.delete", json!({"ids": [id]})).await.unwrap();
     b.app.merge(a.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
     assert_eq!(b.list().await.len(), 1);
