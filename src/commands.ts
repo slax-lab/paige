@@ -282,10 +282,20 @@ export interface Commands {
   /** `computer` is `false` on a phone. A phone has no source of its own. */
   "ai.sources": {
     args: None;
-    result: { computer: boolean; claude: boolean; codex: boolean; selected?: AiSource; hasKey: boolean };
+    result: {
+      computer: boolean;
+      claude: boolean;
+      codex: boolean;
+      selected?: AiSource;
+      hasKey: boolean;
+      /** All saved keys, also of sources that are not selected now. */
+      keys: { id: string; name: string }[];
+    };
   };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
+  /** Without its key, the Claude API is not selected any more. */
+  "ai.deleteKey": { args: { id: string }; result: null };
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
   "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };

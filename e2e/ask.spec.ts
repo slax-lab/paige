@@ -147,6 +147,26 @@ test("the user connects an API and tries it", async ({ page, device }) => {
   await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
 });
 
+test("the user deletes a saved key, also after the choice of no AI", async ({ page, device }) => {
+  const here = await device({ signedIn: true });
+  const local = { type: "openai", baseUrl: "http://127.0.0.1:9/v1", model: "m" };
+  await here.call("ai.select", { source: local, key: "first-key" });
+  await here.call("ai.select", { source: { type: "anthropic", model: "m" }, key: "second-key" });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "设置" }).click();
+  await page.getByRole("radio", { name: /不使用/ }).click();
+  const keys = page.getByRole("list", { name: "已保存的密钥" }).getByRole("listitem");
+  await expect(keys).toHaveCount(2);
+  for (const [name, left] of [["127.0.0.1", 1], ["Claude API", 0]] as const) {
+    const key = keys.filter({ hasText: name });
+    await key.getByRole("button", { name: "删除" }).click();
+    await key.getByRole("button", { name: "确定删除" }).click();
+    await expect(keys).toHaveCount(left);
+  }
+  await page.getByRole("radio", { name: /其他 API/ }).click();
+  await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toHaveCount(0);
+});
+
 test("a phone sends the user to the computer", async ({ page, device }) => {
   const { url } = await device({ signedIn: true, phone: true });
   await page.goto(url);

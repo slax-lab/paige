@@ -11,6 +11,16 @@ const LONGEST_QUESTION = 2000;
 
 /** The user can close the panel to look at the page. The text must not get lost. */
 const drafts = new Map<string, string>();
+let watching = false;
+
+function keepDraft(bookId: string, draft: string) {
+  if (!watching) {
+    watching = true;
+    // The next account must not see the drafts of this one.
+    on("account.changed", (account) => account.status === "signedOut" && drafts.clear());
+  }
+  drafts.set(bookId, draft);
+}
 
 /** The panel for questions in the reader. `place` is the selected text. */
 export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place: Place) => void }) {
@@ -29,7 +39,7 @@ export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place:
   }, [place]);
 
   const change = (next: string) => {
-    drafts.set(bookId, next);
+    keepDraft(bookId, next);
     setDraft(next);
   };
 
@@ -94,13 +104,9 @@ export function AskPanel(props: { bookId: string; place?: Place; onGoTo: (place:
       <section>
         <h3>{text.history}</h3>
         <Loaded from={questions}>
-          {(data) =>
-            data.length ? (
-              <QuestionList questions={data} onGoTo={(question) => question.place && props.onGoTo(question.place)} />
-            ) : (
-              <p className="muted">{text.noHistory}</p>
-            )
-          }
+          {(data) => (
+            <QuestionList questions={data} onGoTo={(question) => question.place && props.onGoTo(question.place)} />
+          )}
         </Loaded>
       </section>
     </div>
@@ -138,7 +144,10 @@ function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean
   }
 }
 
-/** Shows questions, the newest first. Answers grow while they arrive. */
+/**
+ * Shows questions, the newest first. Answers grow while they arrive.
+ * Render it without questions too: the first piece of an answer can arrive before the question is in the list.
+ */
 export function QuestionList(props: {
   questions: Question[];
   onGoTo: (question: Question) => void;
@@ -147,7 +156,9 @@ export function QuestionList(props: {
 }) {
   const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
   useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
+  const text = useText(texts);
   const questions = [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
+  if (!questions.length) return <p className="muted">{text.noHistory}</p>;
   return (
     <ul className="learn-list">
       {questions.map((question) => (
