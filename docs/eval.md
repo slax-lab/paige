@@ -3,22 +3,22 @@
 本页记录第一版的证据。状态有三种：
 
 - **已测**：自动测试在 Chromium 和 WebKit 里通过，使用真实的内核。
-- **待平台检查**：功能已有，还要在安装包里检查。
-- **未完成**：还有已知问题。
+- **已在模拟器测**：在真实的应用外壳里通过，使用模拟器或容器，没有用真实的手机。
+- **部分**：证据里写明还缺什么。
 
-测试名称对应 `e2e/*.spec.ts` 里的标题。本页在交付前更新一次。
+测试名称对应 `e2e/*.spec.ts` 里的标题。更新于 2026-12-25，代码为提交 `8388f69`。
 
 ## 1. 功能清单
 
 | 功能 | 状态 | 证据 |
 | --- | --- | --- |
-| iOS、安卓、Windows、macOS、Linux | 待平台检查 | `packaging/`、`e2e/native/` |
+| iOS、安卓、Windows、macOS、Linux | 部分 | 五个平台都有安装包。macOS、Linux、安卓模拟器和 iOS 模拟器通过 `e2e/native/`。Windows 应用还没有启动过 |
 | 墨水屏：无动画、高对比 | 已测 | the settings change the language and the appearance |
-| 墨水屏：音量键翻页 | 待平台检查 | 页面已处理事件，需要在安卓上按键 |
+| 墨水屏：音量键翻页 | 已在模拟器测 | `e2e/native/android.mjs` |
 | 大书的性能 | 已测 | 5.2 MB、102 万字的书，发布版，空闲的 Mac，测 3 轮，取最慢值。Chromium：打开 146 毫秒，导入 28 毫秒，搜索 11 毫秒。WebKit：打开 68 毫秒，导入 34 毫秒，搜索 12 毫秒。两种引擎一共翻页 2400 次，其中一半在 600 行的长表格里：中位数 2 到 5 毫秒，最慢 19 毫秒，没有一次超过 50 毫秒。测量方法：`e2e/reader-speed.spec.ts` |
 | 界面中文、英文 | 已测 | the settings change the language and the appearance |
 | 导入：文件、拖拽 | 已测 | imports many files；takes files from a drop and from the system |
-| 导入：系统分享、打开方式 | 待平台检查 | 安卓和 iOS 已声明文件类型 |
+| 导入：系统分享、打开方式 | 已在模拟器测 | `e2e/native/android.mjs`、`e2e/native/ios.mjs` |
 | 书架：封面、最近阅读、进度 | 已测 | searches, sorts and groups books |
 | 分组、搜索、排序、删除 | 已测 | searches, sorts and groups books；deletes books only after a confirmation |
 | Project Gutenberg | 已测 | finds a book at Project Gutenberg；另用真实服务手工核对一次 |
@@ -40,7 +40,7 @@
 | 新设备由电脑批准 | 已测 | a computer approves a new device without the settings |
 | 多设备同步 | 已测 | books and notes go in both directions；a removed device signs out and cannot sync again |
 | 电脑提供 AI 和同步 | 已测 | the computer answers a question from the phone |
-| 在外面连接家里的电脑 | 待平台检查 | 一台 Mac 上的两个进程经过公共中继同步成功，见[账号服务](server.md#设备同步使用的外部服务器)。中继限速，大文件很慢。两个不同网络之间还没有测试 |
+| 在外面连接家里的电脑 | 部分 | 一台 Mac 上的两个进程经过公共中继同步成功，见[账号服务](server.md#设备同步使用的外部服务器)。中继限速，大文件很慢。两个不同网络之间还没有测试 |
 | 没有网络也能读书 | 已测 | the app opens without the account server；edits without a connection meet later |
 | 注销账号 | 已测 | a deleted account leaves nothing on this device；断网注销失败后，本机数据保留 |
 | 选中文字提问 | 已测 | the user selects text in the book and asks about it；`claude` 和 `codex` 各用真实账号核对过 |
@@ -57,9 +57,9 @@
 
 | 条目 | 状态 | 证据 |
 | --- | --- | --- |
-| 1. 五个平台的安装包 | 待平台检查 | `packaging/`，结果见[平台改动](../changes/platform-v1/README.md) |
+| 1. 五个平台的安装包 | 部分 | 都已生成，Windows 的还没有启动过，结果见[平台改动](../changes/platform-v1/README.md) |
 | 2. 新用户不连接电脑也能读书、看前情提要、提问和答题 | 已测 | `e2e/learn.spec.ts`、`e2e/answers.spec.ts` |
-| 3. 三种导入方式 | 待平台检查 | 选择和拖拽：`e2e/library.spec.ts`。分享和打开方式：`e2e/native/` |
+| 3. 三种导入方式 | 已在模拟器测 | 选择和拖拽：`e2e/library.spec.ts`。分享和打开方式：`e2e/native/` |
 | 4. 两台设备同步，断网后合并 | 已测 | `e2e/sync.spec.ts`、`crates/core/src/sync/tests.rs` |
 | 5. 未批准和被移除的设备不能同步 | 已测 | `e2e/account.spec.ts`、`crates/core/src/sync/tests.rs` |
 | 6. 手机的问题由电脑回答，电脑离线时排队 | 已测 | `e2e/answers.spec.ts` |
@@ -76,7 +76,15 @@
 ## 4. 没有验证的部分
 
 - 真实的邮件服务、试用额度背后的真实模型服务。
+- Windows 应用的安装和启动。macOS 的 Intel 部分和安卓的 armv7 部分。
 - 两个不同网络之间的同步。
 - 真实的手机和墨水屏设备。
 - Standard Ebooks 的真实文件。该站的 robots.txt 不允许自动下载，需要人工下载后测试。
 - 发布前待确认：Project Gutenberg 的 robots.txt 不允许自动程序访问搜索地址。应用只在读者主动搜索时访问，但还没有向对方确认。
+
+## 5. 意外和改进
+
+- 没有窗口的浏览器测试看不到表格让页面停止响应的问题。真实窗口的手工检查先发现了它。以后每个阶段都要在真实窗口里走一遍手测步骤。
+- 修复会带来新问题。重新连接的修复引起了一个没有停顿的循环，由最后一轮评审发现。以后每次修改同步，都要测试“一直失败”的情况。
+- 13 本真实的书发现了 5 个样书没有的问题。以后先用真实的书测试，再写样书。
+- 原生外壳的检查做得太晚。网页链接、文件名和 iOS 链接的问题本来可以更早发现。
