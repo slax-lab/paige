@@ -1,0 +1,12 @@
+{
+  "title": "呐喊",
+  "author": "鲁迅",
+  "language": "zh-CN",
+  "identifier": "urn:uuid:5d0c1c1e-6a52-4f0b-9a57-3f1f7b1c0a01",
+  "modified": "2026-12-25T00:00:00Z",
+  "description": "鲁迅的第一部短篇小说集，收自序和 14 篇小说，写于 1918 年至 1922 年。",
+  "source": "《鲁迅全集》第一卷，鲁迅先生纪念委员会编，1948 年版，维基文库校对文本",
+  "rights": "原文属于公有领域。",
+  "preface": "ch01",
+  "sectionsInContents": ["ch10"]
+}

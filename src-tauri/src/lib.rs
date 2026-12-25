@@ -1,0 +1,245 @@
+//! The app shell: windows, files, links and the connection between the interface and the core.
+
+#[cfg(desktop)]
+mod desktop;
+#[cfg(feature = "e2e")]
+mod e2e;
+mod files;
+
+use std::borrow::Cow;
+use std::path::PathBuf;
+
+use paige_core::{App, Config, Error};
+use percent_encoding::percent_decode_str;
+use serde_json::Value;
+use tauri::http::{Response, StatusCode, header};
+use tauri::ipc::{InvokeBody, Request};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+use tokio::sync::broadcast::error::RecvError;
+
+/// The address of the account server for a new installation. The user can change it on the sign-in page.
+const SERVER: &str = match option_env!("PAIGE_SERVER") {
+    Some(server) => server,
+    None => "http://127.0.0.1:8787",
+};
+
+type Failure = Box<dyn std::error::Error>;
+
+#[tauri::command]
+async fn call(handle: AppHandle, app: State<'_, App>, name: String, args: Value) -> Result<Value, Error> {
+    #[cfg(desktop)]
+    if let Some(action) = name.strip_prefix("shell.") {
+        return desktop::call(&handle, action, args);
+    }
+    #[cfg(mobile)]
+    let _ = handle;
+    app.call(&name, args).await
+}
+
+#[tauri::command]
+async fn import(app: State<'_, App>, request: Request<'_>) -> Result<Value, Error> {
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|name| name.to_str().ok())
+        .map(|name| percent_decode_str(name).decode_utf8_lossy().into_owned())
+        .unwrap_or_default();
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => bytes.clone(),
+        // Android cannot send binary data, so the bytes arrive as a list of numbers.
+        InvokeBody::Json(list) => serde_json::from_value(list.clone())?,
+    };
+    app.import(&name, bytes).await
+}
+
+/// Answers `paige://localhost/<book ID>/<path>` and `paige://localhost/opened/<ID>`.
+/// The interface encodes everything after the host as one part.
+async fn resource(handle: &AppHandle, path: &str) -> Result<(String, Vec<u8>), Error> {
+    let path = percent_decode_str(path.trim_start_matches('/')).decode_utf8_lossy();
+    match path.split_once('/') {
+        Some(("opened", id)) => {
+            let content = handle.state::<files::Opened>().read(id).await?;
+            Ok(("application/epub+zip".into(), content))
+        }
+        Some((book_id, path)) => handle.state::<App>().resource(book_id, path).await,
+        None => Err(Error::not_found("the resource")),
+    }
+}
+
+fn respond(result: Result<(String, Vec<u8>), Error>) -> Response<Cow<'static, [u8]>> {
+    let (status, kind, content) = match result {
+        Ok((kind, content)) => (StatusCode::OK, kind, content),
+        Err(_) => (StatusCode::NOT_FOUND, "text/plain".into(), Vec::new()),
+    };
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, kind)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        // Fonts need this. Only the window of this app can reach the scheme.
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(content.into())
+        .unwrap_or_default()
+}
+
+/// Links that leave the app open in the system browser.
+fn open_link(handle: &AppHandle, url: &Url) {
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        let _ = handle.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+/// Returns `true` for the pages of the app and for the frame of the reader.
+fn is_own_page(url: &Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "blob" => true,
+        "http" => url.host_str() == Some("tauri.localhost") || (tauri::is_dev() && url.host_str() == Some("127.0.0.1")),
+        _ => false,
+    }
+}
+
+/// A test sets PAIGE_DATA to keep its data away from the data of the user.
+/// With PAIGE_SIGNED_IN the test also gets a local account that has no server.
+fn test_data() -> Option<PathBuf> {
+    std::env::var_os("PAIGE_DATA").map(PathBuf::from)
+}
+
+fn data_directory(handle: &AppHandle) -> tauri::Result<PathBuf> {
+    match test_data() {
+        Some(data) => Ok(data),
+        None => handle.path().app_data_dir(),
+    }
+}
+
+fn device_name() -> String {
+    // The Android activity knows the name of the device and sets this variable.
+    if let Ok(name) = std::env::var("PAIGE_DEVICE_NAME") {
+        return name;
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(output) = std::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output()
+        && output.status.success()
+    {
+        return String::from_utf8_lossy(&output.stdout).trim().into();
+    }
+    #[cfg(target_os = "ios")]
+    return "iPhone".into();
+    #[cfg(target_os = "android")]
+    return "Android".into();
+    #[cfg(desktop)]
+    gethostname::gethostname().to_string_lossy().into_owned()
+}
+
+/// Sends the events of the core to the interface.
+async fn forward(app: App, handle: AppHandle) {
+    let mut events = app.subscribe();
+    loop {
+        match events.recv().await {
+            Ok(event) => {
+                let _ = handle.emit("core", event);
+            }
+            Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+fn setup(handle: &AppHandle) -> Result<(), Failure> {
+    let config = Config {
+        data: data_directory(handle)?,
+        server: SERVER.into(),
+        device_name: device_name(),
+        computer: cfg!(desktop),
+        // Tests must not touch the key store of the user.
+        key_store: test_data().is_none(),
+    };
+    // The core can start background work, so it needs the runtime.
+    let app = tauri::async_runtime::block_on(async { App::new(config) })?;
+    // A phone cannot set variables, so the test build of a phone always has the account.
+    let signed_in = std::env::var_os("PAIGE_SIGNED_IN").is_some() || cfg!(all(mobile, feature = "e2e"));
+    if signed_in && (test_data().is_some() || cfg!(mobile)) {
+        paige_core::open_for_test(&app)?;
+    }
+    handle.manage(app.clone());
+    handle
+        .state::<files::Opened>()
+        .set_inbox(handle.path().app_cache_dir()?.join("opened"));
+    tauri::async_runtime::spawn(forward(app, handle.clone()));
+
+    let (navigation, new_window) = (handle.clone(), handle.clone());
+    let window = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
+        .initialization_script(include_str!("shell.js"))
+        .incognito(test_data().is_some())
+        .on_navigation(move |url| {
+            let own = is_own_page(url);
+            if !own {
+                open_link(&navigation, url);
+            }
+            own
+        })
+        .on_new_window(move |url, _| {
+            open_link(&new_window, &url);
+            NewWindowResponse::Deny
+        });
+    #[cfg(desktop)]
+    desktop::open_window(window)?;
+    #[cfg(mobile)]
+    window.build()?;
+    #[cfg(feature = "e2e")]
+    e2e::listen(handle.clone());
+    Ok(())
+}
+
+/// `MainActivity` calls this before the core starts. The core checks TLS certificates with the Android system.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_slax_paige_MainActivity_startTls<'local>(
+    mut env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+    context: jni::objects::JObject<'local>,
+) {
+    env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context))
+        .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    // The first plugin must be the one that stops a second process.
+    #[cfg(desktop)]
+    let builder = desktop::plugins(builder);
+    builder
+        // The window handles links itself. The click handler of the plugin would need a permission for the interface.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
+        // macOS can open a file before `setup` runs.
+        .manage(files::Opened::default())
+        .register_asynchronous_uri_scheme_protocol("paige", |context, request, responder| {
+            let handle = context.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(respond(resource(&handle, request.uri().path()).await));
+            });
+        })
+        .invoke_handler(tauri::generate_handler![call, import, files::opened_files])
+        .setup(|app| setup(app.handle()))
+        .build(tauri::generate_context!())
+        .expect("the app cannot start")
+        .run(|handle, event| match event {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            RunEvent::Opened { urls } => {
+                let paths = urls.iter().filter_map(|url| url.to_file_path().ok()).collect();
+                files::open(handle, paths);
+            }
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => desktop::show(handle),
+            _ => {
+                let _: (&AppHandle, RunEvent) = (handle, event);
+            }
+        });
+}

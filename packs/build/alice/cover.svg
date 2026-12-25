@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" font-family="'Source Han Sans SC VF','Source Han Sans SC','Noto Sans CJK SC',sans-serif">
+<rect width="1200" height="1600" fill="#f3ead6"/>
+<g fill="none" stroke="#1f4b56">
+<circle cx="600" cy="1080" r="370" stroke-width="6"/>
+<circle cx="608" cy="1092" r="305" stroke-width="10"/>
+<circle cx="596" cy="1104" r="240" stroke-width="16"/>
+<circle cx="604" cy="1116" r="172" stroke-width="26"/>
+</g>
+<circle cx="600" cy="1124" r="96" fill="#1f4b56"/>
+<text text-anchor="middle" fill="#1f4b56" font-weight="800"><tspan x="600" y="270" font-size="140">Alice&#39;s</tspan><tspan x="600" y="405" font-size="112">Adventures</tspan><tspan x="600" y="520" font-size="84">in Wonderland</tspan></text>
+<text x="600" y="1545" font-size="50" font-weight="500" text-anchor="middle" fill="#1f4b56">Lewis Carroll</text>
+</svg>

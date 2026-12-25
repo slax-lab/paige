@@ -1,0 +1,239 @@
+//! The AI source of this computer, and one answer from it.
+
+use std::time::Duration;
+
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+
+use super::{Prompt, claude, codex, http, program};
+use crate::{App, Error, Result};
+
+/// The longest time for one answer.
+const LIMIT: Duration = Duration::from_secs(5 * 60);
+/// The longest answer in bytes.
+const MAX_ANSWER: usize = 200_000;
+/// The choice stays on this computer, because the programs and the keys are here.
+const SELECTED: &str = "ai.source";
+
+/// The same shape as `AiSource` in src/commands.ts.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum AiSource {
+    Claude,
+    Codex,
+    Anthropic { model: String },
+    Openai { base_url: String, model: String },
+}
+
+impl AiSource {
+    /// The name that the user sees. It tells where the question goes.
+    pub fn name(&self) -> String {
+        match self {
+            Self::Claude => "Claude".into(),
+            Self::Codex => "ChatGPT".into(),
+            Self::Anthropic { .. } => "Claude API".into(),
+            Self::Openai { base_url, .. } => host(base_url).unwrap_or_else(|| "API".into()),
+        }
+    }
+
+    /// The name of the key in the key store. A key belongs to one server, so a new address cannot get an old key.
+    fn key_name(&self) -> Option<String> {
+        match self {
+            Self::Claude | Self::Codex => None,
+            Self::Anthropic { .. } => Some("ai.anthropic".into()),
+            Self::Openai { base_url, .. } => {
+                let origin = Url::parse(base_url).ok()?.origin().ascii_serialization();
+                Some(format!("ai.openai.{origin}"))
+            }
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        let model = match self {
+            Self::Claude | Self::Codex => return Ok(()),
+            Self::Anthropic { model } => model,
+            Self::Openai { base_url, model } => {
+                check_address(base_url)?;
+                model
+            }
+        };
+        if model.trim().is_empty() || model.len() > 200 {
+            return Err(Error::new("badModel", "the model name is empty or too long"));
+        }
+        Ok(())
+    }
+}
+
+fn host(address: &str) -> Option<String> {
+    Url::parse(address).ok()?.host_str().map(Into::into)
+}
+
+/// Only an address on this computer or in the local network can use plain HTTP.
+fn check_address(address: &str) -> Result<()> {
+    let bad = || Error::new("badAddress", "the address of the API is not usable");
+    let url = Url::parse(address).map_err(|_| bad())?;
+    let local = match url.host_str().ok_or_else(bad)?.trim_matches(['[', ']']) {
+        "localhost" => true,
+        name if name.ends_with(".local") => true,
+        name => match name.parse() {
+            Ok(std::net::IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+            Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+            Err(_) => false,
+        },
+    };
+    let good = url.scheme() == "https" || (url.scheme() == "http" && local);
+    (good && url.username().is_empty() && url.password().is_none())
+        .then_some(())
+        .ok_or_else(bad)
+}
+
+pub fn selected(app: &App) -> Result<Option<AiSource>> {
+    if !app.config().computer {
+        return Ok(None);
+    }
+    app.store()?.local(SELECTED).map(Option::flatten)
+}
+
+pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) -> Result<()> {
+    if !app.config().computer {
+        return Err(Error::new("notComputer", "only a computer has an AI source"));
+    }
+    if let Some(source) = &source {
+        source.check()?;
+        let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
+        if let (Some(name), Some(key)) = (source.key_name(), key) {
+            app.secrets()?.set(&name, key).await?;
+        }
+    }
+    app.store()?.set_local(SELECTED, &source)
+}
+
+/// The value of the command `ai.sources`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sources {
+    computer: bool,
+    claude: bool,
+    codex: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    selected: Option<AiSource>,
+    has_key: bool,
+}
+
+pub async fn sources(app: &App) -> Result<Sources> {
+    let selected = selected(app)?;
+    let has_key = match selected.as_ref().and_then(AiSource::key_name) {
+        Some(name) => app.secrets()?.get(&name).await?.is_some(),
+        None => false,
+    };
+    let computer = app.config().computer;
+    Ok(Sources {
+        computer,
+        claude: computer && program::find(app, "claude").await.is_some(),
+        codex: computer && program::find(app, "codex").await.is_some(),
+        selected,
+        has_key,
+    })
+}
+
+/// Sends the text of one answer, and stops an answer that does not end.
+pub struct Output {
+    text: mpsc::Sender<String>,
+    sent: usize,
+}
+
+impl Output {
+    pub async fn push(&mut self, piece: &str) -> Result<()> {
+        if piece.is_empty() {
+            return Ok(());
+        }
+        self.sent += piece.len();
+        if self.sent > MAX_ANSWER {
+            return Err(Error::new("answerTooLong", "the answer is too long"));
+        }
+        self.text
+            .send(piece.into())
+            .await
+            .map_err(|_| Error::new("stopped", "nobody waits for the answer"))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.sent == 0
+    }
+}
+
+/// Answers with the AI source of this computer. Sends each new piece of text to `text`.
+/// Returns the name of the service, for example "Claude". The caller drops the future to stop.
+pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
+    let source = selected(app)?.ok_or_else(|| Error::new("noSource", "this device has no AI source"))?;
+    let key = match source.key_name() {
+        Some(name) => app.secrets()?.get(&name).await?,
+        None => None,
+    };
+    let mut output = Output { text, sent: 0 };
+    let answer = async {
+        match &source {
+            AiSource::Claude => claude::answer(app, &prompt, &mut output).await,
+            AiSource::Codex => codex::answer(app, &prompt, &mut output).await,
+            AiSource::Anthropic { model } => {
+                let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;
+                http::anthropic(app, model, &key, &prompt, &mut output).await
+            }
+            // A server on this computer often needs no key.
+            AiSource::Openai { base_url, model } => {
+                http::openai(app, base_url, model, key.as_deref(), &prompt, &mut output).await
+            }
+        }
+    };
+    tokio::time::timeout(LIMIT, answer)
+        .await
+        .map_err(|_| Error::new("timeout", "the answer took too long"))??;
+    if output.is_empty() {
+        return Err(Error::new("emptyAnswer", "the answer has no text"));
+    }
+    Ok(source.name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_http_is_only_for_the_local_network() {
+        for good in [
+            "https://api.example.com/v1",
+            "http://localhost:11434/v1",
+            "http://127.0.0.1:1/v1",
+            "http://192.168.1.5/v1",
+            "http://[::1]:8000/v1",
+        ] {
+            assert!(check_address(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "http://api.example.com/v1",
+            "http://8.8.8.8/v1",
+            "file:///etc/passwd",
+            "https://user:pw@example.com",
+            "x",
+        ] {
+            assert_eq!(check_address(bad).unwrap_err().code, "badAddress", "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_key_belongs_to_one_server() {
+        let source = |base_url: &str| AiSource::Openai {
+            base_url: base_url.into(),
+            model: "m".into(),
+        };
+        assert_eq!(
+            source("https://a.example/v1").key_name(),
+            source("https://a.example/v2/").key_name()
+        );
+        assert_ne!(
+            source("https://a.example/v1").key_name(),
+            source("https://b.example/v1").key_name()
+        );
+    }
+}

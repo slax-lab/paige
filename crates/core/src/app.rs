@@ -1,15 +1,25 @@
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::runtime::Handle;
 use tokio::sync::broadcast;
+use tokio::task::AbortHandle;
 
 use crate::account::AccountState;
-use crate::{Error, Record, Result, Store, account, ai, book, learn, library, notes, sources, sync};
+use crate::store::now_ms;
+use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
 
-#[derive(Clone, Debug)]
+/// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
+pub const USER_AGENT: &str = concat!(
+    "Paige/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/slax-lab/paige)"
+);
+
+#[derive(Clone, Debug, Default)]
 pub struct Config {
     /// The private data directory of the app.
     pub data: PathBuf,
@@ -19,6 +29,8 @@ pub struct Config {
     pub device_name: String,
     /// `true` for a computer. A computer can run AI programs and approve devices.
     pub computer: bool,
+    /// `true` keeps secrets in the key store of the system. Tests use `false`, which keeps them in a file.
+    pub key_store: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -37,13 +49,23 @@ struct Inner {
     events: broadcast::Sender<Event>,
     store: RwLock<Option<Arc<Store>>>,
     account: RwLock<AccountState>,
+    ai: ai::State,
+    learn: learn::State,
+    background: Mutex<Option<Background>>,
+    stand_ins: RwLock<Arc<StandIns>>,
+}
+
+/// The work that runs while the data of one account is open.
+struct Background {
+    store: Arc<Store>,
+    tasks: Vec<AbortHandle>,
 }
 
 impl App {
     pub fn new(config: Config) -> Result<Self> {
         std::fs::create_dir_all(&config.data)?;
         let http = reqwest::Client::builder()
-            .user_agent("Paige")
+            .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(10))
             .build()?;
         Ok(Self(Arc::new(Inner {
@@ -52,6 +74,10 @@ impl App {
             events: broadcast::channel(256).0,
             store: RwLock::default(),
             account: RwLock::default(),
+            ai: ai::State::default(),
+            learn: learn::State::default(),
+            background: Mutex::default(),
+            stand_ins: RwLock::default(),
         })))
     }
 
@@ -78,6 +104,9 @@ impl App {
 
     /// Reads an image or a font of a book. Returns the media type and the content.
     pub async fn resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
+        if path.starts_with(library::ONLINE_COVER) {
+            return library::online_cover(self, book_id);
+        }
         book::resource(self, book_id, path).await
     }
 
@@ -87,6 +116,33 @@ impl App {
 
     pub fn http(&self) -> &reqwest::Client {
         &self.0.http
+    }
+
+    pub(crate) fn ai(&self) -> &ai::State {
+        &self.0.ai
+    }
+
+    pub(crate) fn learn(&self) -> &learn::State {
+        &self.0.learn
+    }
+
+    /// The time in milliseconds for the review schedule. Tests can move it.
+    pub(crate) fn now(&self) -> u64 {
+        now_ms() + self.stand_ins().clock_ahead.as_millis() as u64
+    }
+
+    /// The replacements for outside services in tests.
+    pub fn stand_ins(&self) -> Arc<StandIns> {
+        let stand_ins = self.0.stand_ins.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        stand_ins.clone()
+    }
+
+    pub fn use_stand_ins(&self, stand_ins: StandIns) {
+        *self
+            .0
+            .stand_ins
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(stand_ins);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -113,6 +169,7 @@ impl App {
     /// Opens or closes the database of an account. The account module calls this.
     pub fn set_store(&self, store: Option<Arc<Store>>) {
         *self.0.store.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = store;
+        self.update_background();
     }
 
     pub fn account(&self) -> AccountState {
@@ -126,6 +183,41 @@ impl App {
     pub fn set_account(&self, state: AccountState) {
         *self.0.account.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = state.clone();
         self.emit("account.changed", state);
+        self.update_background();
+    }
+
+    /// Starts the background work when an account opens, and stops it when the account closes or changes.
+    /// It needs the store and the state of the account, and the account module sets them in any order.
+    fn update_background(&self) {
+        let signed_in = self.account() != AccountState::SignedOut;
+        let store = self.store().ok().filter(|_| signed_in);
+        let mut background = self
+            .0
+            .background
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let same = match (&*background, &store) {
+            (Some(old), Some(new)) => Arc::ptr_eq(&old.store, new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if same {
+            return;
+        }
+        if let Some(old) = background.take() {
+            old.tasks.iter().for_each(AbortHandle::abort);
+            self.ai().stop_all();
+        }
+        if let (Some(store), Ok(runtime)) = (store, Handle::try_current()) {
+            // A storage problem shows again at the next command.
+            let _ = ai::recover(self, &store);
+            let tasks = vec![
+                runtime.spawn(ai::watch(self.clone(), store.clone())).abort_handle(),
+                runtime
+                    .spawn(learn::install(self.clone(), store.clone()))
+                    .abort_handle(),
+            ];
+            *background = Some(Background { store, tasks });
+        }
     }
 
     /// The private directory of the current account, for books and rebuildable data.
@@ -140,6 +232,15 @@ impl App {
     pub fn put(&self, kind: &str, id: &str, data: &impl Serialize) -> Result<()> {
         self.store()?.put(kind, id, data)?;
         self.changed(&[kind], false);
+        Ok(())
+    }
+
+    /// Writes a record of the account that a task started with. The user can change the account during the task.
+    pub(crate) fn put_in(&self, store: &Arc<Store>, kind: &str, id: &str, data: &impl Serialize) -> Result<()> {
+        store.put(kind, id, data)?;
+        if self.store().is_ok_and(|current| Arc::ptr_eq(&current, store)) {
+            self.changed(&[kind], false);
+        }
         Ok(())
     }
 
@@ -158,10 +259,12 @@ impl App {
         if !kinds.is_empty() {
             self.changed(&kinds, true);
         }
+        library::after_merge(self, &changed)?;
         Ok(changed)
     }
 
-    fn changed(&self, kinds: &[&str], remote: bool) {
+    /// Tells the interface and the sync module about writes that did not use `put` or `delete`.
+    pub fn changed(&self, kinds: &[&str], remote: bool) {
         self.emit(
             "records.changed",
             serde_json::json!({ "kinds": kinds, "remote": remote }),
@@ -174,7 +277,6 @@ pub fn unknown(name: &str) -> Error {
 }
 
 /// Reads the arguments of a command.
-#[allow(dead_code)] // The first module with arguments removes this line.
 pub fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
     Ok(serde_json::from_value(value)?)
 }

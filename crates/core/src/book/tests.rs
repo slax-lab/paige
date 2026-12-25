@@ -60,6 +60,12 @@ fn book(files: &[(&str, &[u8])]) -> Vec<u8> {
     book_with("<dc:title>T</dc:title>", "", files)
 }
 
+/// A small real book for the tests of other modules.
+pub fn titled(title: &str) -> Vec<u8> {
+    let chapter: &[u8] = b"<html><body><p>Text</p></body></html>";
+    book_with(&format!("<dc:title>{title}</dc:title>"), "", &[("a.xhtml", chapter)])
+}
+
 fn app() -> (tempfile::TempDir, App) {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
@@ -67,6 +73,7 @@ fn app() -> (tempfile::TempDir, App) {
         server: "http://127.0.0.1:9".into(),
         device_name: "test".into(),
         computer: true,
+        ..Config::default()
     };
     let app = App::new(config).unwrap();
     crate::open_for_test(&app).unwrap();

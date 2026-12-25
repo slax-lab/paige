@@ -90,6 +90,7 @@ async fn a_large_book_is_fast() {
         server: "http://127.0.0.1:9".into(),
         device_name: "test".into(),
         computer: true,
+        ..Default::default()
     };
     let app = App::new(config).unwrap();
     paige_core::open_for_test(&app).unwrap();

@@ -1,0 +1,257 @@
+use super::*;
+use crate::Config;
+use crate::account::open_for_test;
+
+struct Shelf {
+    app: App,
+    _dir: tempfile::TempDir,
+}
+
+fn shelf() -> Shelf {
+    let dir = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: dir.path().into(),
+        server: String::new(),
+        device_name: "Test".into(),
+        computer: true,
+        key_store: false,
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    Shelf { app, _dir: dir }
+}
+
+impl Shelf {
+    async fn call(&self, name: &str, args: Value) -> Result<Value> {
+        self.app.call(name, args).await
+    }
+
+    /// Adds a book with its file, without the EPUB reader.
+    fn add(&self, letter: char) -> String {
+        let file = letter.to_string().repeat(64);
+        let path = file_path(&self.app, &file).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "epub").unwrap();
+        self.record(&file)
+    }
+
+    fn record(&self, file: &str) -> String {
+        let id = file[..32].to_string();
+        let record = BookRecord {
+            title: format!("Book {}", &file[..1]),
+            file: file.into(),
+            added_at: 1,
+            ..BookRecord::default()
+        };
+        self.app.put("book", &id, &record).unwrap();
+        id
+    }
+
+    async fn list(&self) -> Vec<Value> {
+        self.call("library.list", json!({}))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn files(&self) -> usize {
+        std::fs::read_dir(self.app.account_directory().unwrap().join("books"))
+            .unwrap()
+            .count()
+    }
+}
+
+#[tokio::test]
+async fn lists_books_with_progress() {
+    let shelf = shelf();
+    let id = shelf.add('a');
+    shelf
+        .app
+        .put("progress", &id, &json!({"progress": 0.5, "openedAt": 7}))
+        .unwrap();
+    let books = shelf.list().await;
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0]["progress"], 0.5);
+    assert_eq!(books[0]["openedAt"], 7);
+    assert_eq!(books[0]["ready"], true);
+}
+
+#[tokio::test]
+async fn a_book_without_its_file_is_not_ready() {
+    let shelf = shelf();
+    let id = shelf.record(&"b".repeat(64));
+    let mut record: BookRecord = shelf.app.store().unwrap().get("book", &id).unwrap().unwrap();
+    record.cover = Some("images/cover.jpg".into());
+    shelf.app.put("book", &id, &record).unwrap();
+    let books = shelf.list().await;
+    assert_eq!(books[0]["ready"], false);
+    assert_eq!(books[0].get("cover"), None, "the cover is in the file that is not here");
+}
+
+#[tokio::test]
+async fn a_wrong_file_name_from_another_device_is_not_a_path() {
+    let shelf = shelf();
+    shelf.record(&format!("{}{}", "../".repeat(11), "x".repeat(31)));
+    assert_eq!(shelf.list().await[0]["ready"], false);
+    assert!(file_path(&shelf.app, "../../secret").is_err());
+}
+
+#[tokio::test]
+async fn updates_only_the_given_fields() {
+    let shelf = shelf();
+    let id = shelf.add('a');
+    let group = shelf
+        .call("library.saveGroup", json!({"name": " 小说 "}))
+        .await
+        .unwrap();
+    assert_eq!(group["name"], "小说");
+    let book = shelf
+        .call(
+            "library.update",
+            json!({"id": id, "title": " 呐喊 ", "groupId": group["id"]}),
+        )
+        .await
+        .unwrap();
+    assert_eq!((&book["title"], &book["groupId"]), (&json!("呐喊"), &group["id"]));
+    let book = shelf
+        .call("library.update", json!({"id": id, "author": "鲁迅"}))
+        .await
+        .unwrap();
+    assert_eq!((&book["title"], &book["groupId"]), (&json!("呐喊"), &group["id"]));
+    let book = shelf
+        .call("library.update", json!({"id": id, "groupId": null}))
+        .await
+        .unwrap();
+    assert_eq!(book.get("groupId"), None);
+
+    let error = shelf
+        .call("library.update", json!({"id": id, "title": "  "}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "emptyName");
+    let error = shelf
+        .call("library.update", json!({"id": id, "groupId": "x"}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "notFound");
+    let error = shelf.call("library.update", json!({"id": "x"})).await.unwrap_err();
+    assert_eq!(error.code, "notFound");
+}
+
+#[tokio::test]
+async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
+    let shelf = shelf();
+    let (gone, kept) = (shelf.add('a'), shelf.add('b'));
+    for id in [&gone, &kept] {
+        shelf.app.put("progress", id, &json!({"progress": 0.1})).unwrap();
+        shelf
+            .app
+            .put("cover", id, &json!({"type": "image/png", "data": ""}))
+            .unwrap();
+        for kind in PARTS {
+            shelf
+                .app
+                .put(kind, &format!("{kind}-{id}"), &json!({"bookId": id}))
+                .unwrap();
+        }
+    }
+    let before = shelf.app.store().unwrap().changes(0, 100).unwrap().last().unwrap().seq;
+    shelf
+        .call("library.delete", json!({"ids": [gone, "unknown"]}))
+        .await
+        .unwrap();
+
+    let store = shelf.app.store().unwrap();
+    let changes = store.changes(before, 100).unwrap();
+    assert_eq!(
+        changes.len(),
+        PARTS.len() + 3,
+        "one deleted record for each part, for the other devices"
+    );
+    assert!(changes.iter().all(|record| record.deleted));
+    assert_eq!(changes.last().unwrap().kind, "book");
+    for kind in PARTS.into_iter().chain(["progress", "cover", "book"]) {
+        assert_eq!(store.list::<Value>(kind).unwrap().len(), 1, "{kind}");
+    }
+    assert_eq!(shelf.files(), 1);
+    assert_eq!(shelf.list().await[0]["id"], *kept);
+}
+
+#[tokio::test]
+async fn a_delete_on_another_device_removes_the_file_here() {
+    let (a, b) = (shelf(), shelf());
+    let id = a.add('a');
+    b.add('b');
+    b.add('a');
+    // The delete must be later than both imports, also when all happen in one millisecond.
+    a.app.merge(b.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    a.call("library.delete", json!({"ids": [id]})).await.unwrap();
+    b.app.merge(a.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    assert_eq!(b.list().await.len(), 1);
+    assert_eq!(b.files(), 1);
+}
+
+#[tokio::test]
+async fn groups_keep_their_order_and_their_books() {
+    let shelf = shelf();
+    let id = shelf.add('a');
+    let first = shelf.call("library.saveGroup", json!({"name": "Z"})).await.unwrap();
+    let second = shelf.call("library.saveGroup", json!({"name": "A"})).await.unwrap();
+    let error = shelf.call("library.saveGroup", json!({"name": "A"})).await.unwrap_err();
+    assert_eq!(error.code, "nameExists");
+    let renamed = shelf
+        .call("library.saveGroup", json!({"id": first["id"], "name": "Y"}))
+        .await
+        .unwrap();
+    assert_eq!(renamed["order"], first["order"]);
+    let groups = shelf.call("library.groups", json!({})).await.unwrap();
+    assert_eq!(groups, json!([renamed, second]));
+
+    shelf
+        .call("library.update", json!({"id": id, "groupId": first["id"]}))
+        .await
+        .unwrap();
+    shelf
+        .call("library.deleteGroup", json!({"id": first["id"]}))
+        .await
+        .unwrap();
+    let books = shelf.list().await;
+    assert_eq!((books.len(), books[0].get("groupId")), (1, None));
+}
+
+#[tokio::test]
+async fn applies_online_information_and_keeps_what_the_service_does_not_know() {
+    let shelf = shelf();
+    let id = shelf.add('a');
+    shelf
+        .call("library.update", json!({"id": id, "description": "old"}))
+        .await
+        .unwrap();
+    let png = [0x89, b'P', b'N', b'G', 1, 2, 3].to_vec();
+    let info = |cover| Info {
+        title: "呐喊".into(),
+        author: String::new(),
+        description: None,
+        cover,
+    };
+    let book = apply(&shelf.app, &id, info(Some(("image/png", png.clone())))).unwrap();
+    assert_eq!((&book["title"], &book["description"]), (&json!("呐喊"), &json!("old")));
+    let path = book["cover"].as_str().unwrap();
+    assert_eq!(shelf.app.resource(&id, path).await.unwrap(), ("image/png".into(), png));
+    let book = apply(&shelf.app, &id, info(None)).unwrap();
+    assert_eq!(book["cover"].as_str(), Some(path), "the cover stays");
+}
+
+#[tokio::test]
+async fn a_cover_from_another_device_that_is_not_an_image_does_not_reach_the_interface() {
+    let shelf = shelf();
+    let id = shelf.add('a');
+    let html = BASE64_STANDARD.encode("<script>");
+    shelf
+        .app
+        .put("cover", &id, &json!({"type": "text/html", "data": html}))
+        .unwrap();
+    assert!(shelf.app.resource(&id, "paige-cover/1").await.is_err());
+}

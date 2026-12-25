@@ -1,0 +1,578 @@
+//! The life of a question: who answers it, the stream of its answer, and the queue.
+//!
+//! A question is a `qa` record. `claim` names the device that works on it, so that one computer of several answers a
+//! queued question, and so that an app that stopped does not leave a question without an end.
+
+use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::sync::{Notify, mpsc};
+use tokio::task::AbortHandle;
+use tokio::time::Instant;
+
+use super::{Prompt, prompt, source};
+use crate::store::now_ms;
+use crate::{AccountState, App, Error, Place, Result, Store, account, sync};
+
+const KIND: &str = "qa";
+/// A claim that is older than this belongs to a device that stopped. It is longer than the longest answer.
+const LEASE_MS: u64 = 10 * 60 * 1000;
+/// The time between a claim and the answer. Other computers get the claim by sync in this time.
+const QUEUE_WAIT: Duration = Duration::from_secs(5);
+/// How often a computer looks for claims that became too old.
+const QUEUE_CHECK: Duration = Duration::from_secs(60);
+/// The interface gets the text at most this often.
+const EVENT_GAP: Duration = Duration::from_millis(50);
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Status {
+    Answering,
+    Done,
+    Queued,
+    Failed,
+    Stopped,
+}
+
+/// The same shape as `Question` in src/commands.ts.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Question {
+    pub id: String,
+    pub book_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+    pub question: String,
+    pub answer: String,
+    pub status: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
+    pub created_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Claim {
+    device: String,
+    at: u64,
+}
+
+/// The record of a question.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Stored {
+    #[serde(flatten)]
+    question: Question,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claim: Option<Claim>,
+    /// Only a queued question has it. The computer that answers does not need the book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt: Option<Prompt>,
+}
+
+/// Who answers a question. The same shape as `AiRoute` in src/commands.ts.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Route {
+    via: Via,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trial_left: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Via {
+    Local,
+    Computer,
+    Trial,
+    None,
+}
+
+/// The work of this app on a question. Whoever removes it from the map writes the end of the question.
+struct Work {
+    run: u64,
+    text: String,
+    queued: bool,
+    task: Option<AbortHandle>,
+}
+
+#[derive(Default)]
+pub struct Running {
+    work: Mutex<HashMap<String, Work>>,
+    /// Tells `watch` that a source or the work changed.
+    pub wake: Notify,
+}
+
+impl Running {
+    fn work(&self) -> MutexGuard<'_, HashMap<String, Work>> {
+        self.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn start(&self, id: &str, queued: bool) -> u64 {
+        let run = random();
+        let work = Work {
+            run,
+            text: String::new(),
+            queued,
+            task: None,
+        };
+        if let Some(old) = self.work().insert(id.into(), work) {
+            old.stop();
+        }
+        run
+    }
+
+    fn set_task(&self, id: &str, run: u64, task: AbortHandle) {
+        match self.work().get_mut(id) {
+            Some(work) if work.run == run => work.task = Some(task),
+            // The work ended or was stopped before this call.
+            _ => task.abort(),
+        }
+    }
+
+    /// Ends one run. Returns its text, or `None` if another caller ended it.
+    fn end(&self, id: &str, run: u64) -> Option<String> {
+        let mut work = self.work();
+        if work.get(id)?.run != run {
+            return None;
+        }
+        work.remove(id).map(|work| work.text)
+    }
+
+    /// Stops the work on a question. Returns the text so far.
+    fn stop(&self, id: &str) -> Option<String> {
+        let work = self.work().remove(id)?;
+        work.stop();
+        Some(work.text)
+    }
+
+    pub fn stop_all(&self) {
+        for (_, work) in self.work().drain() {
+            work.stop();
+        }
+    }
+}
+
+impl Work {
+    /// Dropping the future also stops the program or the request.
+    fn stop(&self) {
+        if let Some(task) = &self.task {
+            task.abort();
+        }
+    }
+}
+
+fn random() -> u64 {
+    RandomState::new().hash_one(now_ms())
+}
+
+fn device(app: &App) -> Result<String> {
+    match app.account() {
+        AccountState::SignedIn { device_id, .. } => Ok(device_id),
+        AccountState::SignedOut => Err(Error::new("signedOut", "no account is open")),
+    }
+}
+
+fn claim(app: &App) -> Result<Option<Claim>> {
+    Ok(Some(Claim {
+        device: device(app)?,
+        at: now_ms(),
+    }))
+}
+
+impl Stored {
+    fn is_mine(&self, device: &str) -> bool {
+        self.claim.as_ref().is_some_and(|claim| claim.device == device)
+    }
+
+    fn is_free(&self) -> bool {
+        self.claim
+            .as_ref()
+            .is_none_or(|claim| claim.at.saturating_add(LEASE_MS) < now_ms())
+    }
+
+    /// What the interface shows.
+    fn view(mut self, app: &App) -> Question {
+        let running = app.ai().running.work();
+        if let Some(work) = running.get(&self.question.id) {
+            self.question.answer.clone_from(&work.text);
+        } else if self.question.status == Status::Answering && self.is_free() {
+            if self.prompt.is_some() {
+                self.question.status = Status::Queued;
+            } else {
+                self.question.status = Status::Failed;
+                self.question.error_code = Some("interrupted".into());
+            }
+        }
+        self.question
+    }
+}
+
+pub async fn route(app: &App) -> Result<Route> {
+    let route = |via, name| Route {
+        via,
+        name,
+        trial_left: None,
+    };
+    if let Some(source) = source::selected(app)? {
+        return Ok(route(Via::Local, Some(source.name())));
+    }
+    if let Some(name) = sync::computer_online(app).await {
+        return Ok(route(Via::Computer, Some(name)));
+    }
+    if let AccountState::SignedIn {
+        approved: true,
+        trial_left: left @ 1..,
+        ..
+    } = app.account()
+    {
+        return Ok(Route {
+            trial_left: Some(left),
+            ..route(Via::Trial, None)
+        });
+    }
+    Ok(route(Via::None, None))
+}
+
+pub fn ask(app: &App, book_id: String, place: Option<Place>, question: &str) -> Result<Question> {
+    let question = prompt::check_question(question)?.to_string();
+    let created_at = now_ms();
+    answer(
+        app,
+        Question {
+            id: format!("{created_at:x}{:016x}", random()),
+            book_id,
+            place,
+            question,
+            answer: String::new(),
+            status: Status::Answering,
+            error_code: None,
+            answered_by: None,
+            created_at,
+        },
+    )
+}
+
+pub fn retry(app: &App, id: &str) -> Result<Question> {
+    let stored: Stored = app
+        .store()?
+        .get(KIND, id)?
+        .ok_or_else(|| Error::not_found("the question"))?;
+    if app.ai().running.work().get(id).is_some_and(|work| !work.queued) {
+        return Ok(stored.view(app));
+    }
+    answer(
+        app,
+        Question {
+            answer: String::new(),
+            status: Status::Answering,
+            error_code: None,
+            answered_by: None,
+            ..stored.question
+        },
+    )
+}
+
+/// Saves the question and starts the work on it.
+fn answer(app: &App, question: Question) -> Result<Question> {
+    let store = app.store()?;
+    let id = question.id.clone();
+    let stored = Stored {
+        question: question.clone(),
+        claim: claim(app)?,
+        prompt: None,
+    };
+    let run = app.ai().running.start(&id, false);
+    if let Err(error) = app.put_in(&store, KIND, &id, &stored) {
+        app.ai().running.end(&id, run);
+        return Err(error);
+    }
+    let work = answer_now(app.clone(), store, stored, run);
+    app.ai().running.set_task(&id, run, tokio::spawn(work).abort_handle());
+    Ok(question)
+}
+
+/// Answers a question of this device with the route that is available now.
+async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
+    let question = &stored.question;
+    let work = async {
+        let prompt = prompt::build(&app, &question.book_id, question.place.as_ref(), &question.question).await?;
+        let route = route(&app).await?;
+        let result = match route.via {
+            Via::None => Err(Error::new("queued", "nobody can answer now")),
+            _ => stream(&app, &question.id, run, &route, prompt.clone()).await,
+        };
+        match result {
+            // The computer or the trial was there a moment ago. The question now waits for a computer.
+            Err(error) if matches!(error.code, "queued" | "noSource" | "noComputer" | "noTrial") => Ok(Err(prompt)),
+            result => result.map(Ok),
+        }
+    };
+    let result = work.await;
+    finish(&app, &store, &question.id, run, result);
+}
+
+/// Answers a question from the queue, unless another computer took it at the same time.
+async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, run: u64) {
+    let wait = app.stand_ins().queue_wait.unwrap_or(QUEUE_WAIT);
+    tokio::time::sleep(wait).await;
+    let Ok(device) = device(&app) else { return };
+    let mine = |stored: &Stored| stored.is_mine(&device) && stored.question.status == Status::Queued;
+    let Some(mut stored) = store.get::<Stored>(KIND, &id).ok().flatten().filter(mine) else {
+        app.ai().running.end(&id, run);
+        app.ai().running.wake.notify_one();
+        return;
+    };
+    stored.question.status = Status::Answering;
+    let result = async {
+        stored.claim = claim(&app)?;
+        app.put_in(&store, KIND, &id, &stored)?;
+        let route = Route {
+            via: Via::Local,
+            name: None,
+            trial_left: None,
+        };
+        match stream(&app, &id, run, &route, prompt.clone()).await {
+            Err(error) if error.code == "noSource" => Ok(Err(prompt)),
+            result => result.map(|name| Ok(format!("{} · {name}", app.config().device_name))),
+        }
+    }
+    .await;
+    finish(&app, &store, &id, run, result);
+}
+
+/// Gets one answer and passes its text on. Returns the name for `answeredBy`.
+async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) -> Result<String> {
+    let (send, mut pieces) = mpsc::channel(64);
+    let answer = async {
+        match route.via {
+            Via::Local => source::answer_locally(app, prompt, send).await,
+            Via::Computer => {
+                let service = sync::ask_computer(app, prompt, send).await?;
+                Ok(match &route.name {
+                    Some(computer) => format!("{computer} · {service}"),
+                    None => service,
+                })
+            }
+            Via::Trial => account::ask_trial(app, prompt, send).await,
+            Via::None => Err(Error::new("noSource", "nobody can answer now")),
+        }
+    };
+    tokio::pin!(answer);
+    let mut result = None;
+    let mut next_event = Instant::now();
+    let mut changed = false;
+    loop {
+        tokio::select! {
+            piece = pieces.recv() => match piece {
+                Some(piece) => {
+                    if let Some(work) = app.ai().running.work().get_mut(id).filter(|work| work.run == run) {
+                        work.text.push_str(&piece);
+                        changed = true;
+                    }
+                }
+                // All text is here. The result comes at the same time or shortly after.
+                None => return match result {
+                    Some(result) => result,
+                    None => answer.await,
+                },
+            },
+            done = &mut answer, if result.is_none() => result = Some(done),
+            () = tokio::time::sleep_until(next_event), if changed => {
+                changed = false;
+                next_event = Instant::now() + EVENT_GAP;
+                let text = app.ai().running.work().get(id).map(|work| work.text.clone());
+                emit(app, id, &text.unwrap_or_default(), Status::Answering, None);
+            }
+        }
+    }
+}
+
+/// Writes the end of a question. `Ok(Err(prompt))` puts it into the queue.
+fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std::result::Result<String, Prompt>>) {
+    // Another caller stopped the question.
+    let Some(text) = app.ai().running.end(id, run) else {
+        return;
+    };
+    let saved = device(app).and_then(|device| {
+        // The question can be deleted or retried on another device while this one worked.
+        let mine = |stored: &Stored| stored.is_mine(&device);
+        let Some(mut stored) = store.get::<Stored>(KIND, id)?.filter(mine) else {
+            return Ok(());
+        };
+        let question = &mut stored.question;
+        question.answer = text;
+        stored.claim = None;
+        stored.prompt = None;
+        match result {
+            Ok(Ok(name)) => {
+                question.status = Status::Done;
+                question.answered_by = Some(name);
+            }
+            Ok(Err(prompt)) => {
+                question.status = Status::Queued;
+                question.answer.clear();
+                stored.prompt = Some(prompt);
+            }
+            Err(error) => {
+                question.status = Status::Failed;
+                question.error_code = Some(error.code.into());
+            }
+        }
+        save_end(app, store, &stored)
+    });
+    if let Err(error) = saved {
+        emit(app, id, "", Status::Failed, Some(error.code));
+    }
+    app.ai().running.wake.notify_one();
+}
+
+fn save_end(app: &App, store: &Arc<Store>, stored: &Stored) -> Result<()> {
+    let question = &stored.question;
+    app.put_in(store, KIND, &question.id, stored)?;
+    let code = question.error_code.as_deref();
+    if Arc::ptr_eq(store, &app.store()?) {
+        emit(app, &question.id, &question.answer, question.status, code);
+    }
+    Ok(())
+}
+
+fn emit(app: &App, id: &str, text: &str, status: Status, code: Option<&str>) {
+    let mut data = json!({ "id": id, "text": text, "status": status });
+    if let Some(code) = code {
+        data["errorCode"] = code.into();
+    }
+    app.emit("ai.answer", data);
+}
+
+pub fn stop(app: &App, id: &str) -> Result<()> {
+    let store = app.store()?;
+    let text = app.ai().running.stop(id);
+    let Some(mut stored) = store.get::<Stored>(KIND, id)? else {
+        return Ok(());
+    };
+    if matches!(stored.question.status, Status::Answering | Status::Queued) {
+        stored.question.status = Status::Stopped;
+        stored.question.answer = text.unwrap_or_default();
+        stored.claim = None;
+        stored.prompt = None;
+        save_end(app, &store, &stored)?;
+    }
+    app.ai().running.wake.notify_one();
+    Ok(())
+}
+
+/// The newest question comes first.
+pub fn list(app: &App, book_id: Option<&str>) -> Result<Vec<Question>> {
+    let stored = app.store()?.list::<Stored>(KIND)?;
+    let mut questions: Vec<Question> = stored
+        .into_iter()
+        .filter(|(_, stored)| book_id.is_none_or(|id| stored.question.book_id == id))
+        .map(|(_, stored)| stored.view(app))
+        .collect();
+    questions.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
+    Ok(questions)
+}
+
+pub fn delete(app: &App, id: &str) -> Result<()> {
+    app.ai().running.stop(id);
+    app.delete(KIND, id)?;
+    app.ai().running.wake.notify_one();
+    Ok(())
+}
+
+/// Runs while an account is open. It answers the queue, and it stops work that is not necessary any more.
+pub async fn watch(app: App, store: Arc<Store>) {
+    let mut events = app.subscribe();
+    loop {
+        stop_lost(&app, &store);
+        // A storage problem must not stop the queue for ever. The next check tries again.
+        let _ = answer_next(&app, &store);
+        let changed = async {
+            loop {
+                match events.recv().await {
+                    Ok(event) if event.name == "records.changed" => {
+                        let kinds = event.data["kinds"].as_array();
+                        if kinds.is_some_and(|kinds| kinds.iter().any(|kind| kind == KIND)) {
+                            return;
+                        }
+                    }
+                    Ok(_) => {}
+                    // This task was slow and missed events.
+                    Err(_) => return,
+                }
+            }
+        };
+        tokio::select! {
+            () = changed => {}
+            () = app.ai().running.wake.notified() => {}
+            () = tokio::time::sleep(QUEUE_CHECK) => {}
+        }
+    }
+}
+
+/// Ends the questions that this device worked on when the app stopped. Runs before the account can get new questions.
+pub fn recover(app: &App, store: &Arc<Store>) -> Result<()> {
+    let device = device(app)?;
+    for (id, mut stored) in store.list::<Stored>(KIND)? {
+        if !stored.is_mine(&device) {
+            continue;
+        }
+        stored.claim = None;
+        if stored.prompt.is_some() {
+            stored.question.status = Status::Queued;
+        } else if stored.question.status == Status::Answering {
+            stored.question.status = Status::Failed;
+            stored.question.error_code = Some("interrupted".into());
+        }
+        app.put_in(store, KIND, &id, &stored)?;
+    }
+    Ok(())
+}
+
+/// Stops work on questions that another device stopped, deleted or took.
+fn stop_lost(app: &App, store: &Store) {
+    let Ok(device) = device(app) else { return };
+    let ids: Vec<String> = app.ai().running.work().keys().cloned().collect();
+    for id in ids {
+        let Ok(stored) = store.get::<Stored>(KIND, &id) else {
+            continue;
+        };
+        if !stored.is_some_and(|stored| stored.is_mine(&device)) {
+            app.ai().running.stop(&id);
+        }
+    }
+}
+
+/// Takes the oldest question of the queue. A computer answers one queued question at a time.
+fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
+    if !super::has_source(app) || app.ai().running.work().values().any(|work| work.queued) {
+        return Ok(());
+    }
+    let waiting = |stored: &Stored| {
+        matches!(stored.question.status, Status::Queued | Status::Answering)
+            && stored.prompt.is_some()
+            && stored.is_free()
+    };
+    let queue = store.list::<Stored>(KIND)?.into_iter().map(|(_, stored)| stored);
+    let Some(mut stored) = queue.filter(waiting).min_by_key(|stored| stored.question.created_at) else {
+        return Ok(());
+    };
+    let Some(prompt) = stored.prompt.clone() else {
+        return Ok(());
+    };
+    let id = stored.question.id.clone();
+    stored.question.status = Status::Queued;
+    stored.claim = claim(app)?;
+    app.put_in(store, KIND, &id, &stored)?;
+    let run = app.ai().running.start(&id, true);
+    let work = answer_queued(app.clone(), store.clone(), id.clone(), prompt, run);
+    app.ai().running.set_task(&id, run, tokio::spawn(work).abort_handle());
+    Ok(())
+}

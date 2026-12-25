@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { SignIn } from "./account";
 import { call, on } from "./api";
 import type { AccountState, Place } from "./commands";
@@ -6,7 +6,7 @@ import { Learn } from "./learn";
 import { Library } from "./library";
 import { Reader } from "./reader";
 import { Settings } from "./settings";
-import { useText } from "./ui/text";
+import { useLanguage, useText } from "./ui/text";
 
 const texts = {
   zh: { library: "书架", learn: "学习", settings: "设置", brand: "小舒" },
@@ -31,7 +31,30 @@ export function App() {
     if (signedOut) setReading(undefined);
   }, [signedOut]);
 
+  // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it.
+  useEffect(() => {
+    const showShelf = () => {
+      setReading(undefined);
+      setTab("library");
+    };
+    window.addEventListener("paige:open-files", showShelf);
+    return () => window.removeEventListener("paige:open-files", showShelf);
+  }, []);
+
   const open = useCallback((bookId: string, place?: Place) => setReading({ bookId, place }), []);
+
+  // A new user starts in the middle of a book. The shelf stays if this fails.
+  const firstRun = account?.status === "signedIn" && account.firstRun ? account.accountId : undefined;
+  const started = useRef<string>(undefined);
+  const language = useLanguage();
+  useEffect(() => {
+    if (!firstRun || started.current === firstRun) return;
+    started.current = firstRun;
+    call("learn.start", { language }).then(
+      (start) => start && setReading((current) => current ?? start),
+      () => {},
+    );
+  }, [firstRun, language]);
 
   if (!account) return null;
   if (account.status === "signedOut") return <SignIn />;
