@@ -1,5 +1,6 @@
 //! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
 //! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]
+//! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
 //! It also serves the built interface from `dist`, so one process is one device.
 
 use std::convert::Infallible;
@@ -41,6 +42,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Test phone".into()
         },
         computer,
+        key_store: false,
+        online: std::env::var("PAIGE_ONLINE").ok(),
     })?;
 
     if rest.iter().any(|arg| arg == "signed-in") {

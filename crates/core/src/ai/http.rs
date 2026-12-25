@@ -1,0 +1,195 @@
+//! One answer from an API. Both APIs send the text as server-sent events.
+
+use reqwest::{RequestBuilder, Response, StatusCode, redirect};
+use serde_json::{Value, json};
+
+use super::Prompt;
+use super::source::Output;
+use crate::{App, Error, Result};
+
+const ANTHROPIC: &str = "https://api.anthropic.com";
+const ANTHROPIC_VERSION: &str = "2026-10-21";
+/// The model also thinks with these tokens.
+const MAX_TOKENS: u32 = 16_000;
+/// The longest event in bytes.
+const MAX_EVENT: usize = 1024 * 1024;
+
+pub async fn anthropic(app: &App, model: &str, key: &str, prompt: &Prompt, output: &mut Output) -> Result<()> {
+    let stand_ins = app.stand_ins();
+    let server = stand_ins.anthropic.as_deref().unwrap_or(ANTHROPIC);
+    let request = client()?
+        .post(format!("{server}/v1/messages"))
+        .header("x-api-key", header(key)?)
+        .header("anthropic-version", ANTHROPIC_VERSION)
+        .json(&json!({
+            "model": model,
+            "max_tokens": MAX_TOKENS,
+            "stream": true,
+            "system": prompt.system,
+            "messages": [{ "role": "user", "content": prompt.user }],
+        }));
+    let mut events = Events::open(request).await?;
+    while let Some(event) = events.next().await? {
+        match event["type"].as_str() {
+            Some("content_block_delta") if event["delta"]["type"] == "text_delta" => {
+                output.push(event["delta"]["text"].as_str().unwrap_or_default()).await?;
+            }
+            Some("message_delta") if event["delta"]["stop_reason"] == "refusal" => return Err(refused()),
+            Some("message_stop") => return Ok(()),
+            Some("error") => return Err(failure(None, &event["error"])),
+            _ => {}
+        }
+    }
+    Err(cut_off())
+}
+
+pub async fn openai(
+    _app: &App,
+    base_url: &str,
+    model: &str,
+    key: Option<&str>,
+    prompt: &Prompt,
+    output: &mut Output,
+) -> Result<()> {
+    let mut request = client()?
+        .post(format!("{}/chat/completions", base_url.trim_end_matches('/')))
+        .json(&json!({
+            "model": model,
+            "stream": true,
+            "messages": [
+                { "role": "system", "content": prompt.system },
+                { "role": "user", "content": prompt.user },
+            ],
+        }));
+    if let Some(key) = key {
+        request = request.header("authorization", header(&format!("Bearer {key}"))?);
+    }
+    let mut events = Events::open(request).await?;
+    let mut finished = false;
+    while let Some(event) = events.next().await? {
+        if event.get("error").is_some_and(|error| !error.is_null()) {
+            return Err(failure(None, &event["error"]));
+        }
+        let choice = &event["choices"][0];
+        output
+            .push(choice["delta"]["content"].as_str().unwrap_or_default())
+            .await?;
+        match choice["finish_reason"].as_str() {
+            Some("content_filter") => return Err(refused()),
+            Some(_) => finished = true,
+            None => {}
+        }
+    }
+    // Some servers do not send the last line `[DONE]`.
+    if finished || events.done {
+        Ok(())
+    } else {
+        Err(cut_off())
+    }
+}
+
+/// A redirect could send the key and the text to another server, so this client does not follow redirects.
+fn client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent("Paige")
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .redirect(redirect::Policy::none())
+        .build()?)
+}
+
+/// Keeps the key out of debug output.
+fn header(value: &str) -> Result<reqwest::header::HeaderValue> {
+    let mut value = reqwest::header::HeaderValue::from_str(value)
+        .map_err(|_| Error::new("badKey", "the API key contains characters that are not allowed"))?;
+    value.set_sensitive(true);
+    Ok(value)
+}
+
+struct Events {
+    response: Response,
+    buffer: Vec<u8>,
+    done: bool,
+}
+
+impl Events {
+    async fn open(request: RequestBuilder) -> Result<Self> {
+        let mut response = request.send().await?;
+        let status = response.status();
+        if !status.is_success() {
+            let mut body = Vec::new();
+            while let Ok(Some(chunk)) = response.chunk().await {
+                body.extend_from_slice(&chunk);
+                if body.len() > 64 * 1024 {
+                    break;
+                }
+            }
+            let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+            return Err(failure(Some(status), &body["error"]));
+        }
+        Ok(Self {
+            response,
+            buffer: Vec::new(),
+            done: false,
+        })
+    }
+
+    /// The JSON of the next event. Both APIs put it on one line.
+    async fn next(&mut self) -> Result<Option<Value>> {
+        loop {
+            while let Some(end) = self.buffer.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = self.buffer.drain(..=end).collect();
+                let Some(data) = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii) else {
+                    continue;
+                };
+                if data == b"[DONE]" {
+                    self.done = true;
+                    return Ok(None);
+                }
+                return serde_json::from_slice(data)
+                    .map(Some)
+                    .map_err(|_| Error::new("badAnswer", "the service sent text that is not JSON"));
+            }
+            if self.buffer.len() > MAX_EVENT {
+                return Err(Error::new("badAnswer", "the service sent an event that is too long"));
+            }
+            match self.response.chunk().await? {
+                Some(chunk) => self.buffer.extend_from_slice(&chunk),
+                None => return Ok(None),
+            }
+        }
+    }
+}
+
+fn refused() -> Error {
+    Error::new("refused", "the model did not answer this question")
+}
+
+fn cut_off() -> Error {
+    Error::new("network", "the answer stopped before its end")
+}
+
+/// The text of the service can contain a part of the question or the key, so it stays out of the message.
+fn failure(status: Option<StatusCode>, error: &Value) -> Error {
+    let kind =
+        [&error["type"], &error["code"], &error["details"]["error_code"]].map(|kind| kind.as_str().unwrap_or(""));
+    let is = |names: &[&str]| kind.iter().any(|kind| names.contains(kind));
+    let status = status.map_or(0, |status| status.as_u16());
+    if is(&["insufficient_quota", "billing_error", "enforced_spend_limit_reached"]) || status == 402 {
+        Error::new("quota", "the API account has no quota")
+    } else if is(&["authentication_error", "permission_error", "invalid_api_key"]) || matches!(status, 401 | 403) {
+        Error::new("badKey", "the service did not accept the API key")
+    } else if is(&["not_found_error", "model_not_found"]) || status == 404 {
+        Error::new("modelNotFound", "the service does not know the model or the address")
+    } else if is(&["request_too_large", "context_length_exceeded"]) || status == 413 {
+        Error::new("tooLong", "the question is too long")
+    } else if is(&["rate_limit_error", "overloaded_error", "api_error", "timeout_error"])
+        || matches!(status, 429 | 500..)
+    {
+        Error::new("busy", "the service is busy")
+    } else {
+        Error::new(
+            "rejected",
+            format!("the service rejected the request with status {status}"),
+        )
+    }
+}

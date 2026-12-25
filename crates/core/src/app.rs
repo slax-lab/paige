@@ -7,9 +7,16 @@ use serde_json::Value;
 use tokio::sync::broadcast;
 
 use crate::account::AccountState;
-use crate::{Error, Record, Result, Store, account, ai, book, learn, library, notes, sources, sync};
+use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
 
-#[derive(Clone, Debug)]
+/// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
+const USER_AGENT: &str = concat!(
+    "Paige/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/slax-lab/paige)"
+);
+
+#[derive(Clone, Debug, Default)]
 pub struct Config {
     /// The private data directory of the app.
     pub data: PathBuf,
@@ -19,6 +26,10 @@ pub struct Config {
     pub device_name: String,
     /// `true` for a computer. A computer can run AI programs and approve devices.
     pub computer: bool,
+    /// `true` keeps secrets in the key store of the system. Tests use `false`, which keeps them in a file.
+    pub key_store: bool,
+    /// Replaces Project Gutenberg and Open Library. Only for tests with a local server.
+    pub online: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -37,13 +48,15 @@ struct Inner {
     events: broadcast::Sender<Event>,
     store: RwLock<Option<Arc<Store>>>,
     account: RwLock<AccountState>,
+    ai: ai::State,
+    stand_ins: RwLock<Arc<StandIns>>,
 }
 
 impl App {
     pub fn new(config: Config) -> Result<Self> {
         std::fs::create_dir_all(&config.data)?;
         let http = reqwest::Client::builder()
-            .user_agent("Paige")
+            .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(10))
             .build()?;
         Ok(Self(Arc::new(Inner {
@@ -52,6 +65,8 @@ impl App {
             events: broadcast::channel(256).0,
             store: RwLock::default(),
             account: RwLock::default(),
+            ai: ai::State::default(),
+            stand_ins: RwLock::default(),
         })))
     }
 
@@ -78,6 +93,9 @@ impl App {
 
     /// Reads an image or a font of a book. Returns the media type and the content.
     pub async fn resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
+        if path.starts_with(library::ONLINE_COVER) {
+            return library::online_cover(self, book_id);
+        }
         book::resource(self, book_id, path).await
     }
 
@@ -87,6 +105,24 @@ impl App {
 
     pub fn http(&self) -> &reqwest::Client {
         &self.0.http
+    }
+
+    pub(crate) fn ai(&self) -> &ai::State {
+        &self.0.ai
+    }
+
+    /// The replacements for outside services in tests.
+    pub fn stand_ins(&self) -> Arc<StandIns> {
+        let stand_ins = self.0.stand_ins.read().unwrap_or_else(|poisoned| poisoned.into_inner());
+        stand_ins.clone()
+    }
+
+    pub fn use_stand_ins(&self, stand_ins: StandIns) {
+        *self
+            .0
+            .stand_ins
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(stand_ins);
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
@@ -158,10 +194,12 @@ impl App {
         if !kinds.is_empty() {
             self.changed(&kinds, true);
         }
+        library::after_merge(self, &changed)?;
         Ok(changed)
     }
 
-    fn changed(&self, kinds: &[&str], remote: bool) {
+    /// Tells the interface and the sync module about writes that did not use `put` or `delete`.
+    pub fn changed(&self, kinds: &[&str], remote: bool) {
         self.emit(
             "records.changed",
             serde_json::json!({ "kinds": kinds, "remote": remote }),
@@ -174,7 +212,6 @@ pub fn unknown(name: &str) -> Error {
 }
 
 /// Reads the arguments of a command.
-#[allow(dead_code)] // The first module with arguments removes this line.
 pub fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
     Ok(serde_json::from_value(value)?)
 }
