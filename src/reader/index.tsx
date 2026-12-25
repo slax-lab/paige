@@ -1,7 +1,7 @@
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type CallError, call } from "../api";
 import type { BookDetail, Highlight, HighlightColor, Place, TocItem, UnitContent } from "../commands";
-import { AskPanel, ChapterHint, ChapterPanel } from "../learn";
+import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { Engine, type Position } from "./engine";
@@ -47,8 +47,12 @@ const fonts = {
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
 
-/** `place` changes when the user opens a note or a question from another page. */
-export function Reader({ bookId, place, onClose }: { bookId: string; place?: Place; onClose: () => void }) {
+/**
+ * `place` changes when the user opens a note or a question from another page.
+ * `recap` opens the panel of the chapter, so a new user sees the recap first.
+ */
+export function Reader(props: { bookId: string; place?: Place; recap?: boolean; onClose: () => void }) {
+  const { bookId, place, recap, onClose } = props;
   const text = useText(texts);
   const [detail, setDetail] = useState<BookDetail>();
   const [error, setError] = useState<string>();
@@ -80,12 +84,13 @@ export function Reader({ bookId, place, onClose }: { bookId: string; place?: Pla
     );
   }
   if (!detail) return <div className="reader-message">{slow && <p className="muted">{text.opening}</p>}</div>;
-  return <OpenBook detail={detail} place={place} onClose={onClose} onError={setError} />;
+  return <OpenBook detail={detail} place={place} recap={recap} onClose={onClose} onError={setError} />;
 }
 
 function OpenBook(props: {
   detail: BookDetail;
   place?: Place;
+  recap?: boolean;
   onClose: () => void;
   onError: (code: string) => void;
 }) {
@@ -97,7 +102,7 @@ function OpenBook(props: {
   const engine = useRef<Engine>(null);
   const [position, setPosition] = useState<Position>();
   const [bars, setBars] = useState(false);
-  const [panel, setPanel] = useState<PanelName>();
+  const [panel, setPanel] = useState<PanelName | undefined>(props.recap ? "chapter" : undefined);
   const [popup, setPopup] = useState<Popup>();
   const [asked, setAsked] = useState<Place>();
   const [found, setFound] = useState<Place>();
@@ -107,6 +112,7 @@ function OpenBook(props: {
   const [history, setHistory] = useState<Place[]>([]);
   const [turnsAfterJump, setTurnsAfterJump] = useState(0);
   const save = useSavePlace(bookId);
+  const { returned, reading, close: closeReturn } = useReturn(detail.book.openedAt);
   const lastColor = useRef<HighlightColor>("yellow");
   const latest = useRef({ position, popup, panel, bars });
   latest.current = { position, popup, panel, bars };
@@ -135,13 +141,20 @@ function OpenBook(props: {
   );
   const moved = useRef((_: Position) => {});
   moved.current = (next) => {
+    // In scroll mode, a jump also ends with a scroll event. The text did not move then, so it is no turn.
+    const turned = next.reason === "turn" && (next.index !== position?.index || next.start !== position.start);
     setPosition(next);
     if (next.reason !== "layout") {
+      reading();
       setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
       const start = engine.current?.place(next.start);
       if (start) save(start, next.progress);
     }
-    if (next.reason === "turn") setTurnsAfterJump((count) => count + 1);
+    if (turned) {
+      setTurnsAfterJump((count) => count + 1);
+      // In scroll mode the line has its own space, and the text would move if the line went away now.
+      if (settings.mode === "paged") closeReturn();
+    }
     ends.move(next);
   };
 
@@ -187,6 +200,7 @@ function OpenBook(props: {
     if (!here) return;
     setHistory((old) => [...old.slice(-19), here]);
     setTurnsAfterJump(0);
+    closeReturn();
   }, []);
 
   const phone = () => window.innerWidth < 720;
@@ -581,6 +595,17 @@ function OpenBook(props: {
         <div className="reader-head small" aria-hidden="true">
           {chapterTitle}
         </div>
+        {returned && (
+          <ReturnLine
+            pack={pack.data}
+            unit={unit}
+            onOpen={() => {
+              closeReturn();
+              setPanel("chapter");
+            }}
+            onClose={closeReturn}
+          />
+        )}
         <div className="reader-foot small">
           <span>{position && settings.mode === "paged" && text.page(position.page + 1, position.pages)}</span>
           <span data-testid="percent">{percent}</span>
@@ -629,7 +654,7 @@ function OpenBook(props: {
               {text.goBack}
             </button>
           )}
-          {position && !bars && !panel && !popup && (
+          {position && !bars && !panel && !popup && !returned && (
             <ChapterHint
               pack={pack.data}
               unit={unit}
