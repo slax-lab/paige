@@ -52,7 +52,9 @@
 | Linux deb | `e2e/native/linux.sh deb` | 通过，包括 GNOME 密钥环 |
 | Linux AppImage | `e2e/native/linux.sh appimage` | 通过，包括 GNOME 密钥环 |
 | Nix（aarch64） | `nix build` | 骨架界面：构建成功，应用启动 |
-| Windows | `cargo xwin check` | 只编译，没有启动 |
+| Windows Server 2025 x64 | GitHub Actions 的 `Packages` | 通过，包括凭据管理器。应用由安装程序安装，提交是 `ddbd662` |
+
+Windows 检查还单独启动一次没有调试参数的应用，并导入一本书。后面的步骤用 WebView2 的策略打开调试端口，这个策略只写在 GitHub 的机器上。做法见[安装包说明](../../packaging/README.md#windows-检查)。
 
 原生检查发现并修复了这些问题：
 
@@ -63,9 +65,16 @@
 - WebKit 重新打开书时早一页。原因是一页的第一个字在上一页末尾还有一个空的位置。
 - 设置页里隐藏的单选按钮让整个窗口滚动。
 
+GitHub 上的检查还发现了检查本身的问题，应用没有错：
+
+- Windows：应用有管理员权限时，WebView2 忽略环境变量，所以调试端口没有打开。
+- Linux：Xvfb 在最后一个窗口关闭后重置，新的连接被拒绝。
+- Linux：检查把上一个应用正在关闭的窗口当成新窗口。
+
 ## 限制
 
-- Windows 应用还没有启动过。`packages.yml` 会在 `windows-latest` 上安装并检查它。
+- Windows 只在 GitHub 的机器上检查过，而且用管理员权限。没有检查普通用户账号，也没有检查有真实屏幕的电脑。
+- Windows 安装程序没有签名。没有检查 SmartScreen 的提示，也没有检查没有 WebView2 的系统。
 - macOS 的 Intel 部分只构建，没有启动。打包用的 Mac 没有 Rosetta。
 - 托盘、菜单、复制粘贴和真实拖放需要解锁的屏幕，步骤在[手工测试](../../docs/manual-test.md)第 7 节。
 - 安卓的密钥保存在应用的私有目录，没有使用系统的 Keystore。

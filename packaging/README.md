@@ -32,6 +32,8 @@
 
 安装程序没有签名。SmartScreen 提示时，点击“更多信息 → 仍要运行”。没有 WebView2 的系统会联网下载它。
 
+小舒不需要管理员权限，安装在当前用户的目录里。
+
 ## NixOS
 
 直接运行：
@@ -85,3 +87,26 @@ GNOME 默认没有托盘，需要 AppIndicator 扩展。没有托盘图标时，
 | Windows | GitHub Actions 的 `Packages` |
 
 功能 `e2e` 会打开本机的一个测试端口，只用于检查，不用于发布。
+
+### Windows 检查
+
+`e2e/native/windows.mjs` 检查安装好的正式应用，它没有测试端口。检查分两步：
+
+1. 像用户一样启动应用，不加任何调试参数。应用必须导入一本书。
+2. 给 WebView2 加调试端口，再通过 DevTools 协议操作页面。
+
+GitHub 的机器用管理员权限运行应用。从 150 版开始，WebView2 在这种情况下忽略 `WEBVIEW2_*` 环境变量，只接受整台电脑的策略。检查依次尝试环境变量、注册表策略和没有管理员权限的启动，并打印哪一种有效。GitHub 上有效的是注册表策略：
+
+    HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments
+
+只有设置了环境变量 `CI` 时，检查才写这个策略，结束时删除它。不要在自己的电脑上设置 `CI`。
+
+不使用 msedgedriver：它把文件参数当成浏览器开关，而且连接超时。
+
+### Linux 检查
+
+- Xvfb 要加 `-noreset`。没有这个参数时，最后一个窗口关闭后 Xvfb 会重置，并在这段时间拒绝新的连接。
+- 启动下一个应用之前，先等上一个窗口消失。否则检查会把旧窗口当成新窗口。
+- 应用没有窗口时，检查打印退出码、信号和线程的状态。
+
+失败时，两个平台的截图和日志都在 `test-results/native/`。GitHub 会上传它们。
