@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 
 use crate::ai::Prompt;
 use crate::app::{reply, unknown};
-use crate::{App, Error, Result, Store};
+use crate::{App, Error, Result, StandIns, Store};
 
 /// The same shape as `AccountState` in src/commands.ts.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -41,6 +41,12 @@ pub async fn ask_trial(_app: &App, _prompt: Prompt, _text: mpsc::Sender<String>)
 pub fn open_for_test(app: &App) -> Result<()> {
     let directory = app.config().data.join("accounts").join("test");
     std::fs::create_dir_all(&directory)?;
+    // The books of the official packs would be in the way of other tests.
+    let stand_ins = app.stand_ins();
+    app.use_stand_ins(StandIns {
+        packs: stand_ins.packs.clone().or(Some(Default::default())),
+        ..(*stand_ins).clone()
+    });
     app.set_store(Some(Arc::new(Store::open(&directory.join("paige.db"), "test")?)));
     app.set_account(AccountState::SignedIn {
         account_id: "test".into(),

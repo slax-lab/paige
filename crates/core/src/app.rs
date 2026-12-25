@@ -9,6 +9,7 @@ use tokio::sync::broadcast;
 use tokio::task::AbortHandle;
 
 use crate::account::AccountState;
+use crate::store::now_ms;
 use crate::{Error, Record, Result, StandIns, Store, account, ai, book, learn, library, notes, sources, sync};
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
@@ -49,6 +50,7 @@ struct Inner {
     store: RwLock<Option<Arc<Store>>>,
     account: RwLock<AccountState>,
     ai: ai::State,
+    learn: learn::State,
     background: Mutex<Option<Background>>,
     stand_ins: RwLock<Arc<StandIns>>,
 }
@@ -73,6 +75,7 @@ impl App {
             store: RwLock::default(),
             account: RwLock::default(),
             ai: ai::State::default(),
+            learn: learn::State::default(),
             background: Mutex::default(),
             stand_ins: RwLock::default(),
         })))
@@ -117,6 +120,15 @@ impl App {
 
     pub(crate) fn ai(&self) -> &ai::State {
         &self.0.ai
+    }
+
+    pub(crate) fn learn(&self) -> &learn::State {
+        &self.0.learn
+    }
+
+    /// The time in milliseconds for the review schedule. Tests can move it.
+    pub(crate) fn now(&self) -> u64 {
+        now_ms() + self.stand_ins().clock_ahead.as_millis() as u64
     }
 
     /// The replacements for outside services in tests.
@@ -198,7 +210,12 @@ impl App {
         if let (Some(store), Ok(runtime)) = (store, Handle::try_current()) {
             // A storage problem shows again at the next command.
             let _ = ai::recover(self, &store);
-            let tasks = vec![runtime.spawn(ai::watch(self.clone(), store.clone())).abort_handle()];
+            let tasks = vec![
+                runtime.spawn(ai::watch(self.clone(), store.clone())).abort_handle(),
+                runtime
+                    .spawn(learn::install(self.clone(), store.clone()))
+                    .abort_handle(),
+            ];
             *background = Some(Background { store, tasks });
         }
     }
