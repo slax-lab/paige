@@ -869,3 +869,45 @@ test("the back button works while a book does not open", async ({ page, device }
   expect(await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })))).toBe(false);
   await expect(page.locator(".library")).toBeVisible();
 });
+
+test("each turned page counts, also when the browser draws late", async ({ page, device }) => {
+  // On a busy computer, the next frame can come seconds later.
+  await page.addInitScript(() => {
+    const held: FrameRequestCallback[] = [];
+    const draw = window.requestAnimationFrame.bind(window);
+    let hold = false;
+    window.requestAnimationFrame = (callback) => (hold ? -held.push(callback) : draw(callback));
+    window.addEventListener("test:hold", () => (hold = true));
+    window.addEventListener("test:draw", () => {
+      hold = false;
+      for (const callback of held.splice(0)) draw(callback);
+    });
+  });
+  const one = await device({ signedIn: true });
+  const long = Array.from({ length: 60 }, (_, index) => `<p>第${index}段。${"春眠不觉晓，处处闻啼鸟。".repeat(6)}</p>`).join("");
+  const chapters = { "a.xhtml": { title: "一", body: "<p>短。</p>" }, "b.xhtml": { title: "二", body: "<p>短。</p>" }, "c.xhtml": { title: "三", body: long } };
+  await importBook(one, epub({ title: "慢", chapters }));
+  const read: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/call/learn.readChapter")) read.push(request.postDataJSON().chapterId);
+  });
+  await openBook(page, one, "慢");
+  const send = (name: string) => page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+  const shown = () => visibleText(page).then((text) => /第\d+段/.exec(text)?.[0]);
+  await expect(page.locator(".book-text")).toHaveCount(2);
+
+  await send("test:hold");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator(".book-text")).toHaveCount(3);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  const before = await shown();
+  expect(before).not.toBe("第0段");
+  // A font of the book arrives before the browser draws. The page must stay.
+  await page.evaluate(() => document.fonts.dispatchEvent(new Event("loadingdone")));
+  expect(await shown()).toBe(before);
+  await send("test:draw");
+  await expect(foot(page)).toContainText("第 3 /");
+  await expect.poll(() => read).toEqual(["a.xhtml", "b.xhtml"]);
+});

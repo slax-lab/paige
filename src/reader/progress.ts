@@ -92,12 +92,20 @@ export class ChapterEnds {
   private last?: Position;
   /** The unit whose end the reader reached without its text: after a jump, or from the next unit. */
   private skipped?: number;
+  /** The units that ended before the content pack was known. */
+  private early: number[] = [];
 
   constructor(
     private readonly bookId: string,
     private readonly units: string[],
-    private readonly pack: Pack | null,
+    /** `null`: the book has no pack. Not set: not known yet. */
+    private pack?: Pack | null,
   ) {}
+
+  setPack(pack: Pack | null) {
+    this.pack = pack;
+    for (const index of this.early.splice(0)) this.finish(index);
+  }
 
   move(position: Position) {
     const before = this.last;
@@ -118,6 +126,10 @@ export class ChapterEnds {
   }
 
   private finish(index: number) {
+    if (this.pack === undefined) {
+      this.early.push(index);
+      return;
+    }
     const unit = this.units[index] ?? "";
     const chapter = this.pack?.chapters.find((item) => item.units[item.units.length - 1] === unit);
     // The cover and the contents page of a book with a pack are not chapters.

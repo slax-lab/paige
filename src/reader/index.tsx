@@ -167,9 +167,12 @@ function OpenBook(props: {
 
   const pack = useData(() => call("learn.pack", { bookId }), [], [bookId]);
   const ends = useMemo(
-    () => new ChapterEnds(bookId, detail.units.map((unit) => unit.unit), pack.data ?? null),
-    [bookId, detail, pack.data],
+    () => new ChapterEnds(bookId, detail.units.map((unit) => unit.unit)),
+    [bookId, detail],
   );
+  useEffect(() => {
+    if (pack.data !== undefined || pack.error) ends.setPack(pack.data ?? null);
+  }, [ends, pack.data, pack.error]);
   /**
    * The user moved in the book. Before that, this device has no place of its own to save.
    * A new user has no other device, and the app selected the start in the middle of the book. So that place counts.
