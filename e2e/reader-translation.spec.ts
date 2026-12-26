@@ -217,7 +217,7 @@ test("places and the page stay the same with a translation", async ({ page, devi
   await expect.poll(() => topLetter(page)).toEqual(top);
 });
 
-test("a translation that arrives does not move the page", async ({ page, device }) => {
+test("a translation that arrives does not move the page", async ({ page, device }, info) => {
   const claude = await translator();
   await claude.hold();
   const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
@@ -244,7 +244,13 @@ test("a translation that arrives does not move the page", async ({ page, device 
   await page.keyboard.press("ArrowLeft");
   await expect(page.locator("p", { hasText: "Paragraph n100" }).locator(".reader-translate")).toHaveCount(1);
 
+  // The notice leaves the bar free, and the panel takes its place.
+  const notice = page.getByRole("status", { name: "译文" });
+  await expect(notice).toContainText("已经译好。");
+  await showBars(page);
+  await page.screenshot({ path: info.outputPath("notice.png") });
   await openPanel(page);
+  await expect(notice).toHaveCount(0);
   await page.getByRole("button", { name: "删除译文" }).click();
   await page.getByRole("button", { name: "确定删除" }).click();
   await expect(page.locator(".reader-translate")).toHaveCount(0);
@@ -270,4 +276,40 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   await showBars(page);
   await expect(page.locator(".reader-tools").getByRole("button", { name: "提问" })).toBeVisible();
   await expect(page.locator(".reader-tools").getByRole("button", { name: "译文" })).toHaveCount(0);
+});
+
+test("the user leaves during the work and hears once that the book is ready", async ({ page, device }, info) => {
+  const claude = await translator();
+  await claude.hold();
+  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const bookId = await importBook(here, english());
+  await open(page, here);
+  await openPanel(page);
+  await page.getByRole("button", { name: "翻译全书" }).click();
+  await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
+  await expect(page.locator(".reader-panel")).toContainText("你可以离开这里");
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.screenshot({ path: info.outputPath("leave.png") });
+  // The first request has only the page of the user.
+  await expect.poll(async () => (await claude.prompts()).length).toBe(1);
+  const [first] = await claude.prompts();
+  expect(first).toContain("Paragraph n100");
+  expect(first).not.toContain("Paragraph n110");
+
+  await page.goto(here.url);
+  const notice = page.getByRole("status", { name: "译文" });
+  await expect(page.getByText("Quiet Words").first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await rm(path.join(claude.directory, "hold"));
+  await expect.poll(async () => (await state(here, bookId)).status).toBe("done");
+  await expect(notice).toContainText("《Quiet Words》已经译好。");
+  await page.screenshot({ path: info.outputPath("ready.png") });
+  await notice.getByRole("button", { name: "打开" }).click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  await expect(notice).toHaveCount(0);
+  await page.goto(here.url);
+  await expect(page.getByText("Quiet Words").first()).toBeVisible();
+  expect(await here.call("translation.finished", {})).toEqual([]);
+  await expect(notice).toHaveCount(0);
 });

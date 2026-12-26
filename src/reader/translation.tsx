@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type CallError, call } from "../api";
 import type { TranslationState } from "../commands";
 import { ConfirmButton } from "../learn/parts";
 import { texts as learnTexts } from "../learn/text";
+import { reportError } from "../log/report";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { changeSettings, useSettings } from "./settings";
@@ -53,7 +54,11 @@ export function TranslationPanel(props: {
   const settings = useSettings();
   const [error, setError] = useState<string>();
   const route = useData(async () => ({ ...(await call("ai.route")), ...(await call("ai.sources")) }), ["translationWork"]);
-  const { status, done, total, computer = "" } = state;
+  const { status, done, total, hasText, computer = "" } = state;
+  // The panel already says that the book is ready, so no notice follows.
+  useEffect(() => {
+    if (status === "done" && document.visibilityState === "visible") call("translation.seen", { bookId }).catch(reportError);
+  }, [status, bookId]);
   const messageOf = (code: string) => errors[code] ?? unknownError;
 
   const run = (action: Promise<null>) =>
@@ -74,7 +79,7 @@ export function TranslationPanel(props: {
   const line = status === "working" ? text.status.working(computer) : text.status[status];
   return (
     <div className="reader-translation">
-      {done > 0 && (
+      {hasText && (
         <div>
           <label className="reader-check">
             <input
@@ -87,12 +92,18 @@ export function TranslationPanel(props: {
           <p className="muted small">{text.hint}</p>
         </div>
       )}
-      {(done > 0 || status !== "off") && (
+      {(hasText || status !== "off") && (
         <div role="status">
           <p>{line}</p>
           {status === "failed" && <p className="error">{messageOf(state.errorCode ?? "")}</p>}
           <progress max={total} value={done} aria-label={text.ready(done, total)} />
           <p className="muted small">{text.ready(done, total)}</p>
+        </div>
+      )}
+      {(status === "working" || status === "waiting") && (
+        <div className="small">
+          <p>{text.order}</p>
+          <p>{text.leave(computer)}</p>
         </div>
       )}
       {status === "failed" && (
@@ -124,7 +135,7 @@ export function TranslationPanel(props: {
           <p>{text.sent}</p>
         </div>
       )}
-      {done > 0 && (
+      {hasText && (
         <ConfirmButton
           label={text.remove}
           confirm={text.removeConfirm}
@@ -132,5 +143,36 @@ export function TranslationPanel(props: {
         />
       )}
     </div>
+  );
+}
+
+/** Tells the user on every page that a whole book is ready. It has the look of the account notices. It takes no focus, because the user can read now. */
+export function TranslationNotice({ onOpen }: { onOpen?: (bookId: string) => void }) {
+  const text = useText(texts);
+  const { data } = useData(() => call("translation.finished"), ["translation", "translationSeen", "translationPart", "book"]);
+  const book = data?.[0];
+  if (!book) return null;
+  const seen = () => void call("translation.seen", { bookId: book.bookId }).catch(reportError);
+  return (
+    <aside className={onOpen ? "account-notice" : "account-notice reader-ready"} role="status" aria-label={text.translation}>
+      <p>{text.translate.finished(book.title)}</p>
+      <div className="account-actions">
+        <button type="button" onClick={seen}>
+          {text.translate.gotIt}
+        </button>
+        {onOpen && (
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              seen();
+              onOpen(book.bookId);
+            }}
+          >
+            {text.translate.open}
+          </button>
+        )}
+      </div>
+    </aside>
   );
 }

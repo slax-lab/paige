@@ -226,7 +226,7 @@ async fn the_place_of_the_user_comes_first() {
     let before = state(&app, &book).await;
     assert_eq!(
         before,
-        json!({ "available": true, "status": "off", "done": 0, "total": 8 })
+        json!({ "available": true, "status": "off", "done": 0, "total": 8, "hasText": false })
     );
     assert_eq!(model.asked(), 0);
 
@@ -261,7 +261,7 @@ async fn the_work_starts_at_the_page_of_the_user() {
     call(&app, "translation.start", json!({ "bookId": book, "here": here })).await;
     let done = wait(&app, &book, "done").await;
     assert_eq!((&done["done"], &done["total"]), (&json!(6), &json!(6)));
-    assert_eq!(model.order(), ["c1p1", "c2p0", "c2p1", "c0p0", "c0p1", "c1p0"]);
+    assert_eq!(model.order(), ["c1p1", "c1p0", "c2p0", "c2p1", "c0p0", "c0p1"]);
 }
 
 #[tokio::test]
@@ -300,7 +300,7 @@ async fn deleting_the_translation_or_the_book_leaves_nothing() {
     let book = import(&app, &long_book(2)).await;
     let store = app.store().unwrap();
     let left = || {
-        [JOB, WORK, PART]
+        [JOB, WORK, SEEN, PART]
             .iter()
             .map(|kind| store.list::<Value>(kind).unwrap().len())
             .sum::<usize>()
@@ -308,7 +308,8 @@ async fn deleting_the_translation_or_the_book_leaves_nothing() {
 
     begin(&app, &book, "0.xhtml").await;
     wait(&app, &book, "done").await;
-    assert_eq!(left(), 6);
+    call(&app, "translation.seen", json!({ "bookId": book })).await;
+    assert_eq!(left(), 7);
     call(&app, "translation.delete", json!({ "bookId": book })).await;
     assert_eq!(left(), 0);
     assert_eq!(state(&app, &book).await["status"], "off");
@@ -451,8 +452,10 @@ async fn all_parts_use_the_same_names() {
     wait(&app, &book, "done").await;
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 4);
+    // The user waits for the first part, so the list of names comes after it.
+    assert!(!requests[0].0.contains("list of names") && requests[1].0.contains("list of names"));
     assert!(
-        requests[1..]
+        requests[2..]
             .iter()
             .all(|(system, _)| system.contains("Alice => 爱丽丝"))
     );
@@ -524,4 +527,158 @@ async fn a_chinese_book_has_no_translation() {
     assert_eq!(state(&app, &book).await["available"], false);
     let error = app.call("translation.start", json!({ "bookId": book })).await;
     assert_eq!(error.unwrap_err().code, "noText");
+}
+
+/// One part with ten paragraphs of 80 words.
+fn short_paragraphs() -> Vec<u8> {
+    let paragraph = |index: usize| format!("<p>c0p{index} {}</p>", "word ".repeat(79));
+    with_chapters(&[(0..10).map(paragraph).collect()])
+}
+
+#[tokio::test]
+async fn the_paragraphs_on_the_page_come_before_their_part() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    model.permits.forget_permits(999);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let book = import(&app, &short_paragraphs()).await;
+    // The page starts in the middle of the paragraph with the number 4.
+    let here = json!({ "unit": "0.xhtml", "start": 4 * 400 + 50 });
+    call(&app, "translation.start", json!({ "bookId": book, "here": here })).await;
+    until("the rest of the part", || model.asked() == 2).await;
+    let numbers = |items: Vec<Item>| -> Vec<String> {
+        let quotes = items
+            .iter()
+            .map(|item| item.place.quote.split(' ').next().unwrap().into());
+        quotes.collect()
+    };
+    assert_eq!(numbers(unit(&app, &book, "0.xhtml").await), ["c0p4", "c0p5", "c0p6"]);
+    let working = state(&app, &book).await;
+    assert_eq!((&working["done"], &working["hasText"]), (&json!(0), &json!(true)));
+
+    model.permits.add_permits(100);
+    wait(&app, &book, "done").await;
+    let all: Vec<String> = (0..10).map(|index| format!("c0p{index}")).collect();
+    assert_eq!(numbers(unit(&app, &book, "0.xhtml").await), all);
+    assert_eq!(app.store().unwrap().list::<Value>(PART).unwrap().len(), 1);
+    let requests = model.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].1.contains("<before>\nc0p3"));
+    assert_eq!(requests[1].1.matches("@@SEG").count(), 7);
+}
+
+#[tokio::test]
+async fn a_page_without_a_good_translation_does_not_stop_the_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Model::start(|_, _| Ok("I cannot translate this".into())).await;
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let book = import(&app, &short_paragraphs()).await;
+    begin(&app, &book, "0.xhtml").await;
+    wait(&app, &book, "done").await;
+    assert!(unit(&app, &book, "0.xhtml").await.is_empty());
+}
+
+#[tokio::test]
+async fn the_user_hears_once_that_a_book_is_ready() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    let (phone, mac) = (device(dir.path(), "phone"), device(dir.path(), "mac"));
+    let bytes = long_book(1);
+    let book = import(&phone, &bytes).await;
+    import(&mac, &bytes).await;
+    let finished = async |app: &App| call(app, "translation.finished", json!({})).await;
+    begin(&phone, &book, "0.xhtml").await;
+    assert_eq!(finished(&phone).await, json!([]));
+    sync(&[&phone, &mac]);
+    use_model(&mac, &model).await;
+    wait(&mac, &book, "done").await;
+    sync(&[&phone, &mac]);
+    for app in [&phone, &mac] {
+        assert_eq!(finished(app).await[0]["bookId"], book);
+    }
+    call(&phone, "translation.seen", json!({ "bookId": book })).await;
+    sync(&[&phone, &mac]);
+    for app in [&phone, &mac] {
+        assert_eq!(finished(app).await, json!([]));
+        assert_eq!(state(app, &book).await["status"], "done");
+    }
+
+    // A stopped translation is not news.
+    begin(&phone, &book, "0.xhtml").await;
+    assert_eq!(finished(&phone).await[0]["bookId"], book);
+    call(&phone, "translation.stop", json!({ "bookId": book })).await;
+    assert_eq!(finished(&phone).await, json!([]));
+}
+
+#[tokio::test]
+async fn a_page_after_the_last_paragraph_does_not_ask_without_end() {
+    let dir = tempfile::tempdir().unwrap();
+    // An answer without marks, as a model gives it for an empty question.
+    let model = Model::start(|_, user| {
+        Ok(match translated(user) {
+            text if text.is_empty() => "什么都没有".into(),
+            text => text,
+        })
+    })
+    .await;
+    model.permits.forget_permits(950);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    // The numbers at the end need no translation.
+    let numbers = format!("<p>{}</p>", "1234 ".repeat(50));
+    let body = format!("<p>One two three.</p><p>Four five six.</p>{numbers}");
+    let book = import(&app, &with_chapters(&[body])).await;
+    let here = json!({ "unit": "0.xhtml", "start": 100 });
+    call(&app, "translation.start", json!({ "bookId": book, "here": here })).await;
+    wait(&app, &book, "done").await;
+    assert_eq!((model.asked(), unit(&app, &book, "0.xhtml").await.len()), (1, 2));
+}
+
+#[tokio::test]
+async fn a_late_seen_does_not_bring_back_a_deleted_translation() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    let (phone, mac) = (device(dir.path(), "phone"), device(dir.path(), "mac"));
+    let bytes = long_book(1);
+    let book = import(&phone, &bytes).await;
+    import(&mac, &bytes).await;
+    use_model(&mac, &model).await;
+    begin(&mac, &book, "0.xhtml").await;
+    wait(&mac, &book, "done").await;
+    sync(&[&phone, &mac]);
+    let asked = model.asked();
+
+    call(&mac, "translation.delete", json!({ "bookId": book })).await;
+    // The clocks of the records count in milliseconds.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    call(&phone, "translation.seen", json!({ "bookId": book })).await;
+    sync(&[&phone, &mac]);
+    // Time for a computer that would start again.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(model.asked(), asked);
+    for app in [&phone, &mac] {
+        assert_eq!(state(app, &book).await["status"], "off");
+    }
+}
+
+#[tokio::test]
+async fn a_book_deleted_elsewhere_does_not_hide_the_other_notices() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let mut books = Vec::new();
+    for count in [1, 2] {
+        let book = import(&app, &long_book(count)).await;
+        begin(&app, &book, "0.xhtml").await;
+        wait(&app, &book, "done").await;
+        books.push(book);
+    }
+    let finished = async || call(&app, "translation.finished", json!({})).await;
+    assert_eq!(finished().await.as_array().unwrap().len(), 2);
+    // The other device did not know about the translation, so only the book goes away.
+    app.delete("book", &books[0]).unwrap();
+    let left = finished().await;
+    assert_eq!(
+        (left.as_array().unwrap().len(), &left[0]["bookId"]),
+        (1, &json!(books[1]))
+    );
 }

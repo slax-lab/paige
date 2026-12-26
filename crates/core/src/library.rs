@@ -31,7 +31,7 @@ const PARTS: [&str; 7] = [
 ];
 
 /// The records with the ID of the book.
-const SINGLES: [&str; 4] = ["progress", "cover", "translation", "translationWork"];
+const SINGLES: [&str; 5] = ["progress", "cover", "translation", "translationSeen", "translationWork"];
 
 /// A copy of the `book` record, from the time when the user deleted the book and kept its records. It names the book
 /// for the notes and the questions. It counts only while there is no `book` record with the same ID.
