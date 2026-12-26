@@ -22,6 +22,10 @@ pub const ONLINE_COVER: &str = "paige-cover/";
 /// The records that belong to one book. `data.bookId` names the book.
 const PARTS: [&str; 6] = ["highlight", "bookmark", "qa", "attempt", "review", "chapter"];
 
+/// A copy of the `book` record, from the time when the user deleted the book and kept its records. It names the book
+/// for the notes and the questions. It counts only while there is no `book` record with the same ID.
+pub const DELETED: &str = "deletedBook";
+
 /// The largest number of books that stay at the front of the shelf.
 const MAX_PINS: usize = 5;
 
@@ -112,8 +116,11 @@ fn present<'de, D: Deserializer<'de>>(value: D) -> std::result::Result<Option<Op
 }
 
 #[derive(Deserialize)]
-struct Ids {
+struct Delete {
     ids: Vec<String>,
+    /// Also deletes the records of the user, for example the notes. Works for a deleted book too.
+    #[serde(default)]
+    everything: bool,
 }
 
 #[derive(Deserialize)]
@@ -134,7 +141,8 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     tokio::task::spawn_blocking(move || match action.as_str() {
         "list" => reply(list(&app)?),
         "update" => update(&app, args(value)?),
-        "delete" => reply(delete(&app, &args::<Ids>(value)?.ids)?),
+        "delete" => reply(delete(&app, &args(value)?)?),
+        "deleted" => reply(deleted(&app)?),
         "groups" => reply(groups(&app)?),
         "saveGroup" => save_group(&app, args(value)?),
         "deleteGroup" => reply(delete_group(&app, &args::<Id>(value)?.id)?),
@@ -173,6 +181,18 @@ fn list(app: &App) -> Result<Vec<Book>> {
             book.opened_at = book.opened_at.max(opened);
             book
         })
+        .collect())
+}
+
+/// The deleted books whose records are still here.
+fn deleted(app: &App) -> Result<Vec<Value>> {
+    let store = app.store()?;
+    let books: HashSet<String> = store.list::<Value>("book")?.into_iter().map(|(id, _)| id).collect();
+    Ok(store
+        .list::<BookRecord>(DELETED)?
+        .into_iter()
+        .filter(|(id, _)| !books.contains(id))
+        .map(|(id, book)| json!({ "id": id, "title": book.title, "author": book.author }))
         .collect())
 }
 
@@ -380,36 +400,52 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Deletes the books and everything that belongs to them. The other devices receive the deleted records.
-fn delete(app: &App, ids: &[String]) -> Result<()> {
+/// Deletes the books and their files. The records of the user stay, unless `everything` is set.
+/// The other devices receive the deleted records.
+fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
     let _books = app.lock_books();
     let store = app.store()?;
+    let exists = |kind: &str, id: &str| matches!(store.get::<Value>(kind, id), Ok(Some(_)));
     let books: Vec<&String> = ids
         .iter()
-        .filter(|id| matches!(store.get::<Value>("book", id), Ok(Some(_))))
+        .filter(|id| exists("book", id) || (*everything && exists(DELETED, id)))
         .collect();
     if books.is_empty() {
         return Ok(());
     }
     // The book is the last record. If the app stops before that, the user can delete the book again.
-    for kind in PARTS {
-        for (id, data) in store.list::<Value>(kind)? {
-            if books.iter().any(|book| data["bookId"] == ***book) {
-                store.delete(kind, &id)?;
+    if *everything {
+        for kind in PARTS {
+            for (id, data) in store.list::<Value>(kind)? {
+                if books.iter().any(|book| data["bookId"] == ***book) {
+                    store.delete(kind, &id)?;
+                }
             }
         }
     }
     let mut files = Vec::new();
     for id in books {
-        files.extend(store.get::<BookRecord>("book", id).ok().flatten().map(|book| book.file));
-        for kind in ["progress", "cover"] {
-            if store.get::<Value>(kind, id)?.is_some() {
-                store.delete(kind, id)?;
+        let book: Option<Value> = store.get("book", id)?;
+        if *everything {
+            for kind in ["progress", "cover"] {
+                if exists(kind, id) {
+                    store.delete(kind, id)?;
+                }
             }
+            // Always, because another device can have this record from a delete that did not arrive here yet.
+            store.delete(DELETED, id)?;
+        } else if let Some(book) = &book {
+            store.put(DELETED, id, book)?;
         }
-        store.delete("book", id)?;
+        if let Some(book) = book {
+            files.extend(book["file"].as_str().map(String::from));
+            store.delete("book", id)?;
+        }
     }
-    let kinds: Vec<&str> = PARTS.into_iter().chain(["progress", "cover", "book"]).collect();
+    let mut kinds = vec![DELETED, "book"];
+    if *everything {
+        kinds.extend(PARTS.into_iter().chain(["progress", "cover"]));
+    }
     app.changed(&kinds, false);
     files.iter().try_for_each(|file| remove_file(app, file))
 }
