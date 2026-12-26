@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -137,10 +137,12 @@ test("a large book continues after the computer stopped", async ({ page, device,
   const { computer, phone } = await pair(device, server);
   const { id } = await addBook(computer, "很大的书", randomBytes(30 * 1024 * 1024));
   const { accountId } = await phone.call<{ accountId: string }>("account.state");
+  // The file exists before the first byte arrives, and without a byte there is nothing to pause.
   const parts = () => {
     try {
-      const files = readdirSync(path.join(phone.data, "accounts", accountId, "books"));
-      return files.filter((name) => name.endsWith(".download")).length;
+      const books = path.join(phone.data, "accounts", accountId, "books");
+      const files = readdirSync(books).filter((name) => name.endsWith(".download"));
+      return files.filter((name) => statSync(path.join(books, name)).size > 0).length;
     } catch {
       return 0;
     }
