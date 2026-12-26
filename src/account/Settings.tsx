@@ -1,8 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { AccountState, Device, SyncState } from "../commands";
+import type { AccountState, BookProgress, Device, SyncState } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { useLanguage, useText } from "../ui/text";
+import { percentOf, useBookProgress } from "../ui/useBookProgress";
 import { leave } from "./end";
 import { CodeInput, ErrorText, Resend } from "./fields";
 import { hasNoApprover } from "./Notices";
@@ -189,6 +190,7 @@ function useAgo() {
 
 function Sync({ state, alone, onChange }: { state?: SyncState; alone: boolean; onChange: (state: SyncState) => void }) {
   const text = useText(texts);
+  const books = useBookProgress();
   const ago = useAgo();
   const { busy, error, run } = useAction();
   if (!state) return null;
@@ -197,8 +199,9 @@ function Sync({ state, alone, onChange }: { state?: SyncState; alone: boolean; o
   return (
     <section>
       <h2>{text.sync}</h2>
-      <p role="status">{text.syncStates[status]}</p>
+      <p role="status">{status === "idle" && books?.missing ? text.booksMissing : text.syncStates[status]}</p>
       {state.errorCode && <ErrorText>{errorText(text, { code: state.errorCode })}</ErrorText>}
+      {!!books?.missing && <Books {...books} />}
       {state.lastSyncAt && <p className="small muted">{text.lastSync(ago(state.lastSyncAt))}</p>}
       <p className="small muted">{text.syncNote}</p>
       <ErrorText>{error}</ErrorText>
@@ -212,6 +215,33 @@ function Sync({ state, alone, onChange }: { state?: SyncState; alone: boolean; o
         </button>
       )}
     </section>
+  );
+}
+
+/** The books that still come from other devices. */
+function Books({ total, missing, download }: BookProgress) {
+  const text = useText(texts);
+  const language = useLanguage();
+  const bytes = (count: number) => {
+    const isSmall = count < 1_000_000;
+    const unit = isSmall ? "kilobyte" : "megabyte";
+    const format = new Intl.NumberFormat(language, { style: "unit", unit, maximumFractionDigits: isSmall ? 0 : 1 });
+    return format.format(count / (isSmall ? 1000 : 1_000_000));
+  };
+  return (
+    <div className="account-books small">
+      <p>{text.booksHere(total - missing, total)}</p>
+      {download && (
+        <>
+          <progress value={download.done} max={download.size} aria-label={`${percentOf(download)}%`} />
+          <p className="muted">
+            {download.active
+              ? text.bookFrom(download.from, bytes(download.done), bytes(download.size), bytes(download.speed))
+              : text.bookPaused(download.from, bytes(download.done), bytes(download.size))}
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 

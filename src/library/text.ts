@@ -37,7 +37,10 @@ const zh = {
   deleteGroupText: "分组里的书会留下，变成未分组。",
 
   progress: (percent: number) => (percent >= 100 ? "已读完" : `已读 ${percent}%`),
-  notReady: "等待传来",
+  notReady: "等待另一台设备",
+  queued: "排队等待下载",
+  arriving: (percent: number) => `正在下载 ${percent}%`,
+  arrivalPaused: (percent: number) => `暂停在 ${percent}%，会自动继续`,
   notReadyText: "这本书的文件还在你的另一台设备上。那台设备打开小舒并联网后，文件会自动传来。",
   details: (title: string) => `“${title}”的详细信息`,
   select: "选择",
@@ -193,7 +196,10 @@ const en: typeof zh = {
   deleteGroupText: "The books stay on your shelf, without a group.",
 
   progress: (percent) => (percent >= 100 ? "Finished" : `${percent}% read`),
-  notReady: "On its way",
+  notReady: "Waiting for your other device",
+  queued: "Next in line",
+  arriving: (percent) => `Downloading ${percent}%`,
+  arrivalPaused: (percent) => `Paused at ${percent}%, continues by itself`,
   notReadyText:
     "The file of this book is still on your other device. It arrives by itself when Paige is open and online there.",
   details: (title) => `Details of “${title}”`,

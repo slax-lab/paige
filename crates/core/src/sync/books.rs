@@ -4,6 +4,7 @@ use std::io::Read;
 use std::path::Path;
 
 use iroh::endpoint::{Connection, SendStream};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -14,6 +15,30 @@ use crate::{App, Error, Result};
 const MAX_BOOK: u64 = 1024 * 1024 * 1024;
 /// Not `part`, because the library uses it for its own temporary files.
 pub const PART: &str = "download";
+
+/// The same shape as `BookProgress` in src/commands.ts.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookProgress {
+    pub total: usize,
+    pub missing: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download: Option<Download>,
+}
+
+/// The current download, or the last one if it stopped before its end.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Download {
+    pub book_id: String,
+    /// The name of the other device.
+    pub from: String,
+    pub done: u64,
+    pub size: u64,
+    /// Bytes in a second.
+    pub speed: u64,
+    pub active: bool,
+}
 
 /// The files that this device needs. Removes parts of downloads that nobody needs any more.
 pub fn missing(app: &App) -> Result<Vec<String>> {
@@ -37,8 +62,8 @@ pub fn missing(app: &App) -> Result<Vec<String>> {
     Ok(files)
 }
 
-/// Gets one file from another device.
-pub async fn download(app: &App, connection: &Connection, file: &str) -> Result<()> {
+/// Gets one file from another device. Calls `report` with the received bytes and the size, first at the start.
+pub async fn download(app: &App, connection: &Connection, file: &str, mut report: impl FnMut(u64, u64)) -> Result<()> {
     let path = file_path(app, file)?;
     let part = path.with_extension(PART);
     tokio::fs::create_dir_all(path.with_file_name("")).await?;
@@ -61,6 +86,7 @@ pub async fn download(app: &App, connection: &Connection, file: &str) -> Result<
         tokio::fs::remove_file(&part).await?;
         return Err(bad());
     }
+    report(done, size);
     let copy = async {
         while done < size {
             let limit = (size - done).min(256 * 1024) as usize;
@@ -68,6 +94,7 @@ pub async fn download(app: &App, connection: &Connection, file: &str) -> Result<
             let chunk = chunk.ok_or_else(|| gone(()))?;
             output.write_all(&chunk).await?;
             done += chunk.len() as u64;
+            report(done, size);
         }
         Ok(())
     };

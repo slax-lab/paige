@@ -149,14 +149,19 @@ test("a large book continues after the computer stopped", async ({ page, device,
   await computer.quit();
   expect((await list(phone)).map(({ ready }) => ready)).toEqual([false]);
   await page.goto(phone.url);
+  // The phone notices the end of the computer after 10 seconds of silence.
+  await expect(page.locator(".library-book-foot")).toContainText(/暂停在 \d+%/, { timeout: 15_000 });
   await page.getByRole("button", { name: "设置", exact: true }).click();
+  await expect(page.locator(".account-books")).toContainText("1 本书中，0 本已在这台设备上");
+  await expect(page.locator(".account-books")).toContainText("连接恢复后会自动继续");
   await page.getByRole("button", { name: "添加设备与换机" }).click();
   const guide = page.getByRole("region", { name: "添加设备与换机" });
   await expect(guide).toContainText("本机已有 0 / 1 本书的文件");
   await computer.restart();
-  // The phone first notices that the old connection is dead. This takes 10 seconds. The rest is slow on a busy computer.
+  // This is slow on a busy computer.
   await expect.poll(async () => (await list(phone))[0].ready, { timeout: 60_000 }).toBe(true);
   await expect(guide).toContainText("本机已有 1 / 1 本书的文件");
+  await expect(page.locator(".account-books")).toHaveCount(0);
   expect((await phone.call<{ book: Book }>("book.open", { id })).book.title).toBe("很大的书");
   expect(parts()).toBe(0);
 });

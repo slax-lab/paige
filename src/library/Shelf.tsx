@@ -1,9 +1,10 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call, resourceUrl } from "../api";
-import type { Book, Group } from "../commands";
+import type { Book, BookProgress, Group } from "../commands";
 import { Dialog } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
+import { percentOf, useBookProgress } from "../ui/useBookProgress";
 import { useData } from "../ui/useData";
 import { BookDialog } from "./BookDialog";
 import { Cover } from "./Cover";
@@ -27,6 +28,7 @@ const loadShelf = async () => {
 export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void }) {
   const text = useText(texts);
   const { data, error, reload } = useData(loadShelf, ["book", "group", "progress", "cover"]);
+  const progress = useBookProgress();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>(() => {
@@ -162,6 +164,7 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
               <BookCard
                 key={book.id}
                 book={book}
+                download={progress?.download}
                 selected={selected?.has(book.id)}
                 onActivate={() => activate(book)}
                 onDetails={() => setOpen({ type: "details", id: book.id })}
@@ -246,12 +249,23 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
   );
 }
 
-function BookCard(props: { book: Book; selected?: boolean; onActivate: () => void; onDetails: () => void }) {
+function waitText(text: (typeof texts)["zh"], book: Book, download: BookProgress["download"]) {
+  if (download?.bookId !== book.id) return download?.active ? text.queued : text.notReady;
+  return (download.active ? text.arriving : text.arrivalPaused)(percentOf(download));
+}
+
+function BookCard(props: {
+  book: Book;
+  download: BookProgress["download"];
+  selected?: boolean;
+  onActivate: () => void;
+  onDetails: () => void;
+}) {
   const text = useText(texts);
   const { book, selected } = props;
   // A book that is open for the first time shows 1 %, not 0 %.
   const percent = book.progress > 0 ? Math.max(1, Math.floor(book.progress * 100)) : 0;
-  const state = !book.ready ? text.notReady : percent > 0 ? text.progress(percent) : "";
+  const state = !book.ready ? waitText(text, book, props.download) : percent > 0 ? text.progress(percent) : "";
   return (
     <li className="library-book" data-ready={book.ready}>
       <button type="button" className="library-book-open" aria-pressed={selected} onClick={props.onActivate}>

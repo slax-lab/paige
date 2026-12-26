@@ -298,7 +298,7 @@ test("a book whose file is on another device explains the wait", async ({ page, 
   const book = await add(phone, "呐喊");
   await page.route("**/core/call/library.list", (route) => route.fulfill({ json: [{ ...book, ready: false }] }));
   await page.goto(phone.url);
-  await expect(page.locator(".library-book-foot")).toContainText("等待传来");
+  await expect(page.locator(".library-book-foot")).toContainText("等待另一台设备");
   await card(page, "呐喊").click();
   await expect(page.getByRole("dialog")).toContainText("文件会自动传来");
   await page.getByRole("button", { name: "知道了" }).click();

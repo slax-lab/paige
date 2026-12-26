@@ -302,6 +302,24 @@ export interface SyncState {
   errorCode?: string;
 }
 
+/** The files of the books on this device. */
+export interface BookProgress {
+  total: number;
+  /** The number of books whose file is not here yet. */
+  missing: number;
+  /** The current download, or the last one if it stopped before its end. */
+  download?: {
+    bookId: string;
+    /** The name of the other device. */
+    from: string;
+    done: number;
+    size: number;
+    /** Bytes in a second. */
+    speed: number;
+    active: boolean;
+  };
+}
+
 type None = Record<string, never>;
 
 export interface ShellState {
@@ -432,6 +450,7 @@ export interface Commands {
 
   "sync.state": { args: None; result: SyncState };
   "sync.now": { args: None; result: SyncState };
+  "sync.progress": { args: None; result: BookProgress };
 
   /** The log of this device, without user content. `agent` is the name of the browser engine. `about` comes before the lines in a shared file. */
   "log.read": { args: { agent: string }; result: { about: string; lines: string } };
@@ -458,5 +477,7 @@ export interface Events {
   /** The list of `account.devices` changed. */
   "devices.changed": null;
   "sync.changed": SyncState;
+  /** During a download, this comes every 2 seconds. */
+  "sync.progress": BookProgress;
   "update.changed": UpdateState;
 }
