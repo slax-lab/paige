@@ -14,6 +14,8 @@ export interface Typesetting {
   pages: "auto" | "one";
   /** Warm paper instead of the light theme. */
   sepia: boolean;
+  /** Shows the translation below each paragraph. Without it, a sign after the paragraph opens one translation. */
+  translation: boolean;
 }
 
 export const limits = {
@@ -31,6 +33,7 @@ export const defaults: Typesetting = {
   mode: "paged",
   pages: "auto",
   sepia: false,
+  translation: false,
 };
 
 export function readSettings(text: string | null): Typesetting {
@@ -57,6 +60,7 @@ export function readSettings(text: string | null): Typesetting {
     align: one(saved.align, ["auto", "justify", "start"], saved.justify === false ? "start" : defaults.align),
     pages: one(saved.pages, ["auto", "one"], defaults.pages),
     sepia: saved.sepia === true,
+    translation: saved.translation === true,
   };
 }
 

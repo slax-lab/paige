@@ -24,11 +24,12 @@ import {
 import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu, singleWord } from "./popups";
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import "./reader.css";
-import { useSettings } from "./settings";
+import { changeSettings, useSettings } from "./settings";
 import { texts } from "./text";
+import { openTranslation, TranslationPanel } from "./translation";
 import type { Mark } from "./view";
 
-type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout";
+type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout" | "translation";
 
 type Popup =
   | { type: "selection"; place: Place; anchor: Anchor }
@@ -165,6 +166,19 @@ function OpenBook(props: {
     };
   }, [bookId]);
 
+  const translation = useData(
+    () => call("translation.state", { bookId }),
+    ["translation", "translationWork", "translationPart", "progress"],
+    [bookId],
+  );
+  useEffect(
+    () =>
+      on("records.changed", ({ kinds }) => {
+        if (kinds.includes("translationPart")) void engine.current?.refreshTranslation();
+      }),
+    [],
+  );
+
   const pack = useData(() => call("learn.pack", { bookId }), [], [bookId]);
   const ends = useMemo(
     () => new ChapterEnds(bookId, detail.units.map((unit) => unit.unit)),
@@ -219,6 +233,7 @@ function OpenBook(props: {
       host: host.current,
       detail,
       load: loadUnit,
+      translation: (unit) => call("translation.unit", { bookId, unit }),
       onMove: (next) => moved.current(next),
       onError: () => setMessage(text.failed),
     });
@@ -231,8 +246,8 @@ function OpenBook(props: {
   }, [detail, loadUnit]);
 
   useEffect(() => {
-    const { mode, pages, size, margin } = settings;
-    engine.current?.configure({ paged: mode === "paged", onePage: pages === "one", size, margin });
+    const { mode, pages, size, margin, translation } = settings;
+    engine.current?.configure({ paged: mode === "paged", onePage: pages === "one", size, margin, translated: translation });
   }, [settings, detail, loadUnit]);
 
   useEffect(() => {
@@ -731,6 +746,7 @@ function OpenBook(props: {
     const target = event.target as Element;
     const link = target.closest<HTMLElement>("a[data-unit], a[data-href]");
     if (link) return void openLink(link);
+    if (openTranslation(target)) return engine.current?.relayout();
 
     const image = target.closest("img");
     if (image?.dataset.note !== undefined) {
@@ -767,7 +783,7 @@ function OpenBook(props: {
   };
   const chosen = popup?.type === "highlight" ? highlights.find((item) => item.id === popup.id) : undefined;
   const percent = position ? `${(position.progress * 100).toFixed(position.progress < 0.1 ? 1 : 0)}%` : "";
-  const panelTitle = panel && { contents: text.contents, notes: text.notes, chapter: text.chapter, ask: text.ask, search: text.search, layout: text.layout }[panel];
+  const panelTitle = panel && { contents: text.contents, notes: text.notes, chapter: text.chapter, ask: text.ask, search: text.search, layout: text.layout, translation: text.translation }[panel];
   const tool = (name: PanelName) => (
     <button
       type="button"
@@ -845,6 +861,18 @@ function OpenBook(props: {
               </button>
               <h1>{title}</h1>
               {iconTool("search")}
+              {!!translation.data?.done && (
+                <button
+                  type="button"
+                  className="plain reader-icon"
+                  aria-label={text.showTranslation}
+                  title={text.showTranslation}
+                  aria-pressed={settings.translation}
+                  onClick={() => changeSettings({ translation: !settings.translation })}
+                >
+                  <Icon name="translation" />
+                </button>
+              )}
               <button
                 type="button"
                 className="plain reader-icon"
@@ -868,7 +896,10 @@ function OpenBook(props: {
                   void engine.current?.goToProgress(progress);
                 }}
               />
-              <div className="reader-tools">{(["contents", "notes", "chapter", "ask"] as const).map(tool)}</div>
+              <div className="reader-tools">
+                {(["contents", "notes", "chapter", "ask"] as const).map(tool)}
+                {translation.data?.available && tool("translation")}
+              </div>
             </footer>
           </>
         )}
@@ -1023,6 +1054,13 @@ function OpenBook(props: {
                 />
               )}
               {panel === "layout" && <LayoutPanel />}
+              {panel === "translation" && translation.data && (
+                <TranslationPanel
+                  bookId={bookId}
+                  state={translation.data}
+                  here={position && { unit, start: position.start }}
+                />
+              )}
               {panel === "ask" && (
                 <AskPanel
                   bookId={bookId}
