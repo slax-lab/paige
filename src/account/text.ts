@@ -66,6 +66,10 @@ const zh = {
   },
   lastSync: (time: string) => `上次同步：${time}`,
   syncNote: "你的设备直接互相同步，内容全程加密。服务器不保存你的书和笔记。",
+  booksMissing: "笔记和进度已同步，还有书没有传到这台设备。",
+  booksHere: (here: number, total: number) => `${total} 本书中，${here} 本已在这台设备上。`,
+  bookFrom: (name: string, done: string, size: string, speed: string) => `正在从“${name}”下载一本书：${done} / ${size}，每秒 ${speed}。`,
+  bookPaused: (name: string, done: string, size: string) => `从“${name}”下载一本书时中断：${done} / ${size}。连接恢复后会自动继续。`,
   syncNow: "现在同步",
   justNow: "刚刚",
 
@@ -200,6 +204,11 @@ const en: AccountText = {
   },
   lastSync: (time) => `Last sync: ${time}`,
   syncNote: "Your devices sync directly with each other, and everything is encrypted. The server does not keep your books or notes.",
+  booksMissing: "Your notes and reading places are in sync. Some books are not on this device yet.",
+  booksHere: (here, total) => `${here} of ${total} books are on this device.`,
+  bookFrom: (name, done, size, speed) => `Downloading a book from “${name}”: ${done} of ${size}, ${speed} per second.`,
+  bookPaused: (name, done, size) =>
+    `The download of a book from “${name}” stopped at ${done} of ${size}. It continues when the connection is back.`,
   syncNow: "Sync now",
   justNow: "just now",
 

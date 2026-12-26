@@ -24,9 +24,11 @@ use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 use crate::account::{Session, lock, session_of};
 use crate::ai::{Prompt, answer_locally};
 use crate::app::{reply, unknown};
+use crate::library::BookRecord;
 use crate::log::short;
 use crate::store::{Cursor, now_ms};
 use crate::{AccountState, App, Error, Result, ai};
+use books::{BookProgress, Download};
 use protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, read, read_reply, unexpected, write};
 
 const INTERVAL: Duration = Duration::from_secs(30);
@@ -40,6 +42,8 @@ const FIND_LIMIT: Duration = Duration::from_secs(4);
 /// A device that did not answer now does not get another try from a question in this time.
 const UNREACHABLE: Duration = Duration::from_secs(5);
 const MAX_ANSWERS: usize = 4;
+/// How often the interface gets the progress of a download.
+const SHOW_INTERVAL: Duration = Duration::from_secs(2);
 const LAST_SYNC: &str = "lastSyncAt";
 
 /// The same shape as `SyncState` in src/commands.ts.
@@ -74,6 +78,7 @@ pub struct Engine {
     books: Notify,
     answers: Semaphore,
     progress: Mutex<Progress>,
+    book_progress: Mutex<BookProgress>,
 }
 
 #[derive(Default)]
@@ -124,6 +129,10 @@ pub enum Computer {
 pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
     match action {
         "state" => reply(state(app)),
+        "progress" => {
+            let books = engine(app).map(|engine| lock(&engine.book_progress).clone());
+            reply(books.unwrap_or_default())
+        }
         "now" => {
             if let Some(session) = session_of(app) {
                 session.retry();
@@ -223,6 +232,7 @@ pub async fn run(session: &Arc<Session>) {
             last_sync_at: last_sync_at.ok().flatten(),
             ..Progress::default()
         }),
+        book_progress: Mutex::default(),
     });
     *lock(&session.engine) = Some(engine.clone());
     engine.update(|_| {});
@@ -546,28 +556,112 @@ impl Engine {
         loop {
             self.books.notified().await;
             let app = self.app.clone();
-            let missing = tokio::task::spawn_blocking(move || books::missing(&app)).await;
+            let list = move || Ok::<_, Error>((books::missing(&app)?, app.store()?.list::<BookRecord>("book")?.len()));
+            let list = tokio::task::spawn_blocking(list).await;
+            let (missing, total) = list.ok().and_then(Result::ok).unwrap_or_default();
+            self.show_books(|books| {
+                (books.missing, books.total) = (missing.len(), total);
+                // The user can delete a book after its download stopped.
+                let is_missing = |download: &Download| missing.iter().any(|file| file.starts_with(&download.book_id));
+                books.download = books.download.take().filter(is_missing);
+            });
             let mut error = None;
-            for file in missing.ok().and_then(Result::ok).unwrap_or_default() {
+            for file in missing {
                 for peer in self.all() {
                     let Some(connection) = peer.live() else {
                         continue;
                     };
                     let _busy = self.busy();
-                    match books::download(&self.app, &connection, &file).await {
-                        Ok(()) => {
-                            self.app.log().info("sync received a book");
-                            break;
-                        }
+                    match self.get_book(&peer, &connection, &file).await {
+                        Ok(()) => break,
                         Err(problem) if matches!(problem.code, "deviceOffline" | "noBook") => {}
-                        Err(problem) => {
-                            self.app.log().failure("sync of a book", &problem);
-                            error = Some(problem.code);
-                        }
+                        Err(problem) => error = Some(problem.code),
                     }
                 }
             }
             self.update(|progress| progress.book_error = error);
+        }
+    }
+
+    /// Gets one book from one device, shows the progress and logs the end.
+    async fn get_book(&self, peer: &Peer, connection: &Connection, file: &str) -> Result<()> {
+        let start = Instant::now();
+        // The bytes at the start, the received bytes and the size.
+        let mut bytes = None;
+        let mut shown = (start, 0);
+        let result = books::download(&self.app, connection, file, |done, size| {
+            let first = bytes.map_or(done, |(first, _, _)| first);
+            let is_start = bytes.replace((first, done, size)).is_none();
+            let time = shown.0.elapsed();
+            if !is_start && time < SHOW_INTERVAL {
+                return;
+            }
+            let speed = if is_start {
+                0.0
+            } else {
+                (done - shown.1) as f64 / time.as_secs_f64()
+            };
+            shown = (Instant::now(), done);
+            let download = Download {
+                book_id: file[..32].into(),
+                from: peer.info.name.clone(),
+                done,
+                size,
+                speed: speed as u64,
+                active: true,
+            };
+            self.show_books(|books| books.download = Some(download));
+        })
+        .await;
+
+        let log = self.app.log();
+        let name = format!("sync book from {}", short(&peer.info.id));
+        let Some((first, done, size)) = bytes else {
+            match &result {
+                Err(error) if error.code == "noBook" => {}
+                Err(error) if error.code == "deviceOffline" => log.info(&format!("{name} did not start: offline")),
+                Err(error) => log.failure(&name, error),
+                Ok(()) => {}
+            }
+            return result;
+        };
+        // A closed connection can have no path any more.
+        let way = match connection.paths().iter().find(|path| path.is_selected()) {
+            Some(path) if path.is_relay() => "relay",
+            Some(_) => "direct",
+            None => "unknown path",
+        };
+        let received = done - first;
+        let time = start.elapsed().as_secs();
+        let about = format!("{done} of {size} bytes, {received} new in {time} s, {way}");
+        match &result {
+            Ok(()) => log.info(&format!("{name} done: {about}")),
+            Err(error) if error.code == "deviceOffline" => log.info(&format!("{name} stopped, offline: {about}")),
+            Err(error) => log.failure(&format!("{name}: {about}"), error),
+        }
+        self.show_books(|books| match &result {
+            Ok(()) => {
+                books.missing = books.missing.saturating_sub(1);
+                books.download = None;
+            }
+            Err(error) if error.code == "deviceOffline" => {
+                if let Some(download) = &mut books.download {
+                    (download.done, download.speed, download.active) = (done, 0, false);
+                }
+            }
+            Err(_) => books.download = None,
+        });
+        result
+    }
+
+    /// Changes the progress of the books and tells the interface. This is not `sync.changed`, because that event makes
+    /// the interface ask the other devices again.
+    fn show_books(&self, change: impl FnOnce(&mut BookProgress)) {
+        let mut books = lock(&self.book_progress);
+        let before = books.clone();
+        change(&mut books);
+        if *books != before {
+            self.app.emit("sync.progress", books.clone());
         }
     }
 

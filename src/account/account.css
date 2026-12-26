@@ -205,3 +205,14 @@
   font-weight: 600;
   letter-spacing: 0.08em;
 }
+
+.account-books {
+  display: grid;
+  gap: var(--gap-1);
+  overflow-wrap: anywhere;
+}
+
+.account-books progress {
+  width: 100%;
+  accent-color: var(--moss);
+}

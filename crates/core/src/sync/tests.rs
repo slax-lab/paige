@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::account::tests::{Device, EMAIL, World, until};
-use crate::library::{BookRecord, file_path};
+use crate::library::file_path;
 use crate::store::{Page, Record};
 
 async fn sync(device: &Device) -> Value {
@@ -378,10 +378,23 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
         }
     });
     put_book(&a, &file);
+    let mut events = a.app.subscribe();
     for expected in [0, 400_000, 0] {
         engine(&a.app).unwrap().books.notify_one();
         assert_eq!(timeout(REPLY_LIMIT, received.recv()).await.unwrap(), Some(expected));
         assert!(content(&a, &file).is_none());
+        if expected == 400_000 {
+            // The device keeps the part, and the interface shows that the download stopped.
+            let progress = a.call("sync.progress", json!({})).await.unwrap();
+            assert_eq!((&progress["missing"], &progress["total"]), (&json!(1), &json!(1)));
+            let download = &progress["download"];
+            assert_eq!(download["bookId"], file[..32]);
+            assert_eq!(
+                (&download["done"], &download["size"]),
+                (&json!(400_000), &json!(1_000_000))
+            );
+            assert_eq!((&download["active"], &download["from"]), (&json!(false), &json!("b")));
+        }
         answers.add_permits(1);
         if expected == 400_000 {
             until("the refusal", || {
@@ -391,6 +404,22 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
         }
     }
     until("the book", || content(&a, &file).as_ref() == Some(&bytes)).await;
+    until("the end of the progress", || {
+        let progress = engine(&a.app).unwrap().book_progress.lock().unwrap().clone();
+        progress.missing == 0 && progress.download.is_none()
+    })
+    .await;
+    let mut was_active = false;
+    while let Ok(event) = events.try_recv() {
+        was_active |= event.name == "sync.progress" && event.data["download"]["active"] == true;
+    }
+    assert!(was_active);
+    let log = a.call("log.read", json!({ "agent": "" })).await.unwrap()["lines"].to_string();
+    assert!(
+        log.contains("stopped, offline: 400000 of 1000000 bytes, 400000 new"),
+        "{log}"
+    );
+    assert!(log.contains("done: 1000000 of 1000000 bytes"), "{log}");
 }
 
 #[tokio::test]
@@ -832,4 +861,66 @@ async fn a_computer_with_a_wrong_clock_does_not_start_an_endless_loop() {
     let _ = timeout(Duration::from_secs(4), interface).await;
     let after = count.load(std::sync::atomic::Ordering::Relaxed) - before;
     assert!(after < 10, "{after} exchanges in 4 seconds");
+}
+
+// ---- A slow download ----
+
+/// Answers all requests of the other device, but the records come after `delay`.
+fn answer_late(connection: &Connection, delay: Duration) {
+    let connection = connection.clone();
+    tokio::spawn(async move {
+        while let Ok((mut send, mut receive)) = connection.accept_bi().await {
+            tokio::spawn(async move {
+                let reply = match read(&mut receive).await.unwrap() {
+                    Request::Records { .. } => {
+                        sleep(delay).await;
+                        Reply::Records {
+                            page: Page {
+                                records: vec![],
+                                cursor: None,
+                                more: false,
+                            },
+                        }
+                    }
+                    Request::Status => Reply::Status { answers: false },
+                    _ => Reply::Done { name: String::new() },
+                };
+                let _ = write(&mut send, &reply).await;
+            });
+        }
+    });
+}
+
+#[tokio::test]
+async fn a_late_answer_does_not_stop_a_download() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let (file, bytes) = add_book(&a, 7_000_000);
+    let fake = Fake::new(&world, &b).await;
+    let connection = fake.connect(&a).await;
+    answer_late(&connection, REPLY_LIMIT + Duration::from_secs(2));
+
+    // The phone reads the book slowly. The computer waits for the records of the phone during this time.
+    let request = Request::Book { file, offset: 0 };
+    let (_, mut stream) = ask(&connection, &request, REPLY_LIMIT).await.unwrap();
+    let mut part = vec![0; 50_000];
+    for _ in 0..bytes.len() / part.len() {
+        stream.read_exact(&mut part).await.expect("the connection stays open");
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert!(connection.close_reason().is_none());
+    let peer = engine(&a.app).unwrap().all()[0].clone();
+    soon("the late answer", 5, || *lock(&peer.result) == Some(Ok(()))).await;
+}
+
+#[tokio::test]
+async fn a_silent_device_loses_its_connection_without_a_download() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    let fake = Fake::new(&world, &b).await;
+    let connection = fake.connect(&a).await;
+    answer_late(&connection, Duration::from_secs(60));
+    timeout(REPLY_LIMIT + Duration::from_secs(3), connection.closed())
+        .await
+        .expect("the connection closes");
 }
