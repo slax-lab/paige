@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { type HanFont, hanFonts, type LatinFont, latinFonts } from "./fonts";
 
 /** How the text looks. These settings stay on this device, because each screen is different. */
 export interface Typesetting {
-  font: "book" | "serif" | "sans" | "kai";
+  font: "book" | "serif" | "sans" | "kai" | HanFont;
+  /** The font for Latin letters. `auto` takes the letters that belong to `font`. */
+  latin: "auto" | LatinFont;
   size: number;
   lineHeight: number;
   /** The space at the sides, in pixels. */
@@ -21,6 +24,7 @@ export const limits = {
 
 const defaults: Typesetting = {
   font: "book",
+  latin: "auto",
   size: 19,
   lineHeight: 1.8,
   margin: 24,
@@ -44,7 +48,8 @@ export function readSettings(text: string | null): Typesetting {
   const one = <T extends string>(value: unknown, options: readonly T[], other: T) =>
     options.includes(value as T) ? (value as T) : other;
   return {
-    font: one(saved.font, ["book", "serif", "sans", "kai"], defaults.font),
+    font: one(saved.font, ["book", "serif", "sans", "kai", ...(Object.keys(hanFonts) as HanFont[])], defaults.font),
+    latin: one(saved.latin, ["auto", ...(Object.keys(latinFonts) as LatinFont[])], defaults.latin),
     mode: one(saved.mode, ["paged", "scroll"], defaults.mode),
     size: number("size"),
     lineHeight: number("lineHeight"),

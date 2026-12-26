@@ -1,5 +1,6 @@
 import { resourceUrl } from "../api";
 import type { Place, UnitContent } from "../commands";
+import { addLetters } from "./fonts";
 import { locate, TextMap } from "./textMap";
 import { isHanText, needsSpace, tune, typeset } from "./typeset";
 
@@ -25,6 +26,14 @@ interface Box {
 const sheets = new Map<string, { id: number; users: number; element: HTMLStyleElement }>();
 let nextSheet = 1;
 
+function addLettersTo(rules: CSSRuleList) {
+  for (const rule of rules) {
+    if (rule instanceof CSSStyleRule) {
+      if (!/\b(pre|code|kbd|samp|tt)\b/i.test(rule.selectorText)) addLetters(rule.style);
+    } else if (rule instanceof CSSGroupingRule) addLettersTo(rule.cssRules);
+  }
+}
+
 function useSheet(css: string, bookId: string): [number, () => void] {
   const key = `${bookId}\n${css}`;
   let sheet = sheets.get(key);
@@ -40,6 +49,7 @@ function useSheet(css: string, bookId: string): [number, () => void] {
         return `url("${resourceUrl(bookId, plain).replace(/["\\]/g, "\\$&")}")`;
       });
     document.head.append(element);
+    if (element.sheet) addLettersTo(element.sheet.cssRules);
     sheet = { id, users: 0, element };
     sheets.set(key, sheet);
   }
@@ -88,6 +98,9 @@ export class UnitView {
     host.append(this.element);
     const space = needsSpace(this.content);
     this.content.innerHTML = html;
+    for (const item of this.content.querySelectorAll<HTMLElement>('[style*="font"]')) {
+      if (!item.closest("pre, code, kbd, samp, tt, svg, math")) addLetters(item.style);
+    }
     // The language in the file is often wrong.
     this.content.dataset.script = isHanText(this.content.textContent ?? "") ? "han" : "latin";
 

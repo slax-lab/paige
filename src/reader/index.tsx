@@ -8,6 +8,7 @@ import { useData } from "../ui/useData";
 import { Drafts } from "./drafts";
 import { Engine, type Position } from "./engine";
 import { footnote, isNoteLink } from "./footnotes";
+import { families, findFonts, useInstalledFonts } from "./fonts";
 import { Icon } from "./icons";
 import { openExternal } from "./openExternal";
 import {
@@ -37,15 +38,6 @@ type Popup =
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
-
-// Chinese fonts draw poor Latin letters, and Latin fonts draw wrong Chinese dashes. So the script decides.
-const latin = 'Charter, "Iowan Old Style", Georgia, "Noto Serif", var(--serif)';
-const fonts = {
-  book: ["var(--serif)", latin],
-  serif: ["var(--serif)", latin],
-  sans: ['"PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", var(--sans)', "var(--sans)"],
-  kai: ['"Kaiti SC", STKaiti, KaiTi, "LXGW WenKai", var(--serif)', latin],
-} as const;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
@@ -122,6 +114,9 @@ function OpenBook(props: {
   const { id: bookId, title } = detail.book;
   const text = useText(texts);
   const settings = useSettings();
+  const installed = useInstalledFonts();
+  useEffect(() => findFonts([settings.font, settings.latin]), [settings.font, settings.latin]);
+  const family = families(settings);
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine>(null);
   const [position, setPosition] = useState<Position>();
@@ -232,7 +227,8 @@ function OpenBook(props: {
 
   useEffect(() => {
     engine.current?.configure({ paged: settings.mode === "paged", size: settings.size, margin: settings.margin });
-  }, [settings, detail, loadUnit]);
+    // A font that arrives changes the layout.
+  }, [settings, installed, detail, loadUnit]);
 
   useEffect(() => {
     const first = !started.current;
@@ -799,11 +795,13 @@ function OpenBook(props: {
           ref={host}
           className="reader-host"
           data-font={settings.font}
+          data-latin={settings.latin}
           style={{
             ["--book-size" as string]: `${settings.size}px`,
             ["--book-line" as string]: settings.lineHeight,
-            ["--book-font" as string]: fonts[settings.font][0],
-            ["--book-font-latin" as string]: fonts[settings.font][1],
+            ["--book-font" as string]: family.han,
+            ["--book-font-latin" as string]: family.latin,
+            ["--book-letters" as string]: family.letters,
             ["--book-align" as string]: settings.justify ? "justify" : "start",
           }}
           onPointerDown={() => {

@@ -46,6 +46,11 @@ export const texts = {
     theme: "背景",
     themes: { system: "跟随系统", light: "浅色", sepia: "米黄", dark: "深色", eink: "墨水屏" },
     font: "字体",
+    hanFont: "中文字体",
+    latinFont: "英文字体",
+    /** The letters of the Chinese font. */
+    autoFont: "跟随中文字体",
+    missingFonts: "灰色的字体没有安装在这台设备上。安装后，重新打开应用。",
     fonts: { book: "书中字体", serif: "宋体", sans: "黑体", kai: "楷体" },
     /** The names for a book that is not Chinese. */
     otherFonts: { book: "书中字体", serif: "衬线体", sans: "无衬线体" },
@@ -113,6 +118,10 @@ export const texts = {
     theme: "Background",
     themes: { system: "System", light: "Light", sepia: "Sepia", dark: "Dark", eink: "E-ink" },
     font: "Font",
+    hanFont: "Chinese font",
+    latinFont: "English font",
+    autoFont: "Same as Chinese",
+    missingFonts: "The grey fonts are not installed on this device. Install a font, then open the app again.",
     fonts: { book: "Book font", serif: "Serif", sans: "Sans", kai: "Kai" },
     otherFonts: { book: "Book font", serif: "Serif", sans: "Sans" },
     size: "Size",

@@ -204,7 +204,7 @@ export function tune(root: HTMLElement) {
 function rule(before: string, sign: string, after: string, quotes: boolean, space: boolean): string | undefined {
   const isMark = quotes && "“”‘’".includes(sign);
   // An apostrophe.
-  if (isMark && sign === "’" && isLatin(before.charCodeAt(0)) && isLatin(after.charCodeAt(0))) return undefined;
+  if (isMark && sign === "’" && isLatin(before.charCodeAt(0)) && isLatin(after.charCodeAt(0))) return "latin-mark";
   if (closes(sign, quotes) && (closes(after, quotes) || opens(after, quotes))) return pairName(sign, after);
   if (opens(sign, quotes) && opens(before, quotes)) return pairName(before, sign);
   if (isMark) return Object.entries(marks).find(([, mark]) => mark === sign)?.[0];
@@ -293,14 +293,21 @@ export function typeset(root: HTMLElement, space: boolean) {
     const text = node.data;
     if (!text.trim() || node.parentElement?.closest("pre, code, svg, math, rt")) continue;
     let quotes = false;
-    if (/[“”‘’]/.test(text)) {
+    let latin = false;
+    if (/[“”‘’—…]/.test(text)) {
       const block = node.parentElement?.closest("p, li, dd, dt, td, th, blockquote, h1, h2, h3, h4, h5, h6, div") ?? root;
-      quotes = blocks.get(block) ?? isHanText(block.textContent ?? "");
+      const known = blocks.get(block);
+      quotes = known ?? isHanText(block.textContent ?? "");
       blocks.set(block, quotes);
+      // These marks look different in Chinese and in English, so they need the font of their paragraph.
+      if (known === undefined && quotes && root.dataset.script === "latin") block.classList.add("reader-han");
+      latin = !quotes && root.dataset.script === "han";
     }
     const found = feedsOf.get(node) ?? [];
     for (let index = 0; index < text.length; index++) {
-      const name = rule(text.charAt(index - 1), text.charAt(index), text.charAt(index + 1), quotes, space);
+      const sign = text.charAt(index);
+      const name =
+        latin && "“”‘’—…".includes(sign) ? "latin-mark" : rule(text.charAt(index - 1), sign, text.charAt(index + 1), quotes, space);
       if (name) found.push([index, 1, name]);
     }
     // From the end, so the positions in the rest of the node stay correct.

@@ -605,7 +605,11 @@ test("a book can use its own font under its private name", async ({ page, device
   await openBook(page, one, "字体");
   // The file is not a font, so the browser reports an error. It asks only for a font that the text uses.
   const fonts = () =>
-    page.evaluate(() => [...document.fonts].map((font) => `${font.family.replace(/["']/g, "")} ${font.status}`).sort());
+    page.evaluate(() => {
+      const all = [...document.fonts].map((font) => `${font.family.replace(/["']/g, "")} ${font.status}`);
+      // The others are the fonts of the app.
+      return all.filter((font) => font.startsWith("b-")).sort();
+    });
   await expect.poll(fonts).toEqual(["b-Mine error", "b-Other unloaded"]);
 });
 
