@@ -4,6 +4,7 @@
 //! PAIGE_PROGRAMS is the directory of stand-ins for `claude` and `codex`. Without it, this device has no programs.
 //! PAIGE_ANTHROPIC is the address of a stand-in for the Anthropic API.
 //! PAIGE_PACKS is a directory of content packs. `signed-in` without it has no packs.
+//! PAIGE_QUEUE_WAIT is the time in milliseconds that a computer waits before it takes work that all computers see.
 //! `POST /core/advance/<ms>` moves the clock of the review schedule.
 //! PAIGE_LOCAL_PEERS is the directory through which the test devices find each other. They do not use the public network.
 //! PAIGE_PUBLIC_NETWORK=1 turns this off: the devices then find each other in the same way as the app.
@@ -66,6 +67,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         programs: Some(std::env::var_os("PAIGE_PROGRAMS").unwrap_or_default().into()),
         anthropic: std::env::var("PAIGE_ANTHROPIC").ok(),
         packs: std::env::var_os("PAIGE_PACKS").map(Into::into),
+        queue_wait: std::env::var("PAIGE_QUEUE_WAIT")
+            .ok()
+            .and_then(|ms| ms.parse().ok())
+            .map(Duration::from_millis),
         ..StandIns::default()
     });
     if rest.iter().any(|arg| arg == "signed-in") {

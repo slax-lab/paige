@@ -12,7 +12,7 @@ use crate::account::AccountState;
 use crate::store::now_ms;
 use crate::{
     Error, Log, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, log, notes, sources,
-    sync,
+    sync, translation,
 };
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
@@ -75,6 +75,7 @@ struct Inner {
     ai: ai::State,
     learn: learn::State,
     sources: sources::State,
+    translation: translation::State,
     books: Mutex<()>,
     stand_ins: RwLock<Arc<StandIns>>,
 }
@@ -105,6 +106,7 @@ impl App {
                 ai: ai::State::default(),
                 learn: learn::State::default(),
                 sources: sources::State::default(),
+                translation: translation::State::default(),
                 books: Mutex::default(),
                 stand_ins: RwLock::default(),
             }),
@@ -141,6 +143,7 @@ impl App {
             "notes" => notes::call(app, action, args).await,
             "sources" => sources::call(app, action, args).await,
             "sync" => sync::call(app, action, args).await,
+            "translation" => translation::call(app, action, args).await,
             _ => Err(unknown(name)),
         }
     }
@@ -200,6 +203,10 @@ impl App {
 
     pub(crate) fn sources(&self) -> &sources::State {
         &self.inner.sources
+    }
+
+    pub(crate) fn translation(&self) -> &translation::State {
+        &self.inner.translation
     }
 
     /// The time in milliseconds for the review schedule. Tests can move it.
@@ -361,6 +368,7 @@ impl App {
         };
         drop(opening);
         app.spawn(ai::watch(app.clone()));
+        app.spawn(translation::watch(app.clone()));
         let install = learn::install(app.clone(), store);
         app.spawn({
             let app = app.clone();

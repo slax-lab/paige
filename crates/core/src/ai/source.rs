@@ -216,6 +216,30 @@ impl Output {
 /// Answers with the AI source of this computer. Sends each new piece of text to `text`.
 /// Returns the name of the service, for example "Claude". The caller drops the future to stop.
 pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
+    run(app, prompt, text, Effort::Normal).await
+}
+
+/// Returns the whole answer to a translation prompt. The Claude subscription uses a smaller model for it, because a book
+/// has many parts and a question must still have quota.
+pub async fn translate_locally(app: &App, prompt: Prompt) -> Result<String> {
+    let (send, mut pieces) = mpsc::channel(64);
+    let (result, text) = tokio::join!(run(app, prompt, send, Effort::Translation), async {
+        let mut text = String::new();
+        while let Some(piece) = pieces.recv().await {
+            text.push_str(&piece);
+        }
+        text
+    });
+    result.map(|_| text)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Effort {
+    Normal,
+    Translation,
+}
+
+async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effort) -> Result<String> {
     let source = selected(app)?.ok_or_else(|| Error::new("noSource", "this device has no AI source"))?;
     app.log().info(&format!("answer with {}", source.kind()));
     let key = match source.key_name() {
@@ -225,7 +249,7 @@ pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String
     let mut output = Output { text, sent: 0 };
     let answer = async {
         match &source {
-            AiSource::Claude => claude::answer(app, &prompt, &mut output).await,
+            AiSource::Claude => claude::answer(app, &prompt, &mut output, effort).await,
             AiSource::Codex => codex::answer(app, &prompt, &mut output).await,
             AiSource::Anthropic { model } => {
                 let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;

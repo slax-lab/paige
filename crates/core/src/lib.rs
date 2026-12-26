@@ -16,6 +16,7 @@ mod sources;
 mod stand_ins;
 mod store;
 mod sync;
+mod translation;
 
 pub use account::{AccountState, open_for_test};
 pub use app::{App, Config, Event};

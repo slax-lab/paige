@@ -252,6 +252,34 @@ impl Store {
             .collect())
     }
 
+    /// Like `list`, but only for IDs that start with `prefix` and a slash. It does not read the other records.
+    pub fn list_under<T: DeserializeOwned>(&self, kind: &str, prefix: &str) -> Result<Vec<(String, T)>> {
+        let db = self.db();
+        // `0` is the character after the slash.
+        let mut query = db.prepare_cached(
+            "SELECT * FROM records WHERE kind = ?1 AND id > ?2 || '/' AND id < ?2 || '0' AND deleted = 0 ORDER BY id",
+        )?;
+        let records = query
+            .query_map([kind, prefix], record)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(records
+            .into_iter()
+            .filter_map(|item| Some((item.id, serde_json::from_value(item.data).ok()?)))
+            .collect())
+    }
+
+    /// The IDs of `list_under`, without the data.
+    pub fn ids_under(&self, kind: &str, prefix: &str) -> Result<Vec<String>> {
+        let db = self.db();
+        let mut query = db.prepare_cached(
+            "SELECT id FROM records WHERE kind = ?1 AND id > ?2 || '/' AND id < ?2 || '0' AND deleted = 0 ORDER BY id",
+        )?;
+        let ids = query
+            .query_map([kind, prefix], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
     /// Returns records, deleted ones included, that this device wrote after `seq`.
     pub fn changes(&self, seq: i64, limit: usize) -> Result<Vec<Record>> {
         let db = self.db();

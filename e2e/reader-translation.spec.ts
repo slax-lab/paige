@@ -1,0 +1,273 @@
+/** The Chinese translation of an English book, made by a stand-in for `claude`. */
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import type { Highlight, TranslatedParagraph, TranslationState } from "../src/commands";
+import { type Device, expect, test } from "./device";
+import { epub, importBook } from "./epub";
+import { onePage, select } from "./select";
+
+/** Translates each paragraph into "译文" with its number. It waits while the file `hold` exists. */
+async function translator() {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const program = `#!${process.execPath}
+const fs = require("node:fs");
+const [directory, input] = [${JSON.stringify(directory)}, fs.readFileSync(0, "utf8")];
+fs.writeFileSync(directory + "/prompt-" + Date.now(), process.argv.slice(2).join(" ") + "\\n" + process.env.MAX_THINKING_TOKENS + "\\n" + input);
+const answer = () => {
+  if (fs.existsSync(directory + "/hold")) return setTimeout(answer, 20);
+  const parts = input.split("@@SEG ").slice(1).map((part) => {
+    const [number, text] = part.split("@@");
+    const words = text.trim().split(/\\s+/).length;
+    return "@@SEG " + number + "@@\\n译文" + (text.match(/n\\d+/)?.[0] ?? "") + "。" + "字".repeat(words);
+  });
+  const result = parts.length ? parts.join("\\n") : "{}";
+  console.log(JSON.stringify({ type: "result", is_error: false, result }));
+};
+answer();
+`;
+  await writeFile(path.join(directory, "claude"), program);
+  await chmod(path.join(directory, "claude"), 0o755);
+  return {
+    directory,
+    hold: () => writeFile(path.join(directory, "hold"), ""),
+    prompts: async () => {
+      const names = (await readdir(directory)).filter((name) => name.startsWith("prompt-")).sort();
+      return Promise.all(names.map((name) => readFile(path.join(directory, name), "utf8")));
+    },
+  };
+}
+
+const paragraph = (number: number) => `<p>Paragraph n${number} ${"has some quiet words ".repeat(10)}here.</p>`;
+const chapter = (first: number) => Array.from({ length: 20 }, (_, index) => paragraph(first + index)).join("");
+const english = () =>
+  epub({
+    title: "Quiet Words",
+    language: "en",
+    chapters: {
+      "a.xhtml": { title: "One", body: `<h1>One</h1>${chapter(100)}` },
+      "b.xhtml": { title: "Two", body: `<h1>Two</h1>${chapter(200)}` },
+      "c.xhtml": { title: "Three", body: `<h1>Three</h1>${chapter(300)}` },
+    },
+  });
+
+const state = (device: Device, bookId: string) => device.call<TranslationState>("translation.state", { bookId });
+
+async function open(page: Page, device: Device) {
+  await onePage(page);
+  await page.goto(device.url);
+  await page.getByText("Quiet Words").first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+}
+
+async function showBars(page: Page) {
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+}
+
+async function openPanel(page: Page) {
+  await showBars(page);
+  await page.locator(".reader-tools").getByRole("button", { name: "译文" }).click();
+}
+
+/** The first word with a number on the page. */
+const firstNumber = (page: Page) =>
+  page.evaluate(() => {
+    const host = document.querySelector(".reader-host")?.getBoundingClientRect() as DOMRect;
+    const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const found = /Paragraph n\d+/.exec((node as Text).data);
+      if (!found || getComputedStyle(node.parentElement as Element).visibility === "hidden") continue;
+      const range = document.createRange();
+      range.setStart(node, found.index);
+      range.setEnd(node, found.index + found[0].length);
+      const box = range.getBoundingClientRect();
+      if (box.left >= host.left && box.right <= host.right && box.top >= host.top && box.bottom <= host.bottom) return found[0];
+    }
+    return undefined;
+  });
+
+/** The first letter of the book on the page, as the number of its paragraph and the offset in it. */
+const topLetter = (page: Page) =>
+  page.evaluate(() => {
+    const host = document.querySelector(".reader-host")?.getBoundingClientRect() as DOMRect;
+    for (const [number, item] of [...document.querySelectorAll(".book-text p")].entries()) {
+      const text = item.firstChild as Text;
+      for (let offset = 0; offset < text.length; offset++) {
+        const range = document.createRange();
+        range.setStart(text, offset);
+        range.setEnd(text, offset + 1);
+        const box = range.getBoundingClientRect();
+        if (box.width && box.left >= host.left && box.right <= host.right && box.top >= host.top && box.bottom <= host.bottom)
+          return { number, offset };
+      }
+    }
+    throw new Error("no text on the page");
+  });
+
+const onPageNow = (page: Page, letter: { number: number; offset: number }) =>
+  page.evaluate(({ number, offset }) => {
+    const host = document.querySelector(".reader-host")?.getBoundingClientRect() as DOMRect;
+    const text = document.querySelectorAll(".book-text p")[number]?.firstChild as Text;
+    const range = document.createRange();
+    range.setStart(text, offset);
+    range.setEnd(text, offset + 1);
+    const box = range.getBoundingClientRect();
+    return box.left >= host.left && box.right <= host.right && box.top >= host.top && box.bottom <= host.bottom;
+  }, letter);
+
+async function translated(device: Device, bookId: string) {
+  await device.call("translation.start", { bookId });
+  await expect.poll(async () => (await state(device, bookId)).status).toBe("done");
+}
+
+test("the user starts a translation and opens one paragraph, then all", async ({ page, device }, info) => {
+  const claude = await translator();
+  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const bookId = await importBook(here, english());
+  await open(page, here);
+  // Nothing goes to the model before the user starts it.
+  await openPanel(page);
+  await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。开始后，书的正文会分段发给你选的 AI。");
+  expect(await claude.prompts()).toHaveLength(0);
+
+  await page.getByRole("button", { name: "翻译全书" }).click();
+  await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
+  await expect(page.locator(".reader-panel")).toContainText("全书已翻译 100%");
+  await page.screenshot({ path: info.outputPath("panel.png") });
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  expect((await here.call<TranslatedParagraph[]>("translation.unit", { bookId, unit: "c.xhtml" })).length).toBe(21);
+  const [first] = await claude.prompts();
+  expect(first).toContain("--model sonnet");
+  expect(first?.split("\n")[1]).toBe("0");
+
+  // The sign after a paragraph opens only its own translation. It does not turn the page.
+  const one = page.locator("x-translation", { hasText: "译文n100" });
+  await expect(one).toBeHidden();
+  const sign = page.locator("p", { hasText: "Paragraph n100" }).locator(".reader-translate");
+  await sign.click();
+  await expect(one).toBeVisible();
+  await expect(page.locator("x-translation:visible")).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath("one.png") });
+  await sign.click();
+  await expect(one).toBeHidden();
+
+  await showBars(page);
+  const toggle = page.locator(".reader-top").getByRole("button", { name: "显示译文" });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(one).toBeVisible();
+  await expect(sign).toBeHidden();
+  await page.keyboard.press("Escape");
+  await page.screenshot({ path: info.outputPath("all.png") });
+  await showBars(page);
+  await toggle.click();
+  await expect(one).toBeHidden();
+});
+
+test("places and the page stay the same with a translation", async ({ page, device }) => {
+  const claude = await translator();
+  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const bookId = await importBook(here, english());
+  await translated(here, bookId);
+  await open(page, here);
+  for (let turn = 0; turn < 2; turn++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => firstNumber(page)).not.toBe("Paragraph n100");
+  const top = await topLetter(page);
+  expect(top.number).toBeGreaterThan(0);
+
+  await showBars(page);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("x-translation").first()).toBeVisible();
+  await expect.poll(() => onPageNow(page, top)).toBe(true);
+
+  // A highlight has the same offsets with and without the translation.
+  const before = (await firstNumber(page)) as string;
+  await select(page, before);
+  await page.getByRole("button", { name: "划线 · 绿色" }).click();
+  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(1);
+  const highlight = async () => (await here.call<{ highlights: Highlight[] }>("notes.list", { bookId })).highlights[0]?.place;
+  const place = await highlight();
+  expect(place?.quote).toBe(before);
+  const items = await here.call<TranslatedParagraph[]>("translation.unit", { bookId, unit: "a.xhtml" });
+  const own = items.find((item) => item.text.includes(before.slice(10)));
+  expect(own?.place.start).toBe(place?.start);
+  const covers = () =>
+    page.evaluate((text) => {
+      const mark = document.querySelector('.reader-mark[data-style="green"]')?.getBoundingClientRect() as DOMRect;
+      const found = [...document.querySelectorAll(".book-text p")].find((item) => item.textContent?.includes(text));
+      const range = document.createRange();
+      range.setStart(found?.firstChild as Node, 0);
+      range.setEnd(found?.firstChild as Node, text.length);
+      const box = range.getBoundingClientRect();
+      return Math.abs(mark.left - box.left) < 2 && Math.abs(mark.top - box.top) < 4;
+    }, before);
+  await expect.poll(covers).toBe(true);
+  await showBars(page);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(page.locator("x-translation").first()).toBeHidden();
+  await expect.poll(covers).toBe(true);
+  // The page is the same one as before.
+  await expect.poll(() => topLetter(page)).toEqual(top);
+});
+
+test("a translation that arrives does not move the page", async ({ page, device }) => {
+  const claude = await translator();
+  await claude.hold();
+  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const bookId = await importBook(here, english());
+  await open(page, here);
+  await showBars(page);
+  await page.keyboard.press("Escape");
+  for (let turn = 0; turn < 3; turn++) await page.keyboard.press("ArrowRight");
+  await expect.poll(() => firstNumber(page)).not.toBe("Paragraph n100");
+  const before = (await firstNumber(page)) as string;
+  const box = () => page.locator("p", { hasText: before }).evaluate((item) => {
+    const { left, top } = item.getClientRects()[0] as DOMRect;
+    return [Math.round(left), Math.round(top)];
+  });
+  const at = await box();
+  await here.call("translation.start", { bookId });
+  await rm(path.join(claude.directory, "hold"));
+  await expect(page.locator("p", { hasText: before }).locator(".reader-translate")).toHaveCount(1);
+  expect(await box()).toEqual(at);
+  // The pages before get their translation when the user goes back.
+  await expect(page.locator("p", { hasText: "Paragraph n100" }).locator(".reader-translate")).toHaveCount(0);
+  await expect.poll(async () => (await state(here, bookId)).status).toBe("done");
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("p", { hasText: "Paragraph n100" }).locator(".reader-translate")).toHaveCount(1);
+
+  await openPanel(page);
+  await page.getByRole("button", { name: "删除译文" }).click();
+  await page.getByRole("button", { name: "确定删除" }).click();
+  await expect(page.locator(".reader-translate")).toHaveCount(0);
+  expect((await state(here, bookId)).done).toBe(0);
+});
+
+test("a phone without a computer waits, and a Chinese book has no button", async ({ page, device }) => {
+  const phone = await device({ signedIn: true, phone: true });
+  await importBook(phone, english());
+  await open(page, phone);
+  await openPanel(page);
+  await expect(page.locator(".reader-panel")).toContainText("现在没有电脑在线。");
+  await page.getByRole("button", { name: "翻译全书" }).click();
+  await expect(page.locator(".reader-panel")).toContainText("在等电脑开始。");
+  await page.getByRole("button", { name: "停止翻译" }).click();
+  await expect(page.getByRole("button", { name: "翻译全书" })).toBeVisible();
+
+  const body = "<p>今天晚上，很好的月光。</p>".repeat(20);
+  await importBook(phone, epub({ title: "月光", chapters: { "a.xhtml": { title: "一", body } } }));
+  await page.goto(phone.url);
+  await page.getByText("月光").first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  await showBars(page);
+  await expect(page.locator(".reader-tools").getByRole("button", { name: "提问" })).toBeVisible();
+  await expect(page.locator(".reader-tools").getByRole("button", { name: "译文" })).toHaveCount(0);
+});
