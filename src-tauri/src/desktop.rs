@@ -117,9 +117,41 @@ pub fn call(handle: &AppHandle, action: &str, args: Value) -> Result<Value, Erro
         "state" => {}
         "setKeepRunning" => keep.set(serde_json::from_value::<Set>(args)?.on)?,
         "quit" => handle.exit(0),
+        "saveLog" => return save_log(handle, serde_json::from_value(args)?),
         _ => return Err(Error::new("unknownCommand", format!("shell.{action} is not a command"))),
     }
     Ok(json!({ "keepRunning": keep.get(), "canKeepRunning": keep.tray }))
+}
+
+#[derive(Deserialize)]
+struct LogFile {
+    name: String,
+    text: String,
+}
+
+/// Saves the log where the user finds it, and shows it in the file manager.
+fn save_log(handle: &AppHandle, file: LogFile) -> Result<Value, Error> {
+    // The interface makes the name. It must not reach another directory.
+    let good = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.');
+    if !file.name.ends_with(".txt") || file.name.starts_with('.') || !file.name.chars().all(good) {
+        return Err(Error::new("badRequest", "the name of the log file is wrong"));
+    }
+    let test = crate::test_data();
+    let directory = match &test {
+        Some(data) => data.join("downloads"),
+        None => handle
+            .path()
+            .download_dir()
+            .map_err(|_| Error::new("storage", "the system has no downloads directory"))?,
+    };
+    std::fs::create_dir_all(&directory)?;
+    let path = directory.join(file.name);
+    std::fs::write(&path, file.text)?;
+    if test.is_none() {
+        // The file is there also when the system has no file manager. On Linux this call can wait for one.
+        std::thread::spawn(move || tauri_plugin_opener::reveal_item_in_dir(path));
+    }
+    Ok(Value::Null)
 }
 
 pub fn show(handle: &AppHandle) {

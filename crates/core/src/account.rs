@@ -196,10 +196,10 @@ pub fn restore(app: &App) -> Result<()> {
     let mut saved = Saved::read(data);
     saved.remove = remove_directories(data, saved.remove);
     if let Some(account) = saved.account.take_if(|account| !is_account_id(&account.account_id)) {
-        eprintln!(
+        app.log().error(&format!(
             "the saved account has a wrong ID of {} characters",
             account.account_id.len()
-        );
+        ));
     }
     if let Some(account) = &saved.account {
         let database = directory(app, &account.account_id).join("paige.db");
@@ -209,10 +209,13 @@ pub fn restore(app: &App) -> Result<()> {
                 app.open(state_of(account, false), Some(Arc::new(store)));
             }
             Some(Err(error)) => {
-                eprintln!("the database of the account did not open: {}", error.code);
+                app.log().failure("the database of the account", &error);
                 saved.account = None;
             }
-            None => saved.account = None,
+            None => {
+                app.log().error("the database of the account does not exist");
+                saved.account = None;
+            }
         }
     }
     *lock(&app.accounts().saved) = saved;
@@ -362,6 +365,7 @@ impl App {
     pub async fn close(&self) {
         let _gate = self.accounts().gate.lock().await;
         close(&self.unbound(), true).await;
+        self.log().info("exit");
     }
 }
 
@@ -757,12 +761,15 @@ async fn watch_state(session: &Arc<Session>) {
                 version = Some(new);
             }
             Err(error) if is_over(&error) => {
+                session.app.log().failure("session", &error);
                 // The end of the session stops this task, so the work runs in its own task.
                 tokio::spawn(removed(session.clone(), error.code));
                 return;
             }
-            Err(_) => {
-                set_offline(session, true);
+            Err(error) => {
+                if set_offline(session, true) {
+                    session.app.log().failure("account server", &error);
+                }
                 version = None;
                 let _ = tokio::time::timeout(Duration::from_secs(pause), session.retry.notified()).await;
                 pause = (pause * 2).min(30);
@@ -797,12 +804,14 @@ fn is_same_list(old: &[DeviceInfo], new: &[DeviceInfo]) -> bool {
     old.iter().map(seen).eq(new.iter().map(seen))
 }
 
-fn set_offline(session: &Session, value: bool) {
-    session.app.update_account(|state| {
+/// Returns `true` if this is a change.
+fn set_offline(session: &Session, value: bool) -> bool {
+    let changed = session.app.update_account(|state| {
         if let AccountState::SignedIn { offline, .. } = state {
             *offline = value;
         }
     });
+    changed.is_some()
 }
 
 /// Uses a new state from the server. Returns its version.

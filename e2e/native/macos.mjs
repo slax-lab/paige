@@ -11,7 +11,7 @@ import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs";
 import { checkSecrets } from "./secrets.mjs";
 import { startServer } from "./server.mjs";
-import { checkShell, receiveFiles } from "./shell.mjs";
+import { checkShell, receiveFiles, shareLog } from "./shell.mjs";
 
 const bundle = path.resolve(process.argv[2] ?? "target/debug/bundle/macos/Paige.app");
 const out = path.resolve("test-results/native/macos");
@@ -86,6 +86,21 @@ try {
   await sleep(300);
   await snapshot("settings.png");
   console.log("ok the setting to keep running");
+
+  await shareLog(app);
+  await app.wait(`!!document.querySelector("dialog [role=status]")`);
+  await sleep(300);
+  await snapshot("log.png");
+  const saved = path.join(work, "shell/downloads");
+  const [log] = fs.readdirSync(saved);
+  assert.match(log, /^\d{8}-\d{6}-paige-log\.txt$/);
+  const text = fs.readFileSync(path.join(saved, log), "utf8");
+  assert.match(text, /^Paige .* macos .* computer\n.*AppleWebKit.*\nsigned in/);
+  assert.match(text, /INFO shell\.setKeepRunning ok/);
+  assert.ok(!text.includes("early"), "no file name is in the log");
+  await assert.rejects(shell("shell.saveLog", { name: "../x.txt", text: "" }), /name of the log/);
+  await app.click("关闭", "Close");
+  console.log("ok the log becomes a file");
 
   // The window is the title bar and the page, and the page did not move.
   await sleep(1000);

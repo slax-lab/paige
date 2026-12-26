@@ -1,0 +1,62 @@
+/* A label in a dialog is a column by default. */
+.dialog label.log-filter {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.dialog label.log-filter input {
+  width: auto;
+}
+
+.log-lines {
+  max-height: 35vh;
+  margin: 0;
+  padding: var(--gap-2) var(--gap-3);
+  overflow: auto;
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sunken);
+  list-style: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.log-lines li {
+  padding: var(--gap-1) 0;
+}
+
+.log-lines time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.log-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+}
+
+.log-crash {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: var(--gap-4);
+  max-width: 480px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: var(--gap-5) var(--gap-4);
+}
+
+@media (pointer: coarse) {
+  .log-filter {
+    min-height: var(--touch);
+  }
+}

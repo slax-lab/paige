@@ -69,3 +69,12 @@ export async function receiveFiles(app) {
 
 /** Clicks a link to another site. */
 export const OPEN_LINK = `(() => { const link = document.createElement("a"); link.href = "https://example.com/"; link.target = "_blank"; document.body.append(link); link.click(); link.remove(); return 1 })()`;
+
+/** Opens the log from the settings or the sign-in page and shares it. A synthetic click on iOS counts as a tap, because WebKit runs the script for the app. */
+export async function shareLog(app) {
+  await app.click("查看日志", "View log");
+  await app.wait(`!!document.querySelector(".log-lines li")`);
+  const text = await app.evaluate(`document.querySelector(".log-lines").textContent`);
+  assert.match(text, /account\.state ok/);
+  await app.click("分享日志", "Share log");
+}

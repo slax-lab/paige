@@ -11,7 +11,7 @@ import { connect, freePort, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, openBook, read, signIn } from "./reading.mjs";
 import { startServer } from "./server.mjs";
-import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
+import { checkShell, OPEN_LINK, receiveFiles, shareLog } from "./shell.mjs";
 
 const [apk, serial = "emulator-5590"] = process.argv.slice(2);
 const sdk = process.env.ANDROID_HOME ?? path.join(process.env.HOME, "Library/Android/sdk");
@@ -140,6 +140,17 @@ try {
   await app.wait(`!!document.querySelector(".account-card")`);
   await sleep(500);
   screenshot("sign-in.png");
+  await shareLog(app);
+  await until("the share sheet opens", () => /chooser|resolver/i.test(resumed()));
+  await sleep(1000);
+  screenshot("share-log.png");
+  const [shared, ...others] = shell(`run-as ${id} ls cache/shared`).split("\n");
+  assert.deepEqual([/^\d{8}-\d{6}-paige-log\.txt$/.test(shared), others], [true, []]);
+  assert.match(shell(`run-as ${id} cat cache/shared/${shared}`), /^Paige .* android .* phone\n[^]*INFO account\.state ok/);
+  key("BACK");
+  await until("the app is in front again", front);
+  await app.click("关闭", "Close");
+  console.log("ok the share sheet opens with the log");
   await signIn(app, server);
   await closeBook(app, () => key("BACK"));
   console.log("ok the back button closes the book");

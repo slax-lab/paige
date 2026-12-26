@@ -7,6 +7,7 @@ import { AiSettings } from "../learn";
 import { CatalogDialog } from "../library/CatalogDialog";
 import { ConfirmDialog } from "../library/dialogs";
 import { texts as libraryTexts } from "../library/text";
+import { LogButton } from "../log";
 import { setLanguage, useLanguage, useText } from "../ui/text";
 import { setTheme, useTheme } from "../ui/theme";
 import { useData } from "../ui/useData";
@@ -159,6 +160,7 @@ function About() {
         <span className="settings-app">{text.app}</span> <span className="muted">{text.version(version)}</span>
       </p>
       <p className="small muted">{text.services}</p>
+      <LogButton />
       <Licences />
     </section>
   );

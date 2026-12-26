@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { type CallError, call } from "../api";
+import { LogButton } from "../log";
 import { ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import { wasSignedOutElsewhere } from "./end";
@@ -96,6 +97,9 @@ export function SignIn() {
           )}
         </form>
         {!sent && <Server />}
+        <div className="account-row small">
+          <LogButton plain />
+        </div>
       </div>
     </main>
   );

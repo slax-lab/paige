@@ -4,6 +4,7 @@
 
 - 一个命令只做一件事。命令名和类型写在 `src/commands.ts`，Rust 结构使用 `#[serde(rename_all = "camelCase")]`。
 - 错误使用 `Error::new(code, message)`。`message` 不含书的内容、问题、邮箱和密钥。
+- 每个命令的结果自动写入日志。后台任务的错误用 `app.log().failure(...)` 写入，不要丢弃。写入的文字不含用户的内容。
 - 需要同步的数据用 `App::put` 和 `App::delete` 写入。只留在本机的数据用 `Store::local`。
 - 不在 `async` 代码里做耗时的计算或文件读写，用 `tokio::task::spawn_blocking`。
 - 外来数据包括 EPUB、OPDS、账号服务和其他设备。限制大小，检查路径，解析失败时返回错误，不 `panic`。
@@ -12,6 +13,7 @@
 ## 界面（React）
 
 - 只通过 `src/api.ts` 调用内核。读取数据优先用 `useData`。
+- 界面自己处理的脚本错误用 `src/log/report.ts` 的 `reportError` 写入日志。
 - 文案写在模块的 `text.ts`，中文和英文都要有。界面文字用用户能看懂的说法，不出现内部术语。
 - 颜色、字号、间距和圆角用 `src/styles.css` 的变量。琥珀色 `--shell` 只表示学习进度。
 - 每个页面检查：320 像素宽、桌面宽、深色、墨水屏、加载中、空、失败。

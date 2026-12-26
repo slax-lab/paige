@@ -98,6 +98,17 @@ enum Via {
     None,
 }
 
+impl Via {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Local => "this computer",
+            Self::Computer => "another computer",
+            Self::Trial => "the trial",
+            Self::None => "nobody",
+        }
+    }
+}
+
 /// The work of this app on a question. Whoever removes it from the map writes the end of the question.
 struct Work {
     run: u64,
@@ -376,6 +387,7 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
 
 /// Gets one answer and passes its text on. Returns the name for `answeredBy`.
 async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) -> Result<String> {
+    app.log().info(&format!("question goes to {}", route.via.name()));
     let (send, mut pieces) = mpsc::channel(64);
     let answer = async {
         match route.via {
@@ -427,6 +439,11 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
     let Some(text) = app.ai().running.end(id, run) else {
         return;
     };
+    match &result {
+        Ok(Ok(_)) => app.log().info("question done"),
+        Ok(Err(_)) => app.log().info("question waits for a computer"),
+        Err(error) => app.log().failure("question", error),
+    }
     let saved = device(app).and_then(|device| {
         // The question can be deleted or retried on another device while this one worked.
         let mine = |stored: &Stored| stored.is_mine(&device);
@@ -455,6 +472,7 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
         save_end(app, &stored)
     });
     if let Err(error) = saved {
+        app.log().failure("end of a question", &error);
         emit(app, id, "", Status::Failed, Some(error.code));
     }
     app.ai().running.wake.notify_one();
@@ -519,7 +537,9 @@ pub async fn watch(app: App) {
     loop {
         stop_lost(&app, &store);
         // A storage problem must not stop the queue for ever. The next check tries again.
-        let _ = answer_next(&app, &store);
+        if let Err(error) = answer_next(&app, &store) {
+            app.log().failure("queue of questions", &error);
+        }
         let changed = async {
             loop {
                 match events.recv().await {

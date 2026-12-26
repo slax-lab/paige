@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { type CallError, importBook, on } from "../api";
+import { CallError, importBook, on } from "../api";
+import { reportError } from "../log/report";
 
 /** The core refuses larger files. A check here avoids reading them into memory. */
 const maxSize = 200 * 1024 * 1024;
@@ -41,10 +42,11 @@ async function run() {
     let known = 0;
     update({ current: file.name });
     try {
-      if (file.size > maxSize) throw { code: "tooLarge" };
+      if (file.size > maxSize) throw new CallError("tooLarge", "the file is too large");
       if ((await importBook(file)).addedAt < start) known = 1;
     } catch (error) {
       code = (error as CallError).code;
+      reportError(error);
     }
     if (owner !== account) continue;
     if (code) update({ failed: [...state.failed, { id: ++lastId, name: file.name, code }] });

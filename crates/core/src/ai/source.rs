@@ -41,6 +41,16 @@ impl AiSource {
         }
     }
 
+    /// The name in the log. It has no address and no model name, because the user types them.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Anthropic { .. } => "anthropic",
+            Self::Openai { .. } => "openai",
+        }
+    }
+
     /// The name of the key in the key store. A key belongs to one server, so a new address cannot get an old key.
     fn key_name(&self) -> Option<String> {
         match self {
@@ -207,6 +217,7 @@ impl Output {
 /// Returns the name of the service, for example "Claude". The caller drops the future to stop.
 pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let source = selected(app)?.ok_or_else(|| Error::new("noSource", "this device has no AI source"))?;
+    app.log().info(&format!("answer with {}", source.kind()));
     let key = match source.key_name() {
         Some(name) => app.secrets()?.get(&name).await?,
         None => None,

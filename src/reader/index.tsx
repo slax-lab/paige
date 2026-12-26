@@ -2,6 +2,7 @@ import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useR
 import { type CallError, call, on } from "../api";
 import type { BookDetail, Highlight, HighlightColor, NoteDraft, Place, TocItem, UnitContent } from "../commands";
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
+import { reportError } from "../log/report";
 import { closeTopDialog } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
@@ -220,7 +221,10 @@ function OpenBook(props: {
       detail,
       load: loadUnit,
       onMove: (next) => moved.current(next),
-      onError: () => setMessage(text.failed),
+      onError: (error) => {
+        reportError(error);
+        setMessage(text.failed);
+      },
     });
     engine.current = reader;
     return () => {
@@ -323,7 +327,8 @@ function OpenBook(props: {
     try {
       await action();
       setMessage(undefined);
-    } catch {
+    } catch (error) {
+      reportError(error);
       setMessage(text.failed);
     }
   };
