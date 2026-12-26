@@ -1374,3 +1374,8 @@
   height: 6px;
   accent-color: var(--moss);
 }
+
+/* Above the bar of the reader, so its buttons stay free. */
+.account-notice.reader-ready {
+  bottom: calc(var(--touch) + var(--gap-6) + env(safe-area-inset-bottom));
+}

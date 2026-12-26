@@ -4,7 +4,8 @@
 //! stopped on the phone:
 //! - `translation`: what the user wants. The ID is the ID of the book.
 //! - `translationWork`: which computer works on it, its last error and the names of the book. The same ID.
-//! - `translationPart`: the finished text. The ID has the book, a hash of the unit and the number of the part.
+//! - `translationPart`: the finished text. The ID has the book, a hash of the unit and the number of the part. The
+//!   paragraphs on the page of the user come first, in a record of their own, until the whole part is ready.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -20,7 +21,7 @@ use tokio::time::Instant;
 
 use crate::ai::translate_locally;
 use crate::app::{Event, args, reply, unknown};
-use crate::book::{self, Chapter, Progress};
+use crate::book::{self, Chapter, Paragraph, Progress};
 use crate::store::now_ms;
 use crate::{AccountState, App, Error, Place, Result, Store, ai, library};
 
@@ -44,6 +45,8 @@ const FIRST_PAUSE: Duration = Duration::from_secs(60);
 const LONGEST_PAUSE: Duration = Duration::from_secs(30 * 60);
 /// The characters before a part that show the model the context.
 const BEFORE: usize = 1000;
+/// About the words on one or two pages. The user waits for them, so they go to the model before the rest of the part.
+const PAGE_WORDS: usize = 250;
 
 #[derive(Default)]
 pub struct State {
@@ -66,6 +69,9 @@ struct Job {
     /// The page of the user at the last start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     here: Option<Point>,
+    /// The user knows that the whole book is ready.
+    #[serde(default)]
+    seen: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -126,6 +132,15 @@ struct View {
     error_code: Option<String>,
     done: usize,
     total: usize,
+    has_text: bool,
+}
+
+/// The same shape as `FinishedTranslation` in src/commands.ts.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Finished {
+    book_id: String,
+    title: String,
 }
 
 #[derive(Deserialize)]
@@ -167,8 +182,18 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
                 active: true,
                 at: now_ms(),
                 here,
+                seen: false,
             };
             reply(app.put(JOB, &book_id, &job)?)
+        }
+        "finished" => reply(finished(app).await?),
+        "seen" => {
+            let BookId { book_id } = args(value)?;
+            let job = app.store()?.get::<Job>(JOB, &book_id)?;
+            if let Some(job) = job.filter(|job| !job.seen) {
+                app.put(JOB, &book_id, &Job { seen: true, ..job })?;
+            }
+            reply(())
         }
         "stop" => {
             let BookId { book_id } = args(value)?;
@@ -208,6 +233,28 @@ fn part_id(book_id: &str, unit: &str, part: usize) -> String {
     format!("{}/{part:05}", unit_key(book_id, unit))
 }
 
+/// The paragraphs of a part that are ready before the rest of it.
+fn page_id(part: &str) -> String {
+    format!("{part}/page")
+}
+
+/// The books that are ready, and the user does not know it yet.
+async fn finished(app: &App) -> Result<Vec<Finished>> {
+    let mut list = Vec::new();
+    for (book_id, job) in app.store()?.list::<Job>(JOB)? {
+        if !job.active || job.seen {
+            continue;
+        }
+        // The file can still be on another device.
+        let Ok(view) = view(app, &book_id).await else { continue };
+        if view.status == Status::Done {
+            let title = library::book(app, &book_id)?.record.title;
+            list.push(Finished { book_id, title });
+        }
+    }
+    Ok(list)
+}
+
 async fn view(app: &App, book_id: &str) -> Result<View> {
     let chapters = book::chapters(app, book_id).await?;
     let store = app.store()?;
@@ -245,6 +292,7 @@ async fn view(app: &App, book_id: &str) -> Result<View> {
         error_code: work.and_then(|work| work.error_code),
         done: ready,
         total,
+        has_text: !done.is_empty(),
     })
 }
 
@@ -263,36 +311,69 @@ fn here(store: &Store, book_id: &str, job: &Job) -> Result<Option<Point>> {
     })
 }
 
-/// The parts of the book as `(chapter, part)`, in the order in which the user needs them.
+/// The parts of the book as `(chapter, part)`, in the order in which the user needs them: from the page to the end of
+/// the chapter, the start of the chapter, the chapters after it and the chapters before it.
 fn targets(chapters: &[Chapter], here: Option<&Point>) -> Vec<(usize, usize)> {
     let all = |(index, chapter): (usize, &Chapter)| (0..chapter.parts.len()).map(move |part| (index, part));
     let mut list: Vec<(usize, usize)> = chapters.iter().enumerate().flat_map(all).collect();
     if let Some(here) = here
         && let Some(first) = chapters.iter().position(|chapter| chapter.unit == here.unit)
     {
-        let read = list.partition_point(|&(index, part)| {
-            let end = chapters[index].parts[part].last().map_or(0, |last| last.end);
-            index < first || index == first && end <= here.start
+        let start = list.partition_point(|&(index, _)| index < first);
+        let count = chapters[first].parts.len();
+        let read = chapters[first].parts.partition_point(|part| {
+            let end = part.last().map_or(0, |last| last.end);
+            end <= here.start
         });
-        list.rotate_left(read);
+        // After the last paragraph of a chapter, the user needs the next chapter.
+        if read < count {
+            list[start..start + count].rotate_left(read);
+            list.rotate_left(start);
+        } else {
+            list.rotate_left(start + count);
+        }
     }
     list
 }
 
-fn next(
-    store: &Store,
-    book_id: &str,
-    job: &Job,
-    chapters: &[Chapter],
-    done: &HashSet<String>,
-) -> Result<Option<(usize, usize)>> {
+struct Next {
+    chapter: usize,
+    part: usize,
+    /// Set if the user reads this part: the offset of the page.
+    page: Option<u32>,
+}
+
+fn next(store: &Store, book_id: &str, job: &Job, chapters: &[Chapter], done: &HashSet<String>) -> Result<Option<Next>> {
     if !job.active {
         return Ok(None);
     }
     let here = here(store, book_id, job)?;
-    Ok(targets(chapters, here.as_ref())
+    let found = targets(chapters, here.as_ref())
         .into_iter()
-        .find(|(chapter, part)| !done.contains(&part_id(book_id, &chapters[*chapter].unit, *part))))
+        .enumerate()
+        .find(|(_, (chapter, part))| !done.contains(&part_id(book_id, &chapters[*chapter].unit, *part)));
+    Ok(found.map(|(position, (chapter, part))| {
+        let start = here.filter(|here| here.unit == chapters[chapter].unit);
+        Next {
+            chapter,
+            part,
+            page: (position == 0).then(|| start.map_or(0, |here| here.start)),
+        }
+    }))
+}
+
+/// The first paragraphs from an offset on, up to `PAGE_WORDS`.
+fn page<'a>(paragraphs: &[&'a Paragraph], start: u32) -> Vec<&'a Paragraph> {
+    let mut size = 0;
+    let after = paragraphs.iter().filter(|paragraph| paragraph.end > start);
+    after
+        .take_while(|paragraph| {
+            let first = size == 0;
+            size += book::words(&paragraph.text);
+            first || size <= PAGE_WORDS
+        })
+        .copied()
+        .collect()
 }
 
 // ---- The work of a computer ----
@@ -373,7 +454,12 @@ async fn step(app: &App, store: &Arc<Store>) -> Result<bool> {
             continue;
         };
         let done: HashSet<String> = store.ids_under(PART, &book_id)?.into_iter().collect();
-        let Some((chapter, part)) = next(store, &book_id, &job, &chapters, &done)? else {
+        let Some(Next {
+            chapter,
+            part,
+            page: here,
+        }) = next(store, &book_id, &job, &chapters, &done)?
+        else {
             continue;
         };
         let old: Option<Work> = store.get(WORK, &book_id)?;
@@ -396,9 +482,23 @@ async fn step(app: &App, store: &Arc<Store>) -> Result<bool> {
                 continue;
             }
         }
+        let id = part_id(&book_id, &chapters[chapter].unit, part);
+        let early: Option<Part> = store.get(PART, &page_id(&id))?;
+        let is_first = early.is_none();
+        let mut items = early.map_or_else(Vec::new, |part| part.items);
+        let known: HashSet<u32> = items.iter().map(|item| item.place.start).collect();
+        let paragraphs = chapters[chapter].parts[part].iter();
+        let mut left: Vec<&Paragraph> = paragraphs.filter(|next| !known.contains(&next.start)).collect();
+        let mut is_whole = true;
+        // Only once for each part. A paragraph without a good translation would come back forever.
+        if let Some(start) = here.filter(|_| is_first) {
+            let page = page(&left, start);
+            is_whole = page.len() == left.len();
+            left = page;
+        }
         let mut events = app.subscribe();
         let result = tokio::select! {
-            result = translate(app, &book_id, &chapters, (chapter, part), &mut work) => result,
+            result = translate(app, &book_id, &chapters[..], chapter, &left, here.is_some(), &mut work) => result,
             // Dropping the work also stops the program or the request.
             () = stopped(store, &book_id, &mut events) => return Ok(true),
         };
@@ -407,17 +507,24 @@ async fn step(app: &App, store: &Arc<Store>) -> Result<bool> {
         if !is_wanted(store, &book_id) {
             return Ok(true);
         }
-        let items = match result {
-            Ok(items) => items,
+        match result {
+            Ok(new) => items.extend(new),
             Err(error) => {
                 work.error_code = Some(error.code.into());
                 work.at = now_ms();
                 app.put(WORK, &book_id, &work)?;
                 return Err(error);
             }
-        };
-        let id = part_id(&book_id, &chapters[chapter].unit, part);
-        app.put(PART, &id, &Part { book_id, items })?;
+        }
+        items.sort_by_key(|item| item.place.start);
+        if is_whole {
+            app.put(PART, &id, &Part { book_id, items })?;
+            if !is_first {
+                app.delete(PART, &page_id(&id))?;
+            }
+        } else {
+            app.put(PART, &page_id(&id), &Part { book_id, items })?;
+        }
         return Ok(true);
     }
     Ok(false)
@@ -435,16 +542,21 @@ async fn stopped(store: &Store, book_id: &str, events: &mut Receiver<Event>) {
     }
 }
 
+/// Translates some paragraphs of a chapter. The list of names needs a long answer, so a user who waits for these
+/// paragraphs gets them before it.
 async fn translate(
     app: &App,
     book_id: &str,
     chapters: &[Chapter],
-    (chapter, part): (usize, usize),
+    chapter: usize,
+    paragraphs: &[&Paragraph],
+    is_urgent: bool,
     work: &mut Work,
 ) -> Result<Vec<Item>> {
     let title = library::book(app, book_id)?.record.title;
     let names = match &work.names {
         Some(names) => names.clone(),
+        None if is_urgent => Names::new(),
         None => {
             let names = names(app, &title, chapters).await?;
             work.names = Some(names.clone());
@@ -453,10 +565,11 @@ async fn translate(
             names
         }
     };
-    let parts = &chapters[chapter].parts;
-    let before = part
-        .checked_sub(1)
-        .and_then(|part| parts[part].last())
+    let first = paragraphs.first().map_or(0, |first| first.start);
+    let before = chapters[chapter].parts.iter().flatten();
+    let before = before
+        .take_while(|paragraph| paragraph.start < first)
+        .last()
         .map_or("", |last| &last.text);
     let cut = before.char_indices().rev().nth(BEFORE).map_or(0, |(index, _)| index);
     let request = Request {
@@ -465,7 +578,6 @@ async fn translate(
         names: &names,
         before: &before[cut..],
     };
-    let paragraphs = &parts[part];
     let sources: Vec<&str> = paragraphs.iter().map(|paragraph| paragraph.text.as_str()).collect();
     let texts = request.checked(&sources).await?;
     let unit = &chapters[chapter].unit;

@@ -27,6 +27,7 @@ use crate::library::{self, Book};
 use crate::store::now_ms;
 use crate::{App, Error, Place, Result};
 pub use chapters::{Chapter, letters, words};
+pub use html::Paragraph;
 
 use archive::{Archive, MAX_RESOURCE, too_large};
 use html::{Slot, Style, Unit};

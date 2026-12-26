@@ -864,7 +864,7 @@ function OpenBook(props: {
               </button>
               <h1>{title}</h1>
               {iconTool("search")}
-              {!!translation.data?.done && (
+              {translation.data?.hasText && (
                 <button
                   type="button"
                   className="plain reader-icon"

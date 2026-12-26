@@ -216,6 +216,13 @@ export interface TranslationState {
   /** The parts of the whole book. */
   done: number;
   total: number;
+  /** Some paragraphs are ready. The page of the user is ready before its part. */
+  hasText: boolean;
+}
+
+export interface FinishedTranslation {
+  bookId: string;
+  title: string;
 }
 
 // ---- Learning ----
@@ -399,6 +406,10 @@ export interface Commands {
   "translation.unit": { args: { bookId: string; unit: string }; result: TranslatedParagraph[] };
   /** Translates the whole book from a page on, or tries again after an error. A computer with an AI source sends the text of the book to it. */
   "translation.start": { args: { bookId: string; here?: { unit: string; start: number } }; result: null };
+  /** The books that are ready since the last start, until `translation.seen` on any device. */
+  "translation.finished": { args: Record<string, never>; result: FinishedTranslation[] };
+  /** The user knows that the book is ready. */
+  "translation.seen": { args: { bookId: string }; result: null };
   /** Keeps the finished paragraphs. */
   "translation.stop": { args: { bookId: string }; result: null };
   /** Stops the work and deletes the translation on all devices. */

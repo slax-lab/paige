@@ -6,6 +6,7 @@ import { Learn } from "./learn";
 import { Library } from "./library";
 import { reportStep } from "./log/report";
 import { Reader } from "./reader";
+import { TranslationNotice } from "./reader/translation";
 import { Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
 import { closeTopDialog } from "./ui/Dialog";
@@ -88,6 +89,7 @@ export function App() {
     return (
       <>
         <Reader key={reading.bookId} {...reading} onClose={() => setReading(undefined)} />
+        <TranslationNotice />
         <AccountNotices account={account} reading />
       </>
     );
@@ -109,6 +111,7 @@ export function App() {
         {tab === "learn" && <Learn onOpen={open} />}
         {tab === "settings" && <Settings account={account} />}
       </main>
+      <TranslationNotice onOpen={open} />
       <AccountNotices account={account} reading={false} />
     </div>
   );
