@@ -103,16 +103,16 @@ test("a poem has no wide gaps between its words", async ({ page, device }) => {
   ].join("");
   const css = "p { text-align: left } .middle, .middle p { text-align: center }";
   await importBook(one, epub({ title: "Poem", language: "en", css, chapters: { "a.xhtml": { title: "a", body } } }));
-  const alignments = async (justify: boolean) => {
+  const alignments = async (align: "justify" | "start") => {
     await page.goto(one.url);
-    await page.evaluate((justify) => localStorage.setItem("reader", JSON.stringify({ justify })), justify);
+    await page.evaluate((align) => localStorage.setItem("reader", JSON.stringify({ align })), align);
     await page.reload();
     await page.getByText("Poem").first().click();
     await expect(page.locator(".reader-foot")).toContainText("%");
     return page.locator(".book-body :is(p, blockquote)").evaluateAll((items) => items.map((item) => getComputedStyle(item).textAlign));
   };
-  expect(await alignments(true)).toEqual(["start", "justify", "justify", "justify", "start", "center", "center", "start"]);
-  expect(await alignments(false)).toEqual(["start", "start", "start", "start", "start", "center", "center", "start"]);
+  expect(await alignments("justify")).toEqual(["start", "justify", "justify", "justify", "start", "center", "center", "start"]);
+  expect(await alignments("start")).toEqual(["start", "start", "start", "start", "start", "center", "center", "start"]);
 });
 
 test("a paragraph keeps its own style in a book with its own fonts", async ({ page, device }) => {

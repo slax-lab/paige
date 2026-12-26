@@ -257,6 +257,13 @@ function BookCard(props: { book: Book; selected?: boolean; onActivate: () => voi
       <button type="button" className="library-book-open" aria-pressed={selected} onClick={props.onActivate}>
         <span className="library-book-cover">
           <Cover title={book.title} author={book.author} src={book.cover && resourceUrl(book.id, book.cover)} />
+          {book.pinnedAt !== undefined && (
+            <span className="library-pin" role="img" aria-label={text.pinned}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <path d="M7 3h10v2l-2 1v5l3 3v2h-5v5l-1 1-1-1v-5H6v-2l3-3V6L7 5z" />
+              </svg>
+            </span>
+          )}
           {selected !== undefined && <span className="library-check" aria-hidden="true" />}
         </span>
         <span className="library-book-title">{book.title}</span>

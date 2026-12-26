@@ -152,10 +152,13 @@ test("knows Chinese text from English text", () => {
 
 test("damaged settings become the default settings", () => {
   const defaults = readSettings(null);
-  for (const text of ["{", "null", "1", '{"size":900,"font":"x","latin":"x","mode":1,"justify":"no"}']) {
+  for (const text of ["{", "null", "1", '{"size":900,"font":"x","latin":"x","mode":1,"align":true,"pages":2}']) {
     expect(readSettings(text)).toEqual(defaults);
   }
   expect(readSettings('{"size":22,"mode":"scroll","sepia":true}')).toMatchObject({ size: 22, mode: "scroll", sepia: true });
+  // An older version saved `justify: true` without a choice of the user.
+  expect(readSettings('{"justify":true}').align).toBe("auto");
+  expect(readSettings('{"justify":false}').align).toBe("start");
   expect(readSettings('{"font":"xuansan","latin":"ubuntu"}')).toMatchObject({ font: "xuansan", latin: "ubuntu" });
 });
 

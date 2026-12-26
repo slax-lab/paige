@@ -23,12 +23,20 @@ export interface Book {
   /** The content pack for this book. */
   packId?: string;
   addedAt: number;
+  /** The time when the user pinned the book. At most 5 books have it. */
+  pinnedAt?: number;
   /** The last reading on any device. `library.list` also counts an opening on this device. */
   openedAt?: number;
   /** From 0 to 1. */
   progress: number;
   /** `false` while the file is still on another device. */
   ready: boolean;
+}
+
+export interface DeletedBook {
+  id: string;
+  title: string;
+  author: string;
 }
 
 export interface TocItem {
@@ -189,6 +197,27 @@ export interface Question {
   createdAt: number;
 }
 
+// ---- Translation ----
+
+/** `place` is the paragraph in the book. */
+export interface TranslatedParagraph {
+  place: Place;
+  text: string;
+}
+
+export interface TranslationState {
+  /** `false` for a book without Latin text, such as a Chinese book. */
+  available: boolean;
+  /** `waiting`: no computer works on it now. `done`: the whole book is ready. */
+  status: "off" | "waiting" | "working" | "failed" | "done";
+  /** The computer that works on it, or had the error. */
+  computer?: string;
+  errorCode?: string;
+  /** The parts of the whole book. */
+  done: number;
+  total: number;
+}
+
 // ---- Learning ----
 
 export interface Chapter {
@@ -284,8 +313,11 @@ export interface ShellState {
 
 export interface Commands {
   "library.list": { args: None; result: Book[] };
-  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null }; result: Book };
-  "library.delete": { args: { ids: string[] }; result: null };
+  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null; pinned?: boolean }; result: Book };
+  /** Keeps the progress, the notes, the questions and the learning records, unless `everything` is set. It also works for deleted books. */
+  "library.delete": { args: { ids: string[]; everything?: boolean }; result: null };
+  /** The deleted books that still have records. The import of the same file brings a book back. */
+  "library.deleted": { args: None; result: DeletedBook[] };
   "library.groups": { args: None; result: Group[] };
   "library.saveGroup": { args: { id?: string; name: string }; result: Group };
   /** Keeps the books of the group. */
@@ -354,6 +386,16 @@ export interface Commands {
 
   /** Looks up one English word in the dictionary of the app, without a network. `null` if it has no such word. */
   "dictionary.lookup": { args: { word: string }; result: DictionaryEntry | null };
+
+  "translation.state": { args: { bookId: string }; result: TranslationState };
+  /** The translated paragraphs of a unit, in the order of the book. */
+  "translation.unit": { args: { bookId: string; unit: string }; result: TranslatedParagraph[] };
+  /** Translates the whole book from a page on, or tries again after an error. A computer with an AI source sends the text of the book to it. */
+  "translation.start": { args: { bookId: string; here?: { unit: string; start: number } }; result: null };
+  /** Keeps the finished paragraphs. */
+  "translation.stop": { args: { bookId: string }; result: null };
+  /** Stops the work and deletes the translation on all devices. */
+  "translation.delete": { args: { bookId: string }; result: null };
 
   "learn.pack": { args: { bookId: string }; result: Pack | null };
   "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };

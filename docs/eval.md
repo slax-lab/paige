@@ -20,7 +20,7 @@
 | 导入：文件、拖拽 | 已测 | imports many files；takes files from a drop and from the system |
 | 导入：系统分享、打开方式 | 已在模拟器测 | `e2e/native/android.mjs`、`e2e/native/ios.mjs` |
 | 书架：封面、最近阅读、进度 | 已测 | searches, sorts and groups books |
-| 分组、搜索、排序、删除 | 已测 | searches, sorts and groups books；deletes books only after a confirmation |
+| 分组、搜索、排序、删除 | 已测 | searches, sorts and groups books；deletes books only after a confirmation, and the records stay |
 | Project Gutenberg | 已测 | finds a book at Project Gutenberg；另用真实服务手工核对一次 |
 | 书籍信息 | 已测 | looks up a book and replaces only the selected parts |
 | OPDS 书源 | 已测 | adds a catalog with a password |

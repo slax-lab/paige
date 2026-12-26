@@ -1,4 +1,4 @@
-import type { Book, Bookmark, Highlight } from "../commands";
+import type { Book, Bookmark, DeletedBook, Highlight } from "../commands";
 
 export type Sort = "recent" | "added" | "title" | "author";
 export const sorts: Sort[] = ["recent", "added", "title", "author"];
@@ -30,19 +30,23 @@ export function selectBooks(books: Book[], filter: Filter, query: string, sort: 
   return books
     .filter((book) => filter === "all" || (filter === "none" ? !book.groupId : book.groupId === filter))
     .filter((book) => includes(query, book.title, book.author))
-    .sort((a, b) => compare[sort](a, b) || collator.compare(a.title, b.title));
+    // Pinned books are first in each order, the newest pin at the front.
+    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || compare[sort](a, b) || collator.compare(a.title, b.title));
 }
 
 export type Note = ({ kind: "highlight" } & Highlight) | ({ kind: "bookmark" } & Bookmark);
 
+/** A book on the shelf, or a deleted book that left its notes. */
+export type NotedBook = DeletedBook & { deleted?: boolean };
+
 export interface BookNotes {
-  book: Book;
+  book: NotedBook;
   notes: Note[];
 }
 
 /** Groups the notes by book. The book with the newest note is first. Notes of unknown books are not shown. */
 export function selectNotes(
-  books: Book[],
+  books: NotedBook[],
   { highlights, bookmarks }: { highlights: Highlight[]; bookmarks: Bookmark[] },
   bookId: string,
   query: string,

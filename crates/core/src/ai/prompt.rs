@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::Prompt;
-use crate::{App, Error, Place, Result, book};
+use crate::{App, Error, Place, Result, book, library};
 
 /// The longest question in characters.
 const MAX_QUESTION: usize = 2000;
@@ -156,7 +156,13 @@ pub async fn build(
     reading: &Reading,
     question: &str,
 ) -> Result<Prompt> {
-    let facts: Facts = app.store()?.get("book", book_id)?.unwrap_or_default();
+    let store = app.store()?;
+    // A question can wait for its answer longer than its book stays.
+    let facts: Option<Facts> = match store.get("book", book_id)? {
+        Some(facts) => Some(facts),
+        None => store.get(library::DELETED, book_id)?,
+    };
+    let facts = facts.unwrap_or_default();
     // A book can still be on another device. The question then goes out with the selected text only.
     let detail: Detail = match book::call(app, "open", json!({ "id": book_id })).await {
         Ok(detail) => serde_json::from_value(detail).unwrap_or_default(),
@@ -239,6 +245,24 @@ fn slice(units: &[u16], start: usize, end: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_question_about_a_deleted_book_names_the_book() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(crate::Config {
+            data: dir.path().into(),
+            server: String::new(),
+            device_name: "Test".into(),
+            computer: true,
+            key_store: false,
+        })
+        .unwrap();
+        crate::account::open_for_test(&app).unwrap();
+        let book = json!({ "title": "Garden", "author": "Nobody" });
+        app.put(library::DELETED, "b1", &book).unwrap();
+        let prompt = build(&app, "b1", None, &Reading::default(), "Why?").await.unwrap();
+        assert!(prompt.user.contains("Book: Garden\nAuthor: Nobody"), "{}", prompt.user);
+    }
 
     fn facts() -> Facts {
         Facts {

@@ -213,6 +213,8 @@ function Queued() {
 export function QuestionList(props: {
   questions: Question[];
   onGoTo: (question: Question) => void;
+  /** `false` if the book of the question is deleted. */
+  canGoTo?: (question: Question) => boolean;
   /** The line above a question, for example the title of the book. */
   heading?: (question: Question) => string;
 }) {
@@ -229,7 +231,7 @@ export function QuestionList(props: {
           question={question}
           live={live[question.id]}
           heading={props.heading?.(question)}
-          onGoTo={() => props.onGoTo(question)}
+          onGoTo={props.canGoTo?.(question) === false ? undefined : () => props.onGoTo(question)}
         />
       ))}
     </ul>
@@ -240,7 +242,7 @@ function QuestionItem(props: {
   question: Question;
   live?: Events["ai.answer"];
   heading?: string;
-  onGoTo: () => void;
+  onGoTo?: () => void;
 }) {
   const text = useText(texts);
   const { question } = props;
@@ -259,7 +261,9 @@ function QuestionItem(props: {
   return (
     <li className="learn-question" data-status={status}>
       {props.heading && <p className="small muted">{props.heading}</p>}
-      {question.place ? (
+      {question.place && !props.onGoTo ? (
+        <blockquote className="learn-quote">{question.place.quote}</blockquote>
+      ) : question.place ? (
         <button type="button" className="learn-quote" title={text.goTo} onClick={props.onGoTo}>
           {question.place.quote}
         </button>

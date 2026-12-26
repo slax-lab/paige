@@ -10,10 +10,15 @@ export interface Typesetting {
   lineHeight: number;
   /** The space at the sides, in pixels. */
   margin: number;
-  justify: boolean;
+  /** `auto`: Chinese text has straight edges on both sides. Other text would get wide gaps between its words. */
+  align: "auto" | "justify" | "start";
   mode: "paged" | "scroll";
+  /** `auto`: two pages next to each other in a wide window. */
+  pages: "auto" | "one";
   /** Warm paper instead of the light theme. */
   sepia: boolean;
+  /** Shows the translation below each paragraph. Without it, a sign after the paragraph opens one translation. */
+  translation: boolean;
 }
 
 export const limits = {
@@ -22,19 +27,21 @@ export const limits = {
   margin: { min: 12, max: 84, step: 12 },
 };
 
-const defaults: Typesetting = {
+export const defaults: Typesetting = {
   font: "book",
   latin: "auto",
   size: 19,
   lineHeight: 1.8,
   margin: 24,
-  justify: true,
+  align: "auto",
   mode: "paged",
+  pages: "auto",
   sepia: false,
+  translation: false,
 };
 
 export function readSettings(text: string | null): Typesetting {
-  let saved: Partial<Record<keyof Typesetting, unknown>> = {};
+  let saved: Partial<Record<keyof Typesetting | "justify", unknown>> = {};
   try {
     saved = Object(JSON.parse(text ?? "{}"));
   } catch {
@@ -54,8 +61,11 @@ export function readSettings(text: string | null): Typesetting {
     size: number("size"),
     lineHeight: number("lineHeight"),
     margin: number("margin"),
-    justify: typeof saved.justify === "boolean" ? saved.justify : defaults.justify,
+    // An older version saved `justify` with each change of another setting. So only `false` was a choice of the user.
+    align: one(saved.align, ["auto", "justify", "start"], saved.justify === false ? "start" : defaults.align),
+    pages: one(saved.pages, ["auto", "one"], defaults.pages),
     sepia: saved.sepia === true,
+    translation: saved.translation === true,
   };
 }
 

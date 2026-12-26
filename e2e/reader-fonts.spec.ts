@@ -35,7 +35,7 @@ async function open(page: Page, one: Device, title: string) {
   // Justified text has wider spaces, so the test could not measure the font.
   await page.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem("reader") ?? "{}");
-    localStorage.setItem("reader", JSON.stringify({ ...saved, justify: false }));
+    localStorage.setItem("reader", JSON.stringify({ ...saved, align: "start" }));
   });
   await page.reload();
   await page.locator(".library-book-open", { hasText: title }).click();
@@ -151,6 +151,13 @@ test("Chinese words in an English book have the Chinese font", async ({ page, de
   await expect.poll(() => isWide(page, ["中", "b"])).toEqual([true, false]);
   await page.getByRole("radiogroup", { name: "英文字体" }).getByRole("radio", { name: "Brela" }).click();
   await expect.poll(() => isWide(page, ["b"])).toEqual([true]);
+  // A translation is Chinese text in an English book.
+  const family = await page.locator(".book-text p").first().evaluate((item) => {
+    const translation = document.createElement("x-translation");
+    item.append(translation);
+    return getComputedStyle(translation).fontFamily;
+  });
+  expect(family).toMatch(/^"?paige-brela-letters"?, "?paige-xuansan"?,/);
 });
 
 test("the English font also draws the letters where a Chinese book has its own font", async ({ page, device }) => {

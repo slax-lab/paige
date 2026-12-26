@@ -5,7 +5,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::Prompt;
 use super::program::{self, Process};
-use super::source::Output;
+use super::source::{Effort, Output};
 use crate::{App, Error, Result};
 
 /// `--safe-mode` turns off the instructions, skills, hooks, plugins and servers of the user, and keeps the sign-in.
@@ -26,11 +26,22 @@ const ARGS: &[&str] = &[
     "../system",
 ];
 
-pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output) -> Result<()> {
+/// A translation needs no long thinking. It would take several times the quota and the time.
+const TRANSLATION_ARGS: &[&str] = &["--model", "sonnet"];
+const TRANSLATION_ENVIRONMENT: &[(&str, &str)] = &[("MAX_THINKING_TOKENS", "0")];
+
+pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Effort) -> Result<()> {
     let program = program::find(app, "claude")
         .await
         .ok_or_else(|| Error::new("programMissing", "claude is not installed"))?;
-    let mut process = Process::start_with_file(&program, ARGS, Some(("system", &prompt.system)))?;
+    let system = Some(("system", prompt.system.as_str()));
+    let mut process = match effort {
+        Effort::Normal => Process::start_with_file(&program, ARGS, system, &[])?,
+        Effort::Translation => {
+            let args = [ARGS, TRANSLATION_ARGS].concat();
+            Process::start_with_file(&program, &args, system, TRANSLATION_ENVIRONMENT)?
+        }
+    };
     let mut input = process.take_input();
     let write = async {
         if let Some(input) = &mut input {

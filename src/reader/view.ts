@@ -1,7 +1,8 @@
 import { resourceUrl } from "../api";
-import type { Place, UnitContent } from "../commands";
+import type { Place, TranslatedParagraph, UnitContent } from "../commands";
 import { addLetters } from "./fonts";
 import { locate, TextMap } from "./textMap";
+import { addTranslation, removeTranslations } from "./translation";
 import { isHanText, needsSpace, tune, typeset } from "./typeset";
 
 export type MarkStyle = "yellow" | "green" | "blue" | "pink" | "question" | "found" | "chosen";
@@ -77,6 +78,8 @@ export class UnitView {
   /** The marks of this chapter, with their positions in the text of this book file. */
   private marks: { mark: Mark; start: number; end: number }[] = [];
   private boxes = new Map<string, Box[]>();
+  /** The starts of the paragraphs that have their translation. */
+  private readonly translated = new Set<number>();
 
   constructor(
     readonly index: number,
@@ -137,6 +140,26 @@ export class UnitView {
     this.tune();
   }
 
+  /**
+   * Adds the translations that are new, from an offset on. The map does not know their text, so all places stay the same.
+   * An empty list means that the user deleted the translation. Returns `false` if nothing changed.
+   */
+  translate(paragraphs: TranslatedParagraph[], from = 0): boolean {
+    const before = this.translated.size;
+    if (!paragraphs.length) {
+      this.translated.clear();
+      removeTranslations(this.content);
+      return before > 0;
+    }
+    for (const { place, text } of paragraphs) {
+      const { start, end } = locate(this.map.text, place);
+      if (end <= from || this.translated.has(start)) continue;
+      this.translated.add(start);
+      addTranslation(this.map.nodes[this.map.indexAt(start)], text);
+    }
+    return this.translated.size > before;
+  }
+
   /** Measures the fonts again. */
   tune() {
     tune(this.content);
@@ -147,13 +170,15 @@ export class UnitView {
     this.releaseSheet();
   }
 
-  /** The page size is the width of the content box. */
+  /** `pages` counts screens. A screen is as wide as the content box, and it can show two pages next to each other. */
   measure(paged: boolean) {
     // Only a table that is too wide scrolls, because a table that scrolls cannot continue on the next page.
     for (const table of this.tables) table.classList.remove("reader-wide");
     if (this.tables.length) {
-      const { paddingLeft, paddingRight } = getComputedStyle(this.content);
-      const line = this.width - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+      const { columnWidth, paddingLeft, paddingRight } = getComputedStyle(this.content);
+      const line = paged
+        ? Number.parseFloat(columnWidth)
+        : this.width - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
       // On pages, a long table has one box for each page.
       const wide = this.tables.filter((table) => (table.getClientRects()[0]?.width ?? 0) > line + 1);
       for (const table of wide) table.classList.add("reader-wide");

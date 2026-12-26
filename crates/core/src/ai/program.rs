@@ -166,12 +166,18 @@ pub struct Process {
 impl Process {
     /// Starts a program in an empty directory. The input stays open until `close_input`.
     pub fn start(program: &Path, args: &[&str]) -> Result<Self> {
-        Self::start_with_file(program, args, None)
+        Self::start_with_file(program, args, None, &[])
     }
 
     /// `file` is the name and the content of a file next to the working directory, for text that does not belong in
     /// the list of arguments. The program finds it at `../<name>`.
-    pub fn start_with_file(program: &Path, args: &[&str], file: Option<(&str, &str)>) -> Result<Self> {
+    /// `environment` is for settings of the program that have no argument.
+    pub fn start_with_file(
+        program: &Path,
+        args: &[&str],
+        file: Option<(&str, &str)>,
+        environment: &[(&str, &str)],
+    ) -> Result<Self> {
         let directory = tempfile::Builder::new().prefix("paige-").tempdir()?;
         let work = directory.path().join("work");
         std::fs::create_dir(&work)?;
@@ -188,6 +194,7 @@ impl Process {
             .env_clear()
             .envs(std::env::vars_os().filter(|(name, _)| allowed(name)))
             .env("PATH", path_for(program))
+            .envs(environment.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(errors)
@@ -365,7 +372,7 @@ mod tests {
     async fn works_in_an_empty_directory_and_removes_it() {
         let dir = tempfile::tempdir().unwrap();
         let program = script(dir.path(), "program", "pwd\nls -A | wc -l\ncat ../system");
-        let mut process = Process::start_with_file(&program, &[], Some(("system", "rules\n"))).unwrap();
+        let mut process = Process::start_with_file(&program, &[], Some(("system", "rules\n")), &[]).unwrap();
         let work = PathBuf::from(process.line().await.unwrap().unwrap().trim());
         assert_eq!(process.line().await.unwrap().unwrap().trim(), "0");
         assert_eq!(process.line().await.unwrap().unwrap(), "rules\n");

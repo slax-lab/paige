@@ -41,6 +41,8 @@ interface Options {
   programs?: string;
   /** The address of a stand-in for the Anthropic API. */
   anthropic?: string;
+  /** The time in milliseconds that a computer waits before it takes work that all computers see. */
+  queueWait?: number;
 }
 
 function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
@@ -74,6 +76,7 @@ async function startDevice(options: Options): Promise<Device> {
         ...(options.packs !== undefined && { PAIGE_PACKS: options.packs }),
         ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
         ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
+        ...(options.queueWait !== undefined && { PAIGE_QUEUE_WAIT: String(options.queueWait) }),
       },
     });
     return `http://${await waitForLine(child, "ready ")}`;

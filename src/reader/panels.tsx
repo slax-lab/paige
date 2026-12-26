@@ -296,10 +296,11 @@ function Stepper({ name, label, show }: { name: keyof typeof limits; label: stri
 }
 
 /** Looks at the chapters on the page, because the language in the file is often wrong. A cover has no text. */
-const isChinese = () =>
-  document.querySelector('.book-text:is([data-script="han"], :lang(zh))') !== null ||
-  // An English book with some Chinese words needs both fonts.
-  [...document.querySelectorAll(".book-text")].some((text) => /[\u3400-\u9fff]/.test(text.textContent ?? ""));
+const isChinese = () => document.querySelector('.book-text:is([data-script="han"], :lang(zh))') !== null;
+
+/** An English book with some Chinese words or with a translation needs both fonts. */
+const hasChinese = () =>
+  isChinese() || [...document.querySelectorAll(".book-text")].some((text) => /[\u3400-\u9fff]/.test(text.textContent ?? ""));
 
 const names = <T extends HanFont | LatinFont>(fonts: Record<T, { name: string }>) =>
   Object.fromEntries(Object.entries<{ name: string }>(fonts).map(([id, { name }]) => [id, name])) as Record<T, string>;
@@ -307,11 +308,12 @@ const names = <T extends HanFont | LatinFont>(fonts: Record<T, { name: string }>
 export function LayoutPanel() {
   const text = useText(texts);
   const [chinese] = useState(isChinese);
+  const [both] = useState(hasChinese);
   const settings = useSettings();
   const theme = useTheme();
   const installed = useInstalledFonts();
   useEffect(() => findFonts([...Object.keys(hanFonts), ...Object.keys(latinFonts)]), []);
-  const offered = Object.keys(chinese ? { ...hanFonts, ...latinFonts } : latinFonts);
+  const offered = Object.keys(both ? { ...hanFonts, ...latinFonts } : latinFonts);
   const isMissing = (font: string) => (font in hanFonts || font in latinFonts) && !installed.has(font);
   // Latin text has no Kai, so it shows the serif font then.
   const like = likeOf(settings.font);
@@ -329,7 +331,7 @@ export function LayoutPanel() {
           setTheme(value === "sepia" ? "light" : value);
         }}
       />
-      {chinese ? (
+      {both ? (
         <>
           <Choice<Typesetting["font"]>
             label={text.hanFont}
@@ -359,11 +361,16 @@ export function LayoutPanel() {
       )}
       {offered.some(isMissing) && <p className="muted small">{text.missingFonts}</p>}
       <Choice label={text.mode} value={settings.mode} options={text.modes} onSelect={(mode) => changeSettings({ mode })} />
+      {settings.mode === "paged" && (
+        <div className="reader-wide-only">
+          <Choice label={text.pages} value={settings.pages} options={text.pageChoices} onSelect={(pages) => changeSettings({ pages })} />
+        </div>
+      )}
       <label className="reader-check">
         <input
           type="checkbox"
-          checked={settings.justify}
-          onChange={(event) => changeSettings({ justify: event.target.checked })}
+          checked={settings.align === "justify" || (settings.align === "auto" && chinese)}
+          onChange={(event) => changeSettings({ align: event.target.checked ? "justify" : "start" })}
         />
         {text.justify}
       </label>

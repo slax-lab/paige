@@ -7,7 +7,7 @@
 
 - 中文书的“排版”面板分别提供中文字体和英文字体。含有汉字的英文书也一样。
 - 没有汉字的书只提供一组字体，包含新的英文字体。
-- 中英混排时，汉字用中文字体，英文用英文字体。
+- 中英混排时，汉字用中文字体，英文用英文字体。英文书的译文也用中文字体。
 - 应用自带 Noto Sans SC 和 Ubuntu，所以手机也能使用。
 - 推荐字体：Noto Serif SC、霞鹜文楷、Inter、Source Serif 4、Literata。
 
@@ -66,9 +66,9 @@
 
 ## 验证结果
 
-- `npm run build`、`npm run check:docs` 通过。单元测试 55 个通过。界面测试 334 个通过，14 个跳过。
+- `npm run build`、`npm run check:docs` 通过。单元测试 59 个通过。界面测试 354 个通过，20 个跳过。
 - 在 Mac 上用自带的 Noto Sans SC 和 Ubuntu 截图检查了 Chromium 和 WebKit 的中英混排。
-- 没有修改 Rust 代码，所以没有运行 `npm run check:rust`。
+- 没有修改 Rust 代码。合并 `main` 后，`npm run check:rust` 通过。
 
 ## 限制
 

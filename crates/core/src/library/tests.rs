@@ -140,6 +140,79 @@ async fn updates_only_the_given_fields() {
     assert_eq!(error.code, "notFound");
 }
 
+async fn pin(shelf: &Shelf, id: &str, pinned: bool) -> Result<Value> {
+    shelf.call("library.update", json!({"id": id, "pinned": pinned})).await
+}
+
+async fn pinned(shelf: &Shelf) -> Vec<String> {
+    let books = shelf.list().await.into_iter();
+    books
+        .filter(|book| book.get("pinnedAt").is_some())
+        .map(|book| book["id"].as_str().unwrap()[..1].to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn pins_at_most_five_books() {
+    let shelf = shelf();
+    let ids: Vec<String> = "abcdef".chars().map(|letter| shelf.add(letter)).collect();
+    for id in &ids[..5] {
+        assert!(pin(&shelf, id, true).await.unwrap()["pinnedAt"].is_u64());
+    }
+    let error = shelf
+        .call("library.update", json!({"id": ids[5], "title": "New", "pinned": true}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "tooManyPins");
+    assert_eq!(
+        shelf.list().await[5]["title"],
+        "Book f",
+        "nothing of the update is saved"
+    );
+    assert_eq!(pinned(&shelf).await, ["a", "b", "c", "d", "e"]);
+
+    let before = shelf.list().await[0]["pinnedAt"].clone();
+    let again = pin(&shelf, &ids[0], true).await.unwrap();
+    assert_eq!(again["pinnedAt"], before, "a pinned book keeps its position");
+    let renamed = shelf
+        .call("library.update", json!({"id": ids[0], "title": "New"}))
+        .await
+        .unwrap();
+    assert_eq!(renamed["pinnedAt"], before, "another change keeps the pin");
+
+    assert_eq!(pin(&shelf, &ids[0], false).await.unwrap().get("pinnedAt"), None);
+    pin(&shelf, &ids[5], true).await.unwrap();
+    assert_eq!(pinned(&shelf).await, ["b", "c", "d", "e", "f"]);
+    shelf.call("library.delete", json!({"ids": [ids[1]]})).await.unwrap();
+    pin(&shelf, &ids[0], true).await.unwrap();
+    assert_eq!(pin(&shelf, "x", true).await.unwrap_err().code, "notFound");
+}
+
+#[tokio::test]
+async fn devices_that_pin_too_many_books_together_show_the_same_five() {
+    let (a, b) = (shelf(), shelf());
+    let ids: Vec<String> = "abcdef".chars().map(|letter| a.add(letter)).collect();
+    b.app.merge(a.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    // The pins of `a` are older than the pins of `b`.
+    for (index, id) in ids.iter().enumerate() {
+        let app = if index < 3 { &a.app } else { &b.app };
+        let mut record: BookRecord = app.store().unwrap().get("book", id).unwrap().unwrap();
+        record.pinned_at = Some(index as u64 + 1);
+        app.put("book", id, &record).unwrap();
+    }
+    a.app.merge(b.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    b.app.merge(a.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    for shelf in [&a, &b] {
+        assert_eq!(pinned(shelf).await, ["b", "c", "d", "e", "f"]);
+    }
+    pin(&a, &ids[5], false).await.unwrap();
+    assert_eq!(
+        pinned(&a).await,
+        ["b", "c", "d", "e"],
+        "the hidden pin does not come back"
+    );
+}
+
 #[tokio::test]
 async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
     let shelf = shelf();
@@ -159,7 +232,7 @@ async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
     }
     let before = shelf.app.store().unwrap().changes(0, 100).unwrap().last().unwrap().seq;
     shelf
-        .call("library.delete", json!({"ids": [gone, "unknown"]}))
+        .call("library.delete", json!({"ids": [gone, "unknown"], "everything": true}))
         .await
         .unwrap();
 
@@ -167,7 +240,7 @@ async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
     let changes = store.changes(before, 100).unwrap();
     assert_eq!(
         changes.len(),
-        PARTS.len() + 3,
+        PARTS.len() + 4,
         "one deleted record for each part, for the other devices"
     );
     assert!(changes.iter().all(|record| record.deleted));
@@ -177,6 +250,105 @@ async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
     }
     assert_eq!(shelf.files(), 1);
     assert_eq!(shelf.list().await[0]["id"], *kept);
+}
+
+#[tokio::test]
+async fn a_deleted_book_leaves_its_records_and_comes_back_with_them() {
+    let (a, b) = (shelf(), shelf());
+    let bytes = crate::book::tests::titled("Kept");
+    let id = a.app.import("a.epub", bytes.clone()).await.unwrap()["id"].clone();
+    let id = id.as_str().unwrap();
+    let group = a.call("library.saveGroup", json!({"name": "小说"})).await.unwrap();
+    let update = json!({"id": id, "title": "我的书名", "author": "我", "groupId": group["id"], "pinned": true});
+    a.call("library.update", update).await.unwrap();
+    a.app.put("progress", id, &json!({"progress": 0.4})).unwrap();
+    for kind in PARTS {
+        a.app.put(kind, &format!("{kind}-1"), &json!({"bookId": id})).unwrap();
+    }
+    let sync = |from: &Shelf, to: &Shelf| {
+        to.app
+            .merge(from.app.store().unwrap().changes(0, 100).unwrap())
+            .unwrap()
+    };
+    sync(&a, &b);
+    assert_eq!(a.call("library.deleted", json!({})).await.unwrap(), json!([]));
+
+    // Twice the same ID, and a second call for a deleted book, change nothing more.
+    a.call("library.delete", json!({"ids": [id, id]})).await.unwrap();
+    a.call("library.delete", json!({"ids": [id]})).await.unwrap();
+    sync(&a, &b);
+    let gone = json!([{"id": id, "title": "我的书名", "author": "我"}]);
+    for device in [&a, &b] {
+        assert!(device.list().await.is_empty());
+        assert_eq!(device.call("library.deleted", json!({})).await.unwrap(), gone);
+        let store = device.app.store().unwrap();
+        for kind in PARTS.into_iter().chain(["progress"]) {
+            assert_eq!(store.list::<Value>(kind).unwrap().len(), 1, "{kind}");
+        }
+    }
+    assert_eq!(a.files(), 0);
+
+    // The other device adds the same file. Both devices have the book again, as it was.
+    b.app.import("other name.epub", bytes).await.unwrap();
+    sync(&b, &a);
+    for device in [&a, &b] {
+        let book = &device.list().await[0];
+        assert_eq!((&book["title"], &book["author"]), (&json!("我的书名"), &json!("我")));
+        assert_eq!((&book["groupId"], &book["progress"]), (&group["id"], &json!(0.4)));
+        assert_eq!(book.get("pinnedAt"), None, "a delete ends the pin");
+        assert_eq!(device.call("library.deleted", json!({})).await.unwrap(), json!([]));
+    }
+}
+
+#[tokio::test]
+async fn a_full_delete_wins_over_an_earlier_delete_on_another_device() {
+    let (a, b) = (shelf(), shelf());
+    let bytes = crate::book::tests::titled("Both");
+    let id = a.app.import("a.epub", bytes.clone()).await.unwrap()["id"].clone();
+    let changes = |shelf: &Shelf| shelf.app.store().unwrap().changes(0, 100).unwrap();
+    b.app.merge(changes(&a)).unwrap();
+    a.call("library.delete", json!({"ids": [id]})).await.unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    b.call("library.delete", json!({"ids": [id], "everything": true}))
+        .await
+        .unwrap();
+    a.app.merge(changes(&b)).unwrap();
+    b.app.merge(changes(&a)).unwrap();
+    for device in [&a, &b] {
+        assert_eq!(device.call("library.deleted", json!({})).await.unwrap(), json!([]));
+    }
+}
+
+#[tokio::test]
+async fn a_book_comes_back_without_an_online_cover_that_is_gone() {
+    let shelf = shelf();
+    let bytes = crate::book::tests::titled("Cover");
+    let id = shelf.app.import("a.epub", bytes.clone()).await.unwrap()["id"].clone();
+    let id = id.as_str().unwrap();
+    let store = shelf.app.store().unwrap();
+    let mut record: BookRecord = store.get("book", id).unwrap().unwrap();
+    let own = record.cover.clone();
+    record.cover = Some(format!("{ONLINE_COVER}1"));
+    store.put("book", id, &record).unwrap();
+    shelf.call("library.delete", json!({"ids": [id]})).await.unwrap();
+    shelf.app.import("a.epub", bytes).await.unwrap();
+    let record: BookRecord = store.get("book", id).unwrap().unwrap();
+    assert_eq!(record.cover, own);
+}
+
+#[tokio::test]
+async fn the_records_of_a_deleted_book_can_go_later() {
+    let shelf = shelf();
+    let id = shelf.add('a');
+    shelf.app.put("highlight", "h", &json!({"bookId": id})).unwrap();
+    shelf.call("library.delete", json!({"ids": [id]})).await.unwrap();
+    shelf
+        .call("library.delete", json!({"ids": [id], "everything": true}))
+        .await
+        .unwrap();
+    assert_eq!(shelf.call("library.deleted", json!({})).await.unwrap(), json!([]));
+    let store = shelf.app.store().unwrap();
+    assert!(store.list::<Value>("highlight").unwrap().is_empty());
 }
 
 #[tokio::test]

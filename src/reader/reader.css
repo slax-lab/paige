@@ -70,13 +70,23 @@
   width: var(--page-width);
 }
 
-[data-mode="paged"] > .reader-unit {
+/* Two pages in a very wide window stay together in the middle. The pages before and after them must not show at the sides. */
+[data-mode="paged"] > .reader-sheet {
+  position: absolute;
+  inset: 0;
+  width: var(--page-width);
+  margin-inline: auto;
+  overflow: hidden;
+  overflow: clip;
+}
+
+[data-mode="paged"] .reader-unit {
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
 }
 
-.moving > .reader-unit {
+.moving .reader-unit {
   transition: transform 200ms ease-out;
 }
 
@@ -99,6 +109,7 @@
 }
 
 .book-text[data-script="latin"] {
+  --book-align: var(--book-align-latin);
   font-family: var(--book-font-latin);
   /* Without a Latin font of the list, a Chinese font draws the text. Its quotation marks are as wide as a Chinese character. */
   font-variant-east-asian: proportional-width;
@@ -110,25 +121,30 @@
 [data-mode="paged"] .book-text {
   height: max(var(--page-height, 100vh), calc(var(--reader-top) + var(--reader-bottom) + 6em));
   padding-block: var(--reader-top) var(--reader-bottom);
-  column-width: calc(var(--page-width) - 2 * var(--page-margin));
+  column-width: calc(var(--page-width) / var(--page-columns, 1) - 2 * var(--page-margin));
   column-gap: calc(2 * var(--page-margin));
   column-fill: auto;
+}
+
+/* A cover stands in the middle of the window and not on the left page. */
+[data-mode="paged"] .book-text.reader-picture {
+  column-width: calc(var(--page-width) - 2 * var(--page-margin));
 }
 
 [data-mode="scroll"] .book-text {
   padding-block: calc(var(--book-size) * 2);
 }
 
-[data-mode="scroll"] > .reader-unit:first-child .book-text {
+[data-mode="scroll"] .reader-unit:first-child .book-text {
   padding-top: var(--reader-top);
 }
 
 /* The start of a short chapter can reach the top of the window only if there is enough space below it. */
-[data-mode="scroll"] > .reader-unit:last-child {
+[data-mode="scroll"] .reader-unit:last-child {
   min-height: var(--page-height);
 }
 
-[data-mode="scroll"] > .reader-unit:last-child .book-text {
+[data-mode="scroll"] .reader-unit:last-child .book-text {
   padding-bottom: calc(var(--reader-bottom) + 20vh);
 }
 
@@ -157,8 +173,8 @@
   max-width: 100%;
 }
 
-.reader-host:not([data-font="book"]) .book-text *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *),
-.reader-host:not([data-latin="auto"]) .book-text[data-script="latin"] *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *) {
+.reader-host:not([data-font="book"]) .book-text *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *, x-translation),
+.reader-host:not([data-latin="auto"]) .book-text[data-script="latin"] *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *, x-translation) {
   font-family: inherit !important;
 }
 
@@ -1265,5 +1281,96 @@
   width: 20px;
   min-height: 20px;
   height: 20px;
+  accent-color: var(--moss);
+}
+
+/* A phone never shows two pages. */
+@media (max-width: 719px) {
+  .reader-wide-only {
+    display: none;
+  }
+}
+
+/* ---- Translation ---- */
+
+.book-text x-translation {
+  display: none;
+  margin-top: 0.25em;
+  color: var(--muted);
+  font: 400 max(0.92em, 14px) / var(--book-line) var(--book-font);
+  letter-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: pre-line;
+}
+
+.book-text :is(h1, h2, h3, h4, h5, h6) x-translation {
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: inherit;
+}
+
+[data-translated="true"] .book-text x-translation,
+.book-text .reader-translate[aria-expanded="true"] + x-translation {
+  display: block;
+}
+
+.book-text .reader-translate {
+  position: relative;
+  display: inline-block;
+  min-height: 0;
+  margin: 0;
+  margin-inline-start: 0.5em;
+  padding: 0 0.25em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: 400 11px / 1.4 var(--sans) !important;
+  text-indent: 0;
+  vertical-align: 0.1em;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The text is not in the document, so a copy of the paragraph does not contain it. */
+.book-text .reader-translate::before {
+  content: "译";
+}
+
+/* A larger target for a finger. */
+.book-text .reader-translate::after {
+  content: "";
+  position: absolute;
+  inset: -12px -10px;
+}
+
+.book-text .reader-translate[aria-expanded="true"] {
+  border-color: var(--moss);
+  color: var(--moss);
+}
+
+[data-translated="true"] .book-text .reader-translate {
+  display: none;
+}
+
+.reader-translation {
+  display: grid;
+  gap: var(--gap-4);
+}
+
+.reader-translation p {
+  margin: 0;
+}
+
+.reader-translation button {
+  width: 100%;
+}
+
+.reader-translation progress {
+  width: 100%;
+  height: 6px;
   accent-color: var(--moss);
 }

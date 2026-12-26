@@ -2,6 +2,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
+import { onePage } from "./select";
 
 async function openPage(page: Page, device: Device, book: { css: string; body: string; language?: string }) {
   const { css, body, language = "en" } = book;
@@ -20,6 +21,7 @@ const pageOf = (page: Page, selector: string) =>
   });
 
 test("a chapter title with a page break is on the first page", async ({ page, device }) => {
+  await onePage(page);
   await openPage(page, await device({ signedIn: true }), {
     css: "h2 { page-break-before: always } .cut { page-break-after: always }",
     body: '<div class="cut"><a id="x"></a></div><hr class="cut"/><section><h2>One</h2><p>Text</p><h2 class="next">Two</h2></section>',
