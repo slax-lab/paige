@@ -543,6 +543,21 @@ export class Engine {
     return this.anchor < 0 ? undefined : this.place(this.anchor);
   }
 
+  /** The pictures on the current page cover at least a third of the window. */
+  hasLargePicture(): boolean {
+    const view = this.views.get(this.index);
+    if (!view || !this.paged) return false;
+    const frame = this.sheet.getBoundingClientRect();
+    let area = 0;
+    for (const picture of view.content.querySelectorAll("img, svg")) {
+      const { left, right, top, bottom } = picture.getBoundingClientRect();
+      const width = Math.min(right, frame.right) - Math.max(left, frame.left);
+      const height = Math.min(bottom, frame.bottom) - Math.max(top, frame.top);
+      area += Math.max(0, width) * Math.max(0, height);
+    }
+    return area * 3 >= frame.width * frame.height;
+  }
+
   /** The place of the first visible character. */
   place(start: number, end = start): Place | undefined {
     const view = this.views.get(this.index);

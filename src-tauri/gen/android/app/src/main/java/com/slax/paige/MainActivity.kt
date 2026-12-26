@@ -80,10 +80,21 @@ class MainActivity : TauriActivity() {
     receive(intent)
   }
 
-  /** src/shell.js and src/log/share.ts call this object. */
+  private val refreshBoox = Runnable { BooxScreen.refresh() }
+
+  /** src/shell.js, src/log/share.ts and src/reader/index.tsx call this object. */
   inner class Bridge {
     @JavascriptInterface
     fun shareText(name: String, text: String) = share(name, text)
+
+    @JavascriptInterface
+    fun refreshScreen() {
+      // The new page must be on the screen first. Fast page turns need only one refresh.
+      webView?.run {
+        removeCallbacks(refreshBoox)
+        postDelayed(refreshBoox, 250)
+      }
+    }
 
     /** `paper` is the background colour of the page, for example `#f6f8f4`. */
     @JavascriptInterface
