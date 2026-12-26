@@ -659,3 +659,26 @@ async fn a_late_seen_does_not_bring_back_a_deleted_translation() {
         assert_eq!(state(app, &book).await["status"], "off");
     }
 }
+
+#[tokio::test]
+async fn a_book_deleted_elsewhere_does_not_hide_the_other_notices() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let mut books = Vec::new();
+    for count in [1, 2] {
+        let book = import(&app, &long_book(count)).await;
+        begin(&app, &book, "0.xhtml").await;
+        wait(&app, &book, "done").await;
+        books.push(book);
+    }
+    let finished = async || call(&app, "translation.finished", json!({})).await;
+    assert_eq!(finished().await.as_array().unwrap().len(), 2);
+    // The other device did not know about the translation, so only the book goes away.
+    app.delete("book", &books[0]).unwrap();
+    let left = finished().await;
+    assert_eq!(
+        (left.as_array().unwrap().len(), &left[0]["bookId"]),
+        (1, &json!(books[1]))
+    );
+}

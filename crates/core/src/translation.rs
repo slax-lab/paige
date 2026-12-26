@@ -276,7 +276,11 @@ async fn finished(app: &App) -> Result<Vec<Finished>> {
             }
         };
         if is_done {
-            let title = library::book(app, &book_id)?.record.title;
+            // Another device can delete the book before it knows about the translation.
+            let Ok(book) = library::book(app, &book_id) else {
+                continue;
+            };
+            let title = book.record.title;
             list.push(Finished { book_id, title });
         }
     }
