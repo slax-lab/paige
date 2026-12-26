@@ -1,6 +1,7 @@
 import { resourceUrl } from "../api";
-import type { Place, UnitContent } from "../commands";
+import type { Place, TranslatedParagraph, UnitContent } from "../commands";
 import { locate, TextMap } from "./textMap";
+import { addTranslation, removeTranslations } from "./translation";
 import { isHanText, needsSpace, tune, typeset } from "./typeset";
 
 export type MarkStyle = "yellow" | "green" | "blue" | "pink" | "question" | "found" | "chosen";
@@ -67,6 +68,8 @@ export class UnitView {
   /** The marks of this chapter, with their positions in the text of this book file. */
   private marks: { mark: Mark; start: number; end: number }[] = [];
   private boxes = new Map<string, Box[]>();
+  /** The starts of the paragraphs that have their translation. */
+  private readonly translated = new Set<number>();
 
   constructor(
     readonly index: number,
@@ -122,6 +125,26 @@ export class UnitView {
     typeset(this.content, space);
     this.map = new TextMap(this.content);
     this.tune();
+  }
+
+  /**
+   * Adds the translations that are new, from an offset on. The map does not know their text, so all places stay the same.
+   * An empty list means that the user deleted the translation. Returns `false` if nothing changed.
+   */
+  translate(paragraphs: TranslatedParagraph[], from = 0): boolean {
+    const before = this.translated.size;
+    if (!paragraphs.length) {
+      this.translated.clear();
+      removeTranslations(this.content);
+      return before > 0;
+    }
+    for (const { place, text } of paragraphs) {
+      const { start, end } = locate(this.map.text, place);
+      if (end <= from || this.translated.has(start)) continue;
+      this.translated.add(start);
+      addTranslation(this.map.nodes[this.map.indexAt(start)], text);
+    }
+    return this.translated.size > before;
   }
 
   /** Measures the fonts again. */

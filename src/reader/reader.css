@@ -173,7 +173,7 @@
   max-width: 100%;
 }
 
-.reader-host:not([data-font="book"]) .book-text *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *) {
+.reader-host:not([data-font="book"]) .book-text *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *, x-translation) {
   font-family: inherit !important;
 }
 
@@ -1275,4 +1275,88 @@
   .reader-wide-only {
     display: none;
   }
+}
+
+/* ---- Translation ---- */
+
+.book-text x-translation {
+  display: none;
+  margin-top: 0.25em;
+  color: var(--muted);
+  font: 400 max(0.92em, 14px) / var(--book-line) var(--book-font);
+  letter-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: pre-line;
+}
+
+.book-text :is(h1, h2, h3, h4, h5, h6) x-translation {
+  font-size: 0.8em;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: inherit;
+}
+
+[data-translated="true"] .book-text x-translation,
+.book-text .reader-translate[aria-expanded="true"] + x-translation {
+  display: block;
+}
+
+.book-text .reader-translate {
+  position: relative;
+  display: inline-block;
+  min-height: 0;
+  margin: 0;
+  margin-inline-start: 0.5em;
+  padding: 0 0.25em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font: 400 11px / 1.4 var(--sans) !important;
+  text-indent: 0;
+  vertical-align: 0.1em;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* The text is not in the document, so a copy of the paragraph does not contain it. */
+.book-text .reader-translate::before {
+  content: "译";
+}
+
+/* A larger target for a finger. */
+.book-text .reader-translate::after {
+  content: "";
+  position: absolute;
+  inset: -12px -10px;
+}
+
+.book-text .reader-translate[aria-expanded="true"] {
+  border-color: var(--moss);
+  color: var(--moss);
+}
+
+[data-translated="true"] .book-text .reader-translate {
+  display: none;
+}
+
+.reader-translation {
+  display: grid;
+  gap: var(--gap-4);
+}
+
+.reader-translation p {
+  margin: 0;
+}
+
+.reader-translation button {
+  width: 100%;
+}
+
+.reader-translation progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--moss);
 }

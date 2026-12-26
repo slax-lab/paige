@@ -20,7 +20,18 @@ pub use import::{import, import_default};
 pub const ONLINE_COVER: &str = "paige-cover/";
 
 /// The records that belong to one book. `data.bookId` names the book.
-const PARTS: [&str; 6] = ["highlight", "bookmark", "qa", "attempt", "review", "chapter"];
+const PARTS: [&str; 7] = [
+    "highlight",
+    "bookmark",
+    "qa",
+    "attempt",
+    "review",
+    "chapter",
+    "translationPart",
+];
+
+/// The records with the ID of the book.
+const SINGLES: [&str; 4] = ["progress", "cover", "translation", "translationWork"];
 
 /// A copy of the `book` record, from the time when the user deleted the book and kept its records. It names the book
 /// for the notes and the questions. It counts only while there is no `book` record with the same ID.
@@ -427,7 +438,7 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
     for id in books {
         let book: Option<Value> = store.get("book", id)?;
         if *everything {
-            for kind in ["progress", "cover"] {
+            for kind in SINGLES {
                 if exists(kind, id) {
                     store.delete(kind, id)?;
                 }
@@ -436,15 +447,19 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
             store.delete(DELETED, id)?;
         } else if let Some(book) = &book {
             store.put(DELETED, id, book)?;
+            // The finished translation stays, but a new import does not send the book to a model again.
+            if exists("translation", id) {
+                store.delete("translation", id)?;
+            }
         }
         if let Some(book) = book {
             files.extend(book["file"].as_str().map(String::from));
             store.delete("book", id)?;
         }
     }
-    let mut kinds = vec![DELETED, "book"];
+    let mut kinds = vec![DELETED, "book", "translation"];
     if *everything {
-        kinds.extend(PARTS.into_iter().chain(["progress", "cover"]));
+        kinds.extend(PARTS.into_iter().chain(SINGLES));
     }
     app.changed(&kinds, false);
     files.iter().try_for_each(|file| remove_file(app, file))

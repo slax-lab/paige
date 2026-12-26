@@ -197,6 +197,27 @@ export interface Question {
   createdAt: number;
 }
 
+// ---- Translation ----
+
+/** `place` is the paragraph in the book. */
+export interface TranslatedParagraph {
+  place: Place;
+  text: string;
+}
+
+export interface TranslationState {
+  /** `false` for a book without Latin text, such as a Chinese book. */
+  available: boolean;
+  /** `waiting`: no computer works on it now. `done`: the whole book is ready. */
+  status: "off" | "waiting" | "working" | "failed" | "done";
+  /** The computer that works on it, or had the error. */
+  computer?: string;
+  errorCode?: string;
+  /** The parts of the whole book. */
+  done: number;
+  total: number;
+}
+
 // ---- Learning ----
 
 export interface Chapter {
@@ -372,6 +393,16 @@ export interface Commands {
 
   /** Looks up one English word in the dictionary of the app, without a network. `null` if it has no such word. */
   "dictionary.lookup": { args: { word: string }; result: DictionaryEntry | null };
+
+  "translation.state": { args: { bookId: string }; result: TranslationState };
+  /** The translated paragraphs of a unit, in the order of the book. */
+  "translation.unit": { args: { bookId: string; unit: string }; result: TranslatedParagraph[] };
+  /** Translates the whole book from a page on, or tries again after an error. A computer with an AI source sends the text of the book to it. */
+  "translation.start": { args: { bookId: string; here?: { unit: string; start: number } }; result: null };
+  /** Keeps the finished paragraphs. */
+  "translation.stop": { args: { bookId: string }; result: null };
+  /** Stops the work and deletes the translation on all devices. */
+  "translation.delete": { args: { bookId: string }; result: null };
 
   "learn.pack": { args: { bookId: string }; result: Pack | null };
   "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };

@@ -1357,3 +1357,117 @@ impl Unit {
         }
     }
 }
+
+/// The elements that can hold one paragraph. The same list as `PARAGRAPHS` in src/reader/translation.ts.
+const PARAGRAPHS: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "center",
+    "dd",
+    "div",
+    "dt",
+    "figcaption",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "li",
+    "nav",
+    "p",
+    "section",
+];
+
+/// The text of one element without another paragraph in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Paragraph {
+    /// UTF-16 offsets in the text of the unit, without the space at both ends.
+    pub start: u32,
+    pub end: u32,
+    /// Without footnote numbers. Only a line break of the book is a line feed.
+    pub text: String,
+}
+
+impl Unit {
+    /// Finds the paragraphs. Text next to another paragraph in the same element, tables and code are not included.
+    pub fn paragraphs(&self) -> Vec<Paragraph> {
+        enum Step {
+            Open(usize),
+            Close(bool, bool),
+        }
+        #[derive(Default)]
+        struct Open {
+            text: String,
+            range: Option<(u32, u32)>,
+            outer: bool,
+        }
+        let tree = parse_fragment(&self.html);
+        let mut found = Vec::new();
+        let mut open: Vec<Open> = Vec::new();
+        let (mut offset, mut hidden) = (0, 0);
+        let mut steps = vec![Step::Open(0)];
+        while let Some(step) = steps.pop() {
+            let node = match step {
+                Step::Open(node) => node,
+                Step::Close(paragraph, hides) => {
+                    hidden -= u32::from(hides);
+                    if paragraph
+                        && let Some(Open {
+                            text,
+                            range: Some((start, end)),
+                            outer: false,
+                        }) = open.pop()
+                    {
+                        let lines = text
+                            .split('\n')
+                            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "));
+                        let lines: Vec<String> = lines.filter(|line| !line.is_empty()).collect();
+                        let text = lines.join("\n");
+                        found.push(Paragraph { start, end, text });
+                    }
+                    continue;
+                }
+            };
+            if let Data::Text(text) = &tree.0[node].data {
+                let length = text.encode_utf16().count() as u32;
+                if let Some(open) = open.last_mut().filter(|_| hidden == 0 && !text.trim().is_empty()) {
+                    let units = |text: &str| text.encode_utf16().count() as u32;
+                    let start = offset + length - units(text.trim_start());
+                    let end = offset + units(text.trim_end());
+                    open.range = Some((open.range.map_or(start, |range| range.0), end));
+                }
+                if let Some(open) = open.last_mut().filter(|_| hidden == 0) {
+                    // A line feed in the file is only a space.
+                    open.text.push_str(&text.replace('\n', " "));
+                }
+                offset += length;
+                continue;
+            }
+            let name = tree.name(node).map_or("", |(name, _)| name);
+            let paragraph = PARAGRAPHS.contains(&name);
+            let hides = matches!(name, "sup" | "rt" | "rp" | "pre" | "svg" | "math");
+            if name == "br"
+                && let Some(open) = open.last_mut()
+            {
+                open.text.push('\n');
+            }
+            if (paragraph || name == "table")
+                && let Some(outer) = open.last_mut()
+            {
+                outer.outer = true;
+            }
+            if paragraph {
+                open.push(Open::default());
+            }
+            hidden += u32::from(hides);
+            steps.push(Step::Close(paragraph, hides));
+            steps.extend(tree.children(node).iter().rev().map(|child| Step::Open(*child)));
+        }
+        found
+    }
+}

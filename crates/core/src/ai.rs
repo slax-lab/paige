@@ -18,7 +18,7 @@ mod source;
 mod source_tests;
 
 pub use questions::{recover, watch};
-pub use source::answer_locally;
+pub use source::{answer_locally, translate_locally};
 
 /// What the AI module keeps in memory for one app.
 #[derive(Default)]
@@ -79,6 +79,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let Select { source, key } = args(value)?;
             source::select(app, source, key).await?;
             app.ai().running.wake.notify_one();
+            app.translation().wake.notify_one();
             reply(())
         }
         "deleteKey" => reply(source::delete_key(app, &args::<Id>(value)?.id).await?),

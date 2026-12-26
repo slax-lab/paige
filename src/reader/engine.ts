@@ -1,4 +1,4 @@
-import type { BookDetail, Place, UnitContent } from "../commands";
+import type { BookDetail, Place, TranslatedParagraph, UnitContent } from "../commands";
 import { BookPages } from "./bookPages";
 import { type PageLayout, pageLayout } from "./pageLayout";
 import { locate } from "./textMap";
@@ -30,6 +30,7 @@ interface Options {
   host: HTMLElement;
   detail: BookDetail;
   load: (unit: string) => Promise<UnitContent>;
+  translation: (unit: string) => Promise<TranslatedParagraph[]>;
   onMove: (position: Position) => void;
   onError: (error: unknown) => void;
 }
@@ -60,6 +61,10 @@ export class Engine {
   private size = 0;
   private margin = 0;
   private onePage = false;
+  /** All translations are visible. */
+  private translated = false;
+  /** Translations above the current page that arrived while the user read it, by chapter. */
+  private readonly late = new Map<UnitView, TranslatedParagraph[]>();
   private index = 0;
   private page = 0;
   /** The text that must stay visible when the layout changes. */
@@ -117,9 +122,12 @@ export class Engine {
     if (running) return running;
     const { detail, load } = this.options;
     const unit = detail.units[index]?.unit ?? "";
-    const promise = load(unit).then((content) => {
+    // The book opens without its translation if that cannot load.
+    const translation = this.options.translation(unit).catch(() => []);
+    const promise = Promise.all([load(unit), translation]).then(([content, paragraphs]) => {
       if (this.closed) throw new Error("the reader is closed");
       const view = new UnitView(index, unit, this.sheet, detail.book.id, detail.book.language, content, this.imageArrived);
+      view.translate(paragraphs);
       this.views.set(index, view);
       this.measure(view);
       view.setMarks(this.marks);
@@ -146,6 +154,7 @@ export class Engine {
     for (const [index, view] of this.views) {
       if (Math.abs(index - this.index) <= 1) continue;
       view.remove();
+      this.late.delete(view);
       this.views.delete(index);
     }
     for (const index of wanted) {
@@ -160,7 +169,11 @@ export class Engine {
 
   // ---- Layout ----
 
-  configure({ paged, onePage, size, margin }: { paged: boolean; onePage: boolean; size: number; margin: number }) {
+  configure(layout: { paged: boolean; onePage: boolean; size: number; margin: number; translated: boolean }) {
+    const { paged, onePage, size, margin, translated } = layout;
+    if (translated !== this.translated) this.addLate();
+    this.translated = translated;
+    this.options.host.dataset.translated = String(translated);
     this.paged = paged;
     this.onePage = onePage;
     this.size = size;
@@ -174,6 +187,30 @@ export class Engine {
     for (const view of this.views.values()) view.tune();
     this.relayout();
   };
+
+  /**
+   * Shows translations that arrived after the chapter. The text before the current page waits until the user goes there.
+   * Otherwise the page would move while the user reads it.
+   */
+  async refreshTranslation() {
+    for (const [index, view] of [...this.views]) {
+      const paragraphs = await this.options.translation(view.unit).catch(() => undefined);
+      if (!paragraphs || this.closed || this.views.get(index) !== view) continue;
+      this.reportTurn();
+      const above = index < this.index && !this.paged;
+      const from = above ? Number.POSITIVE_INFINITY : index === this.index ? Math.max(0, this.anchor) : 0;
+      this.late.set(view, paragraphs);
+      if (view.translate(paragraphs, from)) this.relayout();
+    }
+  }
+
+  /** Adds the translations that waited. The caller lays out the page again. */
+  private addLate(): boolean {
+    let changed = false;
+    for (const [view, paragraphs] of this.late) changed = view.translate(paragraphs) || changed;
+    this.late.clear();
+    return changed;
+  }
 
   relayout = () => {
     this.reportTurn();
@@ -198,7 +235,7 @@ export class Engine {
   /** The key uses the width of the text, because a panel often takes only the empty space next to it. */
   private countFor({ width: all, columns, side }: PageLayout, height: number): BookPages {
     const width = all - 2 * side * columns;
-    const key = [columns, width, height, this.size].join();
+    const key = [columns, width, height, this.size, this.translated].join();
     let count = this.layouts.get(key);
     if (!count) {
       const { detail } = this.options;
@@ -289,6 +326,7 @@ export class Engine {
       this.reportTurn();
       this.index = index;
       this.ready = true;
+      if (this.addLate()) for (const other of this.views.values()) this.measure(other);
       this.anchor = offset(view);
       this.show(this.anchor);
       this.report(reason);
@@ -311,6 +349,7 @@ export class Engine {
       return host.scrollTop !== from;
     }
     this.reportTurn();
+    if (step < 0 && this.addLate()) this.relayout();
     const current = this.views.get(this.index);
     if (!current) return false;
     const page = this.page + step;
@@ -427,6 +466,7 @@ export class Engine {
         for (const [index, view] of this.views) {
           if (index >= Math.min(first, this.index - 1) && index <= last) continue;
           view.remove();
+          this.late.delete(view);
           this.views.delete(index);
         }
       });
