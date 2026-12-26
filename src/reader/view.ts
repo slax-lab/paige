@@ -134,13 +134,15 @@ export class UnitView {
     this.releaseSheet();
   }
 
-  /** The page size is the width of the content box. */
+  /** `pages` counts screens. A screen is as wide as the content box, and it can show two pages next to each other. */
   measure(paged: boolean) {
     // Only a table that is too wide scrolls, because a table that scrolls cannot continue on the next page.
     for (const table of this.tables) table.classList.remove("reader-wide");
     if (this.tables.length) {
-      const { paddingLeft, paddingRight } = getComputedStyle(this.content);
-      const line = this.width - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
+      const { columnWidth, paddingLeft, paddingRight } = getComputedStyle(this.content);
+      const line = paged
+        ? Number.parseFloat(columnWidth)
+        : this.width - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight);
       // On pages, a long table has one box for each page.
       const wide = this.tables.filter((table) => (table.getClientRects()[0]?.width ?? 0) > line + 1);
       for (const table of wide) table.classList.add("reader-wide");

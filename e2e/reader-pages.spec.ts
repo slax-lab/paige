@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png } from "./epub";
+import { onePage } from "./select";
 
 // Content that continues on the next page. Chromium never ends the layout of a table in a column without a height,
 // so each of these tests also proves that the page still answers.
@@ -101,6 +102,7 @@ test("a footnote opens next to a chapter with a table", async ({ page, device })
 });
 
 test("the wheel scrolls a table that is wider and longer than the page", async ({ page, device }, info) => {
+  await onePage(page);
   test.skip(info.project.name === "phone", "phones have no wheel");
   await open(page, await device({ signedIn: true }), table(60, 24));
   // The table is as high as a page, so it starts on the next one.
