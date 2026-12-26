@@ -66,6 +66,20 @@ pub fn titled(title: &str) -> Vec<u8> {
     book_with(&format!("<dc:title>{title}</dc:title>"), "", &[("a.xhtml", chapter)])
 }
 
+/// A book with these chapters, for the tests of other modules. The files are `0.xhtml`, `1.xhtml` and so on.
+pub fn with_chapters(bodies: &[String]) -> Vec<u8> {
+    let files: Vec<(String, String)> = bodies
+        .iter()
+        .enumerate()
+        .map(|(index, body)| (format!("{index}.xhtml"), format!("<html><body>{body}</body></html>")))
+        .collect();
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_bytes()))
+        .collect();
+    book(&files)
+}
+
 fn app() -> (tempfile::TempDir, App) {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {

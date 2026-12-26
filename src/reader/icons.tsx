@@ -9,6 +9,7 @@ const paths = {
   layout: "M3 18l5-12 5 12M4.7 14h6.6M14.5 18l3-7 3 7M15.6 15.7h3.8",
   bookmark: "M7 4h10v16l-5-4-5 4z",
   returning: "M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-2",
+  translation: "M4 6h9M8.5 4v2M11 6c-.8 3.5-3.2 6.2-6.5 7.8M6 8.5c1 2.2 3 4 5.5 5M12.5 20l4-10 4 10M14 16.5h5",
   minus: "M6 12h12",
   plus: "M6 12h12M12 6v12",
 };

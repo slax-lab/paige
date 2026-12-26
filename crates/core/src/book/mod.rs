@@ -1,6 +1,7 @@
 //! Opens EPUB files for the reader: structure, clean chapters, resources and search.
 
 mod archive;
+mod chapters;
 mod css;
 mod html;
 mod package;
@@ -25,6 +26,8 @@ use crate::learn;
 use crate::library::{self, Book};
 use crate::store::now_ms;
 use crate::{App, Error, Place, Result};
+pub use chapters::{Chapter, letters, words};
+
 use archive::{Archive, MAX_RESOURCE, too_large};
 use html::{Slot, Style, Unit};
 use package::{FontCipher, Package, TocEntry};
@@ -207,6 +210,20 @@ pub async fn text(app: &App, book_id: &str, unit: &str) -> Result<String> {
     work(app, book_id, move |file| Ok(file.unit(&unit)?.text.clone())).await
 }
 
+/// Returns the chapters that a translation needs. A book without Latin text has none.
+pub async fn chapters(app: &App, book_id: &str) -> Result<Arc<Vec<Chapter>>> {
+    work(app, book_id, |file| {
+        let chapters = file.chapters.get_or_init(|| {
+            let units = file.package.spine.iter().zip(&file.units);
+            Arc::new(chapters::chapters(
+                units.map(|(path, unit)| (file.package.relative(path), unit)),
+            ))
+        });
+        Ok(chapters.clone())
+    })
+    .await
+}
+
 async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(run)
         .await
@@ -275,6 +292,8 @@ struct BookFile {
     sheets: Mutex<HashMap<String, Arc<css::Sheet>>>,
     images: Mutex<HashMap<String, Option<(usize, usize)>>>,
     vertical: OnceLock<bool>,
+    /// The text for a translation. Most books never need it.
+    chapters: OnceLock<Arc<Vec<Chapter>>>,
 }
 
 impl BookFile {
@@ -288,6 +307,7 @@ impl BookFile {
             sheets: Mutex::default(),
             images: Mutex::default(),
             vertical: OnceLock::new(),
+            chapters: OnceLock::new(),
         })
     }
 

@@ -20,7 +20,18 @@ pub use import::{import, import_default};
 pub const ONLINE_COVER: &str = "paige-cover/";
 
 /// The records that belong to one book. `data.bookId` names the book.
-const PARTS: [&str; 6] = ["highlight", "bookmark", "qa", "attempt", "review", "chapter"];
+const PARTS: [&str; 7] = [
+    "highlight",
+    "bookmark",
+    "qa",
+    "attempt",
+    "review",
+    "chapter",
+    "translationPart",
+];
+
+/// The records with the ID of the book.
+const SINGLES: [&str; 4] = ["progress", "cover", "translation", "translationWork"];
 
 /// The largest number of books that stay at the front of the shelf.
 const MAX_PINS: usize = 5;
@@ -402,14 +413,14 @@ fn delete(app: &App, ids: &[String]) -> Result<()> {
     let mut files = Vec::new();
     for id in books {
         files.extend(store.get::<BookRecord>("book", id).ok().flatten().map(|book| book.file));
-        for kind in ["progress", "cover"] {
+        for kind in SINGLES {
             if store.get::<Value>(kind, id)?.is_some() {
                 store.delete(kind, id)?;
             }
         }
         store.delete("book", id)?;
     }
-    let kinds: Vec<&str> = PARTS.into_iter().chain(["progress", "cover", "book"]).collect();
+    let kinds: Vec<&str> = PARTS.into_iter().chain(SINGLES).chain(["book"]).collect();
     app.changed(&kinds, false);
     files.iter().try_for_each(|file| remove_file(app, file))
 }
