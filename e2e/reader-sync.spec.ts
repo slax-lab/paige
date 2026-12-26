@@ -2,9 +2,10 @@ import type { Page } from "@playwright/test";
 import { type AccountServer, eventually, expect, pair, signIn, test } from "./accounts";
 import type { Device } from "./device";
 import { epub, importBook } from "./epub";
-import { select } from "./select";
+import { onePage, select } from "./select";
 
 test("an open book goes to the newer place of another device until the user moves", async ({ page, device, server }) => {
+  await onePage(page);
   const { computer, phone } = await pair(device, server);
   const body = Array.from({ length: 200 }, (_, index) => `<p>第${index}段。今天晚上，很好的月光。</p>`).join("");
   const id = await importBook(computer, epub({ title: "位置", chapters: { "a.xhtml": { title: "一", body } } }));

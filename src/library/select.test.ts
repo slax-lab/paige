@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Book, Bookmark, Highlight } from "../commands";
-import { coverColor, hasVerticalTitle, selectBooks, selectNotes } from "./select";
+import { coverColor, hasVerticalTitle, selectBooks, selectNotes, sorts } from "./select";
 
 const book = (id: string, more: Partial<Book> = {}): Book => ({
   id,
@@ -24,6 +24,18 @@ test("titles sort by pinyin and number, and unknown authors are last", () => {
   const books = [book("1", { title: "卷10" }), book("2", { title: "卷2" }), book("3", { title: "阿Q正传", author: "鲁迅" })];
   expect(ids(selectBooks(books, "all", "", "title"))).toBe("321");
   expect(ids(selectBooks(books, "all", "", "author"))[0]).toBe("3");
+});
+
+test("pinned books are first in each order, also in a group and in a search", () => {
+  const books = [
+    book("a", { openedAt: 9, groupId: "g" }),
+    book("b", { pinnedAt: 2, groupId: "g" }),
+    book("c", { pinnedAt: 3 }),
+  ];
+  for (const sort of sorts) expect(ids(selectBooks(books, "all", "", sort))).toBe("cba");
+  expect(ids(selectBooks(books, "g", "", "recent"))).toBe("ba");
+  const found = [book("x1"), book("x2", { pinnedAt: 1 }), book("y")];
+  expect(ids(selectBooks(found, "all", "x", "title"))).toBe("x2x1");
 });
 
 test("filters by group and by all words of the query", () => {

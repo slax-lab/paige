@@ -23,6 +23,8 @@ export interface Book {
   /** The content pack for this book. */
   packId?: string;
   addedAt: number;
+  /** The time when the user pinned the book. At most 5 books have it. */
+  pinnedAt?: number;
   /** The last reading on any device. `library.list` also counts an opening on this device. */
   openedAt?: number;
   /** From 0 to 1. */
@@ -290,7 +292,7 @@ export interface ShellState {
 
 export interface Commands {
   "library.list": { args: None; result: Book[] };
-  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null }; result: Book };
+  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null; pinned?: boolean }; result: Book };
   /** Keeps the progress, the notes, the questions and the learning records, unless `everything` is set. It also works for deleted books. */
   "library.delete": { args: { ids: string[]; everything?: boolean }; result: null };
   /** The deleted books that still have records. The import of the same file brings a book back. */

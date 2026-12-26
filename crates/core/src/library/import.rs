@@ -69,6 +69,8 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
             }
             let record = BookRecord {
                 added_at: now_ms(),
+                // A delete ends the pin. An old pin could also go above the limit.
+                pinned_at: None,
                 file: file.clone(),
                 pack_id: packs
                     .iter()

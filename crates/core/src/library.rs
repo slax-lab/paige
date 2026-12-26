@@ -26,6 +26,9 @@ const PARTS: [&str; 6] = ["highlight", "bookmark", "qa", "attempt", "review", "c
 /// for the notes and the questions. It counts only while there is no `book` record with the same ID.
 pub const DELETED: &str = "deletedBook";
 
+/// The largest number of books that stay at the front of the shelf.
+const MAX_PINS: usize = 5;
+
 /// The local value with the time of the last opening of each book on this device. It is not a part of the `progress`
 /// record: a look at a book must not replace the newer place of another device.
 const OPENED: &str = "openedBooks";
@@ -52,6 +55,9 @@ pub struct BookRecord {
     pub pack_id: Option<String>,
     #[serde(default)]
     pub added_at: u64,
+    /// The time when the user pinned the book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned_at: Option<u64>,
 }
 
 /// The fields of a `progress` record that the shelf shows.
@@ -102,6 +108,7 @@ struct Update {
     /// `Some(None)` takes the book out of its group.
     #[serde(default, deserialize_with = "present")]
     group_id: Option<Option<String>>,
+    pinned: Option<bool>,
 }
 
 fn present<'de, D: Deserializer<'de>>(value: D) -> std::result::Result<Option<Option<String>>, D::Error> {
@@ -164,12 +171,13 @@ fn list(app: &App) -> Result<Vec<Book>> {
         .collect();
     let mut opened: HashMap<String, u64> = store.local(OPENED)?.unwrap_or_default();
     let books = store.list::<BookRecord>("book")?;
+    let pins = pins(&books);
     Ok(books
         .into_iter()
         .map(|(id, record)| {
             let progress = progress.remove(&id);
             let opened = opened.remove(&id);
-            let mut book = to_book(app, id, record, progress, &groups);
+            let mut book = to_book(app, id, record, progress, &groups, &pins);
             book.opened_at = book.opened_at.max(opened);
             book
         })
@@ -186,6 +194,17 @@ fn deleted(app: &App) -> Result<Vec<Value>> {
         .filter(|(id, _)| !books.contains(id))
         .map(|(id, book)| json!({ "id": id, "title": book.title, "author": book.author }))
         .collect())
+}
+
+/// The pinned books, the newest pin first. Devices that were offline can together pin more books than the limit.
+/// All devices then select the same ones.
+fn pins(books: &[(String, BookRecord)]) -> Vec<String> {
+    let mut pins: Vec<(u64, &String)> = books
+        .iter()
+        .filter_map(|(id, book)| Some((book.pinned_at?, id)))
+        .collect();
+    pins.sort_by(|a, b| b.cmp(a));
+    pins.into_iter().take(MAX_PINS).map(|(_, id)| id.clone()).collect()
 }
 
 /// Moves a book to the front of the shelf of this device.
@@ -212,7 +231,8 @@ pub fn book(app: &App, id: &str) -> Result<Book> {
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    Ok(to_book(app, id.into(), record, progress, &groups))
+    let pins = pins(&store.list("book")?);
+    Ok(to_book(app, id.into(), record, progress, &groups, &pins))
 }
 
 /// The path of the EPUB file of a book. The file is missing while it is still on another device.
@@ -230,10 +250,12 @@ fn to_book(
     mut record: BookRecord,
     progress: Option<ProgressRecord>,
     groups: &HashSet<String>,
+    pins: &[String],
 ) -> Book {
     let ready = file_path(app, &record.file).is_ok_and(|path| path.is_file());
     // Another device can delete the group and not know about this book.
     record.group_id = record.group_id.filter(|group| groups.contains(group));
+    record.pinned_at = record.pinned_at.filter(|_| pins.contains(&id));
     record.cover = record.cover.filter(|cover| ready || cover.starts_with(ONLINE_COVER));
     let (progress, opened_at) = progress.map_or((0.0, None), |found| (found.progress, found.opened_at));
     Book {
@@ -269,6 +291,11 @@ fn update(app: &App, update: Update) -> Result<Value> {
     {
         return Err(Error::not_found("the group"));
     }
+    // Two changes at the same time must not go above the limit together.
+    let _books = app.lock_books();
+    if let Some(pinned) = update.pinned {
+        prepare_pin(app, &update.id, pinned)?;
+    }
     edit(app, &update.id, |book| {
         if let Some(title) = title {
             book.title = title;
@@ -282,7 +309,30 @@ fn update(app: &App, update: Update) -> Result<Value> {
         if let Some(group) = update.group_id {
             book.group_id = group;
         }
+        if let Some(pinned) = update.pinned {
+            // A pinned book keeps its position.
+            book.pinned_at = pinned.then(|| book.pinned_at.unwrap_or_else(now_ms));
+        }
     })
+}
+
+/// Checks the limit, and removes the pins above it. Without that, a hidden pin comes back when the user removes another one.
+fn prepare_pin(app: &App, id: &str, pinned: bool) -> Result<()> {
+    let books = app.store()?.list::<BookRecord>("book")?;
+    if !books.iter().any(|(other, _)| other == id) {
+        return Err(Error::not_found("the book"));
+    }
+    let pins = pins(&books);
+    if pinned && pins.len() >= MAX_PINS && !pins.iter().any(|pin| pin == id) {
+        return Err(Error::new("tooManyPins", "the largest number of books is pinned"));
+    }
+    for (other, mut book) in books {
+        if book.pinned_at.is_some() && !pins.contains(&other) {
+            book.pinned_at = None;
+            app.put("book", &other, &book)?;
+        }
+    }
+    Ok(())
 }
 
 /// What an online service knows about a book.

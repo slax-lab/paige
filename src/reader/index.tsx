@@ -231,7 +231,8 @@ function OpenBook(props: {
   }, [detail, loadUnit]);
 
   useEffect(() => {
-    engine.current?.configure({ paged: settings.mode === "paged", size: settings.size, margin: settings.margin });
+    const { mode, pages, size, margin } = settings;
+    engine.current?.configure({ paged: mode === "paged", onePage: pages === "one", size, margin });
   }, [settings, detail, loadUnit]);
 
   useEffect(() => {
@@ -804,7 +805,8 @@ function OpenBook(props: {
             ["--book-line" as string]: settings.lineHeight,
             ["--book-font" as string]: fonts[settings.font][0],
             ["--book-font-latin" as string]: fonts[settings.font][1],
-            ["--book-align" as string]: settings.justify ? "justify" : "start",
+            ["--book-align" as string]: settings.align === "start" ? "start" : "justify",
+            ["--book-align-latin" as string]: settings.align === "justify" ? "justify" : "start",
           }}
           onPointerDown={() => {
             pressed.current = true;

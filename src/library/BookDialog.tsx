@@ -28,6 +28,7 @@ function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
   const [author, setAuthor] = useState(book.author);
   const [description, setDescription] = useState(book.description ?? "");
   const [groupId, setGroupId] = useState(book.groupId ?? "");
+  const [pinned, setPinned] = useState(book.pinnedAt !== undefined);
   const [found, setFound] = useState<BookInfo[]>();
   const [info, setInfo] = useState<BookInfo>();
   const { busy, error, run } = useAction();
@@ -35,7 +36,15 @@ function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
   const save = (event: FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      await call("library.update", { id: book.id, title, author, description, groupId: groupId || null });
+      await call("library.update", {
+        id: book.id,
+        title,
+        author,
+        description,
+        groupId: groupId || null,
+        // Only a change counts, because another device can change the pins while this is open.
+        pinned: pinned === (book.pinnedAt !== undefined) ? undefined : pinned,
+      });
       onClose();
     });
   };
@@ -121,6 +130,10 @@ function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
                 </select>
               </label>
             )}
+            <label className="library-checkbox">
+              <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} />
+              {text.pin}
+            </label>
           </div>
         </div>
         <label>

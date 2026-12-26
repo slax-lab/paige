@@ -322,11 +322,16 @@ export function LayoutPanel() {
         onSelect={(font) => changeSettings({ font })}
       />
       <Choice label={text.mode} value={settings.mode} options={text.modes} onSelect={(mode) => changeSettings({ mode })} />
+      {settings.mode === "paged" && (
+        <div className="reader-wide-only">
+          <Choice label={text.pages} value={settings.pages} options={text.pageChoices} onSelect={(pages) => changeSettings({ pages })} />
+        </div>
+      )}
       <label className="reader-check">
         <input
           type="checkbox"
-          checked={settings.justify}
-          onChange={(event) => changeSettings({ justify: event.target.checked })}
+          checked={settings.align === "justify" || (settings.align === "auto" && chinese)}
+          onChange={(event) => changeSettings({ align: event.target.checked ? "justify" : "start" })}
         />
         {text.justify}
       </label>

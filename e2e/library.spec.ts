@@ -238,6 +238,42 @@ test("changes the information of a book", async ({ page, device }) => {
   await expect(page.locator(".library-book-author")).toHaveText("鲁迅");
 });
 
+test("pins at most five books to the front of the shelf", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  for (const title of ["1", "2", "3", "4", "5", "6"]) await add(phone, `书${title}`);
+  await page.goto(phone.url);
+  await page.getByLabel("排序").selectOption({ label: "书名" });
+  await expect(books(page)).toHaveText(["书1", "书2", "书3", "书4", "书5", "书6"]);
+  const dialog = page.getByRole("dialog");
+  const change = async (title: string, button: string) => {
+    await page.getByRole("button", { name: `“${title}”的详细信息` }).click();
+    await dialog.getByLabel("置顶").click();
+    await dialog.getByRole("button", { name: button }).click();
+  };
+  const marks = page.getByRole("img", { name: "已置顶" });
+
+  await change("书6", "取消");
+  await expect(dialog).toHaveCount(0);
+  await expect(marks).toHaveCount(0);
+  for (const title of ["书6", "书5", "书4", "书3", "书2"]) {
+    await change(title, "保存");
+    await expect(dialog).toHaveCount(0);
+    await expect(books(page).first()).toHaveText(title);
+  }
+  await expect(marks).toHaveCount(5);
+
+  await change("书1", "保存");
+  await expect(dialog.getByRole("alert")).toHaveText("已经置顶 5 本书。请先取消一本的置顶。");
+  await dialog.getByRole("button", { name: "取消" }).click();
+  await expect(books(page)).toHaveText(["书2", "书3", "书4", "书5", "书6", "书1"]);
+
+  await change("书2", "保存");
+  await expect(books(page)).toHaveText(["书3", "书4", "书5", "书6", "书1", "书2"]);
+  await change("书1", "保存");
+  await expect(books(page).first()).toHaveText("书1");
+  await expect(marks).toHaveCount(5);
+});
+
 test("the button for the details is on the line of the title", async ({ page, device }, { project }) => {
   const phone = await device({ signedIn: true });
   await add(phone, "短", "鲁迅");

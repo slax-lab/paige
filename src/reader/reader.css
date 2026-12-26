@@ -70,13 +70,23 @@
   width: var(--page-width);
 }
 
-[data-mode="paged"] > .reader-unit {
+/* Two pages in a very wide window stay together in the middle. The pages before and after them must not show at the sides. */
+[data-mode="paged"] > .reader-sheet {
+  position: absolute;
+  inset: 0;
+  width: var(--page-width);
+  margin-inline: auto;
+  overflow: hidden;
+  overflow: clip;
+}
+
+[data-mode="paged"] .reader-unit {
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
 }
 
-.moving > .reader-unit {
+.moving .reader-unit {
   transition: transform 200ms ease-out;
 }
 
@@ -99,6 +109,7 @@
 }
 
 .book-text[data-script="latin"] {
+  --book-align: var(--book-align-latin);
   font-family: var(--book-font-latin);
   /* Without a Latin font of the list, a Chinese font draws the text. Its quotation marks are as wide as a Chinese character. */
   font-variant-east-asian: proportional-width;
@@ -110,25 +121,30 @@
 [data-mode="paged"] .book-text {
   height: max(var(--page-height, 100vh), calc(var(--reader-top) + var(--reader-bottom) + 6em));
   padding-block: var(--reader-top) var(--reader-bottom);
-  column-width: calc(var(--page-width) - 2 * var(--page-margin));
+  column-width: calc(var(--page-width) / var(--page-columns, 1) - 2 * var(--page-margin));
   column-gap: calc(2 * var(--page-margin));
   column-fill: auto;
+}
+
+/* A cover stands in the middle of the window and not on the left page. */
+[data-mode="paged"] .book-text.reader-picture {
+  column-width: calc(var(--page-width) - 2 * var(--page-margin));
 }
 
 [data-mode="scroll"] .book-text {
   padding-block: calc(var(--book-size) * 2);
 }
 
-[data-mode="scroll"] > .reader-unit:first-child .book-text {
+[data-mode="scroll"] .reader-unit:first-child .book-text {
   padding-top: var(--reader-top);
 }
 
 /* The start of a short chapter can reach the top of the window only if there is enough space below it. */
-[data-mode="scroll"] > .reader-unit:last-child {
+[data-mode="scroll"] .reader-unit:last-child {
   min-height: var(--page-height);
 }
 
-[data-mode="scroll"] > .reader-unit:last-child .book-text {
+[data-mode="scroll"] .reader-unit:last-child .book-text {
   padding-bottom: calc(var(--reader-bottom) + 20vh);
 }
 
@@ -1252,4 +1268,11 @@
   min-height: 20px;
   height: 20px;
   accent-color: var(--moss);
+}
+
+/* A phone never shows two pages. */
+@media (max-width: 719px) {
+  .reader-wide-only {
+    display: none;
+  }
 }
