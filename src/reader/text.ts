@@ -57,6 +57,8 @@ export const texts = {
     justify: "两端对齐",
     mode: "翻页方式",
     modes: { paged: "左右翻页", scroll: "上下滚动" },
+    pages: "宽窗口",
+    pageChoices: { auto: "自动双页", one: "始终单页" },
     failed: "操作没有成功，请再试一次。",
     continueNote: "继续写批注",
     /** The name of the chapter goes between the two parts. */
@@ -123,6 +125,8 @@ export const texts = {
     justify: "Justify text",
     mode: "Page turning",
     modes: { paged: "Pages", scroll: "Scroll" },
+    pages: "Wide window",
+    pageChoices: { auto: "Two pages", one: "One page" },
     failed: "That did not work. Please try again.",
     continueNote: "Continue your note",
     elsewhere: ["Go to ", ", from your other device"],

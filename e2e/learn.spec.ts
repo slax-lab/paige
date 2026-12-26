@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { BookLearning, Pack } from "../src/commands";
 import { type Device, expect, test } from "./device";
+import { onePage } from "./select";
 
 const packs = "tests/fixtures/packs";
 const HOUR = 60 * 60 * 1000;
@@ -140,6 +141,7 @@ test("a shelf without packs has a quiet learning page", async ({ page, device })
 });
 
 test("the recap waits before a chapter, the ideas and the exercises wait after it", async ({ page, device }) => {
+  await onePage(page);
   const here = await device({ signedIn: true, packs: "packs" });
   const { bookId, pack } = await start(here);
   const [chapter, after] = pack.chapters.slice(5, 7);

@@ -14,3 +14,8 @@ export async function select(page: Page, text: string) {
     throw new Error(`${wanted} is not on the page`);
   }, text);
 }
+
+/** Makes the window of a computer a little narrower, so it shows one page and not two next to each other. */
+export async function onePage(page: Page) {
+  if (page.viewportSize()?.width === 1280) await page.setViewportSize({ width: 1200, height: 720 });
+}

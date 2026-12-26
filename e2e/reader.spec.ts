@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png, sampleBook } from "./epub";
-import { select } from "./select";
+import { onePage, select } from "./select";
 
 /** Opens a book and waits for its text. */
 async function openBook(page: Page, device: Device, title: string | RegExp = /呐喊/) {
@@ -782,6 +782,7 @@ test("the way back stays for some pages in scroll mode", async ({ page, device }
 });
 
 test("the volume keys turn no page while something is open over the text", async ({ page, device }) => {
+  await onePage(page);
   const one = await device({ signedIn: true });
   const field = await writeNote(page, one);
   const volume = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("paige:volume", { detail: "down" })));
