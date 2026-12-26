@@ -327,3 +327,139 @@ test("the app opens without the account server", async ({ page, device, server }
   expect(await deviceId(here)).toBeTruthy();
   await eventually(async () => (await here.call<{ offline: boolean }>("account.state")).offline).toBe(false);
 });
+
+test("the transfer guide uses the current account and counts local files", async ({ page, device, server }) => {
+  const phone = await device({ phone: true });
+  await signIn(phone, server);
+  await page.goto(phone.url);
+  await openSettings(page);
+  const toggle = page.getByRole("button", { name: "添加设备与换机" });
+  const guide = page.getByRole("region", { name: "添加设备与换机" });
+  await toggle.click();
+  await expect(guide).toContainText(EMAIL);
+  await expect(guide).toContainText("无需批准");
+  await expect(guide).toContainText("本机书架暂无书");
+  await toggle.click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.locator(".account-devices li")).toHaveCount(1);
+
+  await page.route("**/library.list", (route) => route.fulfill({ status: 400, json: { code: "storage" } }), { times: 1 });
+  await toggle.click();
+  await expect(guide.getByRole("alert")).toBeVisible();
+  await guide.getByRole("button", { name: "重试" }).click();
+  await expect(guide).toContainText("本机书架暂无书");
+  const other = await device({ phone: true });
+  await signIn(other, server);
+  await addBook(other, "新设备上的书");
+  await expect(guide).toContainText("本机已有 1 / 1 本书的文件", { timeout: 15_000 });
+  await expect(row(page, "Test phone")).toHaveCount(2);
+});
+
+test("the comparison code identifies the correct phone when names are the same", async ({ page, context, device, server }) => {
+  const computer = await device();
+  await signIn(computer, server);
+  await page.goto(computer.url);
+  await openSettings(page);
+  await page.getByRole("button", { name: "添加设备与换机" }).click();
+  await expect(page.getByRole("region", { name: "添加设备与换机" })).toContainText("Test computer");
+  const first = await device({ phone: true });
+  await signIn(first, server);
+  await prompt(page).getByRole("button", { name: "以后再说" }).click();
+  const second = await device({ phone: true });
+  await signIn(second, server);
+  const phonePage = await context.newPage();
+  await phonePage.goto(second.url);
+  const waiting = phonePage.getByRole("complementary", { name: "等待批准" });
+  await expect(waiting).toContainText("Test computer");
+  const code = await waiting.locator("code").innerText();
+  expect(code).toMatch(/^[A-F0-9]{4} [A-F0-9]{4}$/);
+  await expect(prompt(page).locator("code")).toHaveText(code);
+  await prompt(page).getByRole("button", { name: "以后再说" }).click();
+  await waiting.getByRole("button", { name: "知道了" }).click();
+  await openSettings(phonePage);
+  await expect(row(phonePage, "Test phone")).toContainText(code);
+  await expect(phonePage.getByRole("button", { name: "添加设备与换机" })).toHaveCount(0);
+  const phones = row(page, "Test phone");
+  await expect(phones).toHaveCount(2);
+  const target = phones.filter({ hasText: code });
+  const approve = target.getByRole("button", { name: /批准/ });
+  await expect(approve).toHaveAccessibleDescription(new RegExp(code));
+  await page.route("**/account.approve", (route) => route.fulfill({ status: 400, json: { code: "network" } }), { times: 1 });
+  await approve.click();
+  await expect(page.getByRole("alert")).toContainText("连不上账号服务");
+  await approve.click();
+  await expect(phonePage.getByRole("button", { name: "添加设备与换机" })).toBeVisible();
+  await expect(target).toHaveCount(0);
+  expect(await first.call("account.state")).toMatchObject({ approved: false });
+  expect(await second.call("account.state")).toMatchObject({ approved: true });
+});
+
+test("a held approval key cannot approve the next device", async ({ page, device, server }) => {
+  const computer = await device();
+  await signIn(computer, server);
+  const first = await device({ phone: true });
+  const second = await device({ phone: true });
+  await signIn(first, server);
+  await page.goto(computer.url);
+  const code = prompt(page).locator("code");
+  const firstCode = await code.innerText();
+  await signIn(second, server);
+  const approve = prompt(page).getByRole("button", { name: "批准" });
+  await approve.focus();
+  await page.keyboard.down("Space");
+  await first.call("account.signOut");
+  await expect(code).not.toHaveText(firstCode);
+  await expect(approve).toBeVisible();
+  await page.keyboard.up("Space");
+  await expect(approve).not.toBeFocused();
+  await expect(prompt(page)).toBeVisible();
+  expect(await second.call("account.state")).toMatchObject({ approved: false });
+  await approve.click();
+  await expect(prompt(page)).toHaveCount(0);
+});
+
+for (const action of ["the prompt", "settings", "a retry"]) {
+  test(`a second click cannot approve another phone in ${action}`, async ({ page, device, server }) => {
+    const settings = action !== "the prompt";
+    const retry = action === "a retry";
+    const computer = await device();
+    await signIn(computer, server);
+    const first = await device({ phone: true });
+    const second = await device({ phone: true });
+    await signIn(first, server);
+    await signIn(second, server);
+    if (retry || test.info().project.name === "phone") await page.setViewportSize({ width: 320, height: 640 });
+    if (retry) await page.addInitScript(() => localStorage.setItem("language", "en"));
+    await page.goto(computer.url);
+    if (settings) {
+      const later = page.getByRole("alert").getByRole("button", { name: retry ? "Not now" : "以后再说" });
+      await later.click();
+      await later.click();
+      await page.getByRole("button", { name: retry ? "Settings" : "设置", exact: true }).click();
+    }
+    const target = settings ? row(page, "Test phone") : prompt(page);
+    const approve = target.getByRole("button", { name: /批准|Approve/ }).first();
+    if (retry) {
+      await page.route("**/account.approve", (route) => route.fulfill({ status: 400, json: { code: "network" } }), { times: 1 });
+      await approve.click();
+      await expect(page.getByRole("alert")).toContainText("network");
+    }
+    await approve.scrollIntoViewIfNeeded();
+    const box = (await approve.boundingBox())!;
+    const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const firstCode = await target.locator("code").first().innerText();
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/account.approve")) requests.push(request.postDataJSON().deviceId);
+    });
+    await click();
+    await eventually(async () => (await first.call<{ approved: boolean }>("account.state")).approved).toBe(true);
+    await expect(page.getByText(firstCode, { exact: true })).toHaveCount(0);
+    await click();
+    expect(requests).toEqual([await deviceId(first)]);
+    expect(await second.call("account.state")).toMatchObject({ approved: false });
+    if (!settings) await page.getByRole("button", { name: "查看下一个请求" }).click();
+    await approve.click();
+    await eventually(async () => (await second.call<{ approved: boolean }>("account.state")).approved).toBe(true);
+  });
+}

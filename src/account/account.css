@@ -110,17 +110,23 @@
   border-bottom: var(--border) solid var(--line);
 }
 
-.account-devices li > div {
+.account-device-info {
   display: grid;
-  flex: 1 1 200px;
+  flex: 1 1 150px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.account-devices .account-actions {
+  margin-left: auto;
 }
 
 /* It stays above every page, also above a book. */
 .account-notice {
   position: fixed;
   z-index: 20;
+  max-height: calc(100dvh - var(--touch) - 2 * var(--gap-5) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
   right: calc(var(--gap-4) + env(safe-area-inset-right));
   bottom: calc(var(--gap-4) + env(safe-area-inset-bottom));
   display: grid;
@@ -134,9 +140,68 @@
   box-shadow: var(--shadow);
 }
 
+/* Keep the next request away from the previous approval button. */
+.account-next-request {
+  justify-self: start;
+}
+
 /* The bar of the app is at the bottom of a narrow window. */
 @media (max-width: 719px) {
   .account-notice {
     bottom: calc(var(--touch) + var(--gap-5) + env(safe-area-inset-bottom));
   }
+}
+
+.account-device-heading {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+}
+
+.account-guide {
+  width: 100%;
+  padding: var(--gap-4);
+  background: var(--panel);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.account-guide ol {
+  display: grid;
+  gap: var(--gap-3);
+  margin: 0 0 var(--gap-3);
+  padding-left: var(--gap-5);
+}
+
+.account-guide li::marker,
+.account-files {
+  color: var(--moss);
+  font-weight: 600;
+}
+
+.account-guide > p {
+  border-top: var(--border) solid var(--line);
+  padding-top: var(--gap-3);
+}
+
+.account-device-code {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap-2);
+  color: var(--moss);
+  font-size: var(--text-small);
+}
+
+.account-device-code code {
+  padding: var(--gap-1) var(--gap-2);
+  background: var(--moss-soft);
+  border-radius: var(--radius);
+  font-size: var(--text-large);
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
