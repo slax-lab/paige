@@ -5,7 +5,7 @@ use std::io::Write;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{BookRecord, book, file_path};
+use super::{BookRecord, DELETED, book, file_path};
 use crate::app::reply;
 use crate::store::now_ms;
 use crate::{App, Error, Result, learn};
@@ -45,7 +45,9 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
             save(&path, &bytes)?;
         }
         if store.get::<BookRecord>("book", id)?.is_none() {
-            let record = BookRecord {
+            // A deleted book comes back with the title, the group and the cover that the user gave it.
+            let known: Option<BookRecord> = store.get(DELETED, id).unwrap_or_default();
+            let details = known.unwrap_or_else(|| BookRecord {
                 title: if metadata.title.is_empty() {
                     title
                 } else {
@@ -55,13 +57,16 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
                 language: metadata.language,
                 description: metadata.description,
                 cover: metadata.cover,
+                ..BookRecord::default()
+            });
+            let record = BookRecord {
                 added_at: now_ms(),
                 file: file.clone(),
                 pack_id: packs
                     .iter()
                     .find(|bundle| bundle.book_id == id)
                     .map(|bundle| bundle.pack.id.clone()),
-                ..BookRecord::default()
+                ..details
             };
             if !default {
                 app.put("book", id, &record)?;

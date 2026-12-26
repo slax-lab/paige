@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { call } from "../api";
-import type { Book, Group } from "../commands";
+import type { Book, DeletedBook, Group } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import { errorText, texts } from "./text";
@@ -66,25 +66,54 @@ export function ConfirmDialog(props: {
 
 export function DeleteBooks({ books, onClose, onDone }: { books: Book[]; onClose: () => void; onDone: () => void }) {
   const text = useText(texts);
+  const [everything, setEverything] = useState(false);
   return (
     <ConfirmDialog
       title={text.deleteTitle(books.length, books[0].title)}
-      action={text.deleteConfirm}
+      action={everything ? text.deleteConfirm : text.delete}
       onClose={onClose}
       onConfirm={async () => {
-        await call("library.delete", { ids: books.map(({ id }) => id) });
+        await call("library.delete", { ids: books.map(({ id }) => id), everything });
         onDone();
       }}
     >
       {books.length > 1 && <p className="library-delete-names">{books.map(({ title }) => title).join(" · ")}</p>}
       <p>{text.deleteText}</p>
-      <ul className="library-delete-items">
-        {text.deleteItems.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-      <p>{text.deleteEverywhere}</p>
+      <p>{text.deleteKept}</p>
+      <RecordList />
+      <p className="muted">{text.deleteReturn}</p>
+      <label className="library-checkbox">
+        <input type="checkbox" checked={everything} onChange={(event) => setEverything(event.target.checked)} />
+        {text.deleteEverything}
+      </label>
     </ConfirmDialog>
+  );
+}
+
+/** Deletes what a deleted book left. */
+export function DeleteRecords({ book, onClose }: { book: DeletedBook; onClose: () => void }) {
+  const text = useText(texts);
+  return (
+    <ConfirmDialog
+      title={text.deleteRecordsTitle(book.title)}
+      action={text.deleteConfirm}
+      onClose={onClose}
+      onConfirm={() => call("library.delete", { ids: [book.id], everything: true })}
+    >
+      <p>{text.deleteRecordsText}</p>
+      <RecordList />
+    </ConfirmDialog>
+  );
+}
+
+function RecordList() {
+  const text = useText(texts);
+  return (
+    <ul className="library-delete-items">
+      {text.recordItems.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ul>
   );
 }
 

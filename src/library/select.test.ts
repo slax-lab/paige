@@ -34,7 +34,7 @@ test("filters by group and by all words of the query", () => {
   expect(ids(selectBooks(books, "all", "doyle moon", "title"))).toBe("");
 });
 
-test("notes are grouped by book, newest first, without the notes of deleted books", () => {
+test("notes are grouped by book, newest first, without the notes of unknown books", () => {
   const highlight = (id: string, bookId: string, createdAt: number, note = ""): Highlight => ({
     id,
     bookId,

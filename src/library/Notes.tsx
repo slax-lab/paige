@@ -3,23 +3,30 @@ import { call } from "../api";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
-import { selectNotes } from "./select";
+import { DeleteRecords } from "./dialogs";
+import { type Note, type NotedBook, selectNotes } from "./select";
 import { errorText, texts } from "./text";
 
 const pageSize = 200;
 
 const loadNotes = async () => {
-  const [books, notes] = await Promise.all([call("library.list"), call("notes.list", {})]);
+  const [shelf, deleted, notes] = await Promise.all([
+    call("library.list"),
+    call("library.deleted"),
+    call("notes.list", {}),
+  ]);
+  const books: NotedBook[] = [...shelf, ...deleted.map((book) => ({ ...book, deleted: true }))];
   return { books, notes };
 };
 
 export function Notes({ onOpen }: { onOpen: OpenBook }) {
   const text = useText(texts);
   const language = useLanguage();
-  const { data, error, reload } = useData(loadNotes, ["book", "highlight", "bookmark"]);
+  const { data, error, reload } = useData(loadNotes, ["book", "deletedBook", "highlight", "bookmark"]);
   const [bookId, setBookId] = useState("");
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(pageSize);
+  const [deleting, setDeleting] = useState<NotedBook>();
   const date = useMemo(
     () => new Intl.DateTimeFormat(language === "zh" ? "zh-CN" : "en", { year: "numeric", month: "short", day: "numeric" }),
     [language],
@@ -47,7 +54,7 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
     );
   }
 
-  // The filter can point to a book that another device deleted.
+  // The filter can point to a book whose notes are gone.
   const known = all.some(({ book }) => book.id === bookId) ? bookId : "";
   const found = selectNotes(data.books, data.notes, known, query);
   let left = limit;
@@ -84,25 +91,31 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
           <h2>
             {book.title} <span className="small muted">{text.noteCount(count)}</span>
           </h2>
+          {book.deleted && (
+            <div className="library-notes-deleted">
+              <p className="small muted">{text.bookDeleted}</p>
+              <button type="button" className="plain danger" onClick={() => setDeleting(book)}>
+                {text.deleteRecords}
+              </button>
+            </div>
+          )}
           <ul>
             {notes.map((note) => (
               <li key={note.kind + note.id}>
-                <button
-                  type="button"
-                  className="library-note"
-                  data-color={note.kind === "highlight" ? note.color : "bookmark"}
-                  onClick={() => onOpen(book.id, note.place)}
-                >
-                  {note.kind === "bookmark" && (
-                    <span className="small muted">
-                      {text.bookmark}
-                      {note.title && ` · ${note.title}`}
-                    </span>
-                  )}
-                  <q>{note.place.quote}</q>
-                  {note.kind === "highlight" && note.note && <span className="library-note-text">{note.note}</span>}
-                  <span className="small muted">{date.format(note.createdAt)}</span>
-                </button>
+                {book.deleted ? (
+                  <div className="library-note" data-color={colorOf(note)}>
+                    <NoteText note={note} date={date} />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="library-note"
+                    data-color={colorOf(note)}
+                    onClick={() => onOpen(book.id, note.place)}
+                  >
+                    <NoteText note={note} date={date} />
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -113,6 +126,26 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
           {text.more}
         </button>
       )}
+      {deleting && <DeleteRecords book={deleting} onClose={() => setDeleting(undefined)} />}
+    </>
+  );
+}
+
+const colorOf = (note: Note) => (note.kind === "highlight" ? note.color : "bookmark");
+
+function NoteText({ note, date }: { note: Note; date: Intl.DateTimeFormat }) {
+  const text = useText(texts);
+  return (
+    <>
+      {note.kind === "bookmark" && (
+        <span className="small muted">
+          {text.bookmark}
+          {note.title && ` · ${note.title}`}
+        </span>
+      )}
+      <q>{note.place.quote}</q>
+      {note.kind === "highlight" && note.note && <span className="library-note-text">{note.note}</span>}
+      <span className="small muted">{date.format(note.createdAt)}</span>
     </>
   );
 }

@@ -137,7 +137,7 @@ test("searches, sorts and groups books", async ({ page, device }) => {
   await expect(books(page)).toHaveCount(3);
 });
 
-test("deletes books only after a confirmation that names the loss", async ({ page, device }) => {
+test("deletes books only after a confirmation, and the records stay", async ({ page, device }) => {
   const phone = await device({ signedIn: true });
   await add(phone, "呐喊");
   await add(phone, "边城");
@@ -145,23 +145,83 @@ test("deletes books only after a confirmation that names the loss", async ({ pag
   await page.getByRole("button", { name: "“呐喊”的详细信息" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   const dialog = page.getByRole("dialog", { name: "删除《呐喊》？" });
-  for (const part of ["书的文件", "阅读进度", "划线、批注和书签", "问过的问题和答案", "你的其他设备也会删除"]) {
+  for (const part of ["你的其他设备也会删除", "会留下", "阅读进度", "划线、批注和书签", "问过的问题和答案"]) {
     await expect(dialog).toContainText(part);
   }
+  await expect(dialog.getByRole("checkbox")).not.toBeChecked();
   await dialog.getByRole("button", { name: "取消" }).click();
   await expect(books(page)).toHaveCount(2);
 
   await page.getByRole("button", { name: "选择", exact: true }).click();
   await page.getByRole("button", { name: "全选" }).click();
   await page.getByRole("button", { name: "删除", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "删除 2 本书？" })).toContainText("呐喊");
+  const both = page.getByRole("dialog", { name: "删除 2 本书？" });
+  await expect(both).toContainText("呐喊");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(books(page)).toHaveCount(2);
   await page.getByRole("button", { name: "删除", exact: true }).click();
-  await page.getByRole("button", { name: "删除，不再恢复" }).click();
+  await both.getByRole("button", { name: "删除", exact: true }).click();
   await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
   expect(await phone.call("library.list")).toEqual([]);
+  expect(await phone.call("library.deleted")).toHaveLength(2);
+});
+
+test("the notes of a deleted book stay, and the same file brings the book back", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  const { id } = await add(phone, "呐喊", "鲁迅");
+  const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };
+  await phone.call("notes.saveHighlight", { bookId: id, place, color: "green", note: "想到了自己" });
+  await phone.call("ai.ask", { bookId: id, place, question: "蜗牛是谁？" });
+  await phone.call("library.delete", { ids: [id] });
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "笔记", exact: true }).click();
+  const notes = page.locator(".library-notes");
+  await expect(notes).toContainText("呐喊");
+  await expect(notes).toContainText("书已删除。重新导入同一个文件");
+  await expect(notes).toContainText("想到了自己");
+  await expect(page.locator("button.library-note")).toHaveCount(0);
+  await page.getByRole("button", { name: "学习", exact: true }).click();
+  const question = page.locator(".learn-question");
+  await expect(question).toContainText("呐喊 · 已删除的书");
+  await expect(question).toContainText("蜗牛是谁？");
+  await expect(page.locator("button.learn-quote")).toHaveCount(0);
+  await page.getByRole("button", { name: "书架", exact: true }).click();
+  await page.getByRole("button", { name: "笔记", exact: true }).click();
+
+  await add(phone, "呐喊", "鲁迅");
+  await expect(page.locator("button.library-note")).toHaveCount(1);
+  await expect(notes).not.toContainText("书已删除");
+});
+
+test("the user can delete the records with the book, or later", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };
+  const [first, second] = [await add(phone, "呐喊"), await add(phone, "边城")];
+  for (const { id } of [first, second]) await phone.call("notes.saveBookmark", { bookId: id, place, title: "" });
+  const bookmarks = async () => {
+    const list = (await phone.call("notes.list", {})) as { bookmarks: { bookId: string }[] };
+    return list.bookmarks.map(({ bookId }) => bookId);
+  };
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "“呐喊”的详细信息" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
+  await page.getByRole("dialog").getByRole("checkbox", { name: "同时删除这些记录" }).check();
+  await page.getByRole("button", { name: "删除，不再恢复" }).click();
+  await expect(books(page)).toHaveText(["边城"]);
+  expect(await bookmarks()).toEqual([second.id]);
+  expect(await phone.call("library.deleted")).toEqual([]);
+
+  await phone.call("library.delete", { ids: [second.id] });
+  await page.getByRole("button", { name: "笔记", exact: true }).click();
+  await page.getByRole("button", { name: "删除记录" }).click();
+  const dialog = page.getByRole("dialog", { name: "删除《边城》留下的记录？" });
+  await dialog.getByRole("button", { name: "取消" }).click();
+  expect(await bookmarks()).toEqual([second.id]);
+  await page.getByRole("button", { name: "删除记录" }).click();
+  await dialog.getByRole("button", { name: "删除，不再恢复" }).click();
+  await expect(page.getByRole("heading", { name: "还没有笔记" })).toBeVisible();
+  expect(await bookmarks()).toEqual([]);
 });
 
 test("changes the information of a book", async ({ page, device }) => {
