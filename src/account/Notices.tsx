@@ -76,18 +76,41 @@ function NewDevice() {
   const text = useText(texts);
   const [devices, setDevices] = useDevices();
   const [, setHidden] = useState(0);
+  const [answered, setAnswered] = useState<string>();
   const { busy, error, run, clear } = useAction();
 
   const canApprove = devices?.some((device) => device.current && device.computer);
   const device = devices?.find(({ id, approved }) => !approved && !later.has(id));
+  useEffect(() => {
+    if (!device) setAnswered(undefined);
+  }, [device]);
   if (!canApprove || !device) return null;
+  // A second click at the same position must not approve the next request.
+  if (answered && answered !== device.id) {
+    return (
+      <aside className="account-notice">
+        <button
+          type="button"
+          className="account-next-request"
+          disabled={busy}
+          onClick={() => {
+            clear();
+            setAnswered(undefined);
+          }}
+        >
+          {text.nextRequest}
+        </button>
+      </aside>
+    );
+  }
   const answer = (name: "account.approve" | "account.removeDevice") =>
     run(async () => {
+      setAnswered(device.id);
       await call(name, { deviceId: device.id });
       setDevices(await call("account.devices"));
     });
   return (
-    <aside className="account-notice" role="alert" aria-label={text.askTitle(device.name)}>
+    <aside key={device.id} className="account-notice" role="alert" aria-label={text.askTitle(device.name)}>
       <h2>{text.askTitle(device.name)}</h2>
       <DeviceCode id={device.id} />
       <p>{text.askText}</p>

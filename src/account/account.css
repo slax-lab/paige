@@ -140,6 +140,11 @@
   box-shadow: var(--shadow);
 }
 
+/* Keep the next request away from the previous approval button. */
+.account-next-request {
+  justify-self: start;
+}
+
 /* The bar of the app is at the bottom of a narrow window. */
 @media (max-width: 719px) {
   .account-notice {

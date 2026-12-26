@@ -393,3 +393,73 @@ test("the comparison code identifies the correct phone when names are the same",
   expect(await first.call("account.state")).toMatchObject({ approved: false });
   expect(await second.call("account.state")).toMatchObject({ approved: true });
 });
+
+test("a held approval key cannot approve the next device", async ({ page, device, server }) => {
+  const computer = await device();
+  await signIn(computer, server);
+  const first = await device({ phone: true });
+  const second = await device({ phone: true });
+  await signIn(first, server);
+  await page.goto(computer.url);
+  const code = prompt(page).locator("code");
+  const firstCode = await code.innerText();
+  await signIn(second, server);
+  const approve = prompt(page).getByRole("button", { name: "批准" });
+  await approve.focus();
+  await page.keyboard.down("Space");
+  await first.call("account.signOut");
+  await expect(code).not.toHaveText(firstCode);
+  await expect(approve).toBeVisible();
+  await page.keyboard.up("Space");
+  await expect(approve).not.toBeFocused();
+  await expect(prompt(page)).toBeVisible();
+  expect(await second.call("account.state")).toMatchObject({ approved: false });
+  await approve.click();
+  await expect(prompt(page)).toHaveCount(0);
+});
+
+for (const action of ["the prompt", "settings", "a retry"]) {
+  test(`a second click cannot approve another phone in ${action}`, async ({ page, device, server }) => {
+    const settings = action !== "the prompt";
+    const retry = action === "a retry";
+    const computer = await device();
+    await signIn(computer, server);
+    const first = await device({ phone: true });
+    const second = await device({ phone: true });
+    await signIn(first, server);
+    await signIn(second, server);
+    if (retry || test.info().project.name === "phone") await page.setViewportSize({ width: 320, height: 640 });
+    if (retry) await page.addInitScript(() => localStorage.setItem("language", "en"));
+    await page.goto(computer.url);
+    if (settings) {
+      const later = page.getByRole("alert").getByRole("button", { name: retry ? "Not now" : "以后再说" });
+      await later.click();
+      await later.click();
+      await page.getByRole("button", { name: retry ? "Settings" : "设置", exact: true }).click();
+    }
+    const target = settings ? row(page, "Test phone") : prompt(page);
+    const approve = target.getByRole("button", { name: /批准|Approve/ }).first();
+    if (retry) {
+      await page.route("**/account.approve", (route) => route.fulfill({ status: 400, json: { code: "network" } }), { times: 1 });
+      await approve.click();
+      await expect(page.getByRole("alert")).toContainText("network");
+    }
+    await approve.scrollIntoViewIfNeeded();
+    const box = (await approve.boundingBox())!;
+    const click = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const firstCode = await target.locator("code").first().innerText();
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/account.approve")) requests.push(request.postDataJSON().deviceId);
+    });
+    await click();
+    await eventually(async () => (await first.call<{ approved: boolean }>("account.state")).approved).toBe(true);
+    await expect(page.getByText(firstCode, { exact: true })).toHaveCount(0);
+    await click();
+    expect(requests).toEqual([await deviceId(first)]);
+    expect(await second.call("account.state")).toMatchObject({ approved: false });
+    if (!settings) await page.getByRole("button", { name: "查看下一个请求" }).click();
+    await approve.click();
+    await eventually(async () => (await second.call<{ approved: boolean }>("account.state")).approved).toBe(true);
+  });
+}

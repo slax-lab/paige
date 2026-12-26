@@ -224,7 +224,8 @@ function Devices(props: { devices?: Device[]; error?: CallError; account: Open; 
   const [removing, setRemoving] = useState<Device>();
   const { busy, error, run } = useAction();
   const canApprove = approved && !!devices?.some((device) => device.current && device.computer);
-  const rank = (device: Device) => (device.current ? 0 : device.approved ? 2 : 1);
+  // Keep the order after approval so that the next button does not move under the pointer.
+  const rows = devices && [...devices].sort((a, b) => Number(b.current) - Number(a.current));
   const noApprover = hasNoApprover(devices);
   const state = (device: Device) => {
     if (!device.approved) return device.current ? text.waitingTitle : text.pending;
@@ -247,19 +248,9 @@ function Devices(props: { devices?: Device[]; error?: CallError; account: Open; 
       {approved && !showGuide && devices?.some((device) => !device.approved) && (
         <p>{canApprove ? text.match : text.approveOnComputer}</p>
       )}
-      {!devices && !props.error && <p className="muted">{text.loading}</p>}
-      {props.error && (
-        <>
-          <ErrorText>{errorText(text, props.error)}</ErrorText>
-          <button type="button" onClick={onChange}>
-            {text.retry}
-          </button>
-        </>
-      )}
-      <ErrorText>{error}</ErrorText>
-      {devices && (
+      {rows && (
         <ul className="account-devices">
-          {[...devices].sort((a, b) => rank(a) - rank(b)).map((device) => (
+          {rows.map((device) => (
             <li key={device.id}>
               <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
                 {device.computer ? (
@@ -310,6 +301,16 @@ function Devices(props: { devices?: Device[]; error?: CallError; account: Open; 
           ))}
         </ul>
       )}
+      {!devices && !props.error && <p className="muted">{text.loading}</p>}
+      {props.error && (
+        <>
+          <ErrorText>{errorText(text, props.error)}</ErrorText>
+          <button type="button" onClick={onChange}>
+            {text.retry}
+          </button>
+        </>
+      )}
+      <ErrorText>{error}</ErrorText>
       {removing && (
         <Confirm
           title={text.removeTitle(removing.name)}

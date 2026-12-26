@@ -34,6 +34,7 @@ const zh = {
   approve: "批准",
   reject: "拒绝",
   later: "以后再说",
+  nextRequest: "查看下一个请求",
 
   account: "账号",
   offline: "现在连不上账号服务。你可以继续读书，连上后会自动更新。",
@@ -167,6 +168,7 @@ const en: AccountText = {
   approve: "Approve",
   reject: "Reject",
   later: "Not now",
+  nextRequest: "View the next request",
 
   account: "Account",
   offline: "The account service is not available now. You can continue to read. This updates by itself later.",
