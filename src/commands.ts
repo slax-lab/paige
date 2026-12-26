@@ -23,6 +23,8 @@ export interface Book {
   /** The content pack for this book. */
   packId?: string;
   addedAt: number;
+  /** The time when the user pinned the book. At most 5 books have it. */
+  pinnedAt?: number;
   /** The last reading on any device. `library.list` also counts an opening on this device. */
   openedAt?: number;
   /** From 0 to 1. */
@@ -284,7 +286,7 @@ export interface ShellState {
 
 export interface Commands {
   "library.list": { args: None; result: Book[] };
-  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null }; result: Book };
+  "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null; pinned?: boolean }; result: Book };
   "library.delete": { args: { ids: string[] }; result: null };
   "library.groups": { args: None; result: Group[] };
   "library.saveGroup": { args: { id?: string; name: string }; result: Group };

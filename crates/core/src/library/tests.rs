@@ -140,6 +140,79 @@ async fn updates_only_the_given_fields() {
     assert_eq!(error.code, "notFound");
 }
 
+async fn pin(shelf: &Shelf, id: &str, pinned: bool) -> Result<Value> {
+    shelf.call("library.update", json!({"id": id, "pinned": pinned})).await
+}
+
+async fn pinned(shelf: &Shelf) -> Vec<String> {
+    let books = shelf.list().await.into_iter();
+    books
+        .filter(|book| book.get("pinnedAt").is_some())
+        .map(|book| book["id"].as_str().unwrap()[..1].to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn pins_at_most_five_books() {
+    let shelf = shelf();
+    let ids: Vec<String> = "abcdef".chars().map(|letter| shelf.add(letter)).collect();
+    for id in &ids[..5] {
+        assert!(pin(&shelf, id, true).await.unwrap()["pinnedAt"].is_u64());
+    }
+    let error = shelf
+        .call("library.update", json!({"id": ids[5], "title": "New", "pinned": true}))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "tooManyPins");
+    assert_eq!(
+        shelf.list().await[5]["title"],
+        "Book f",
+        "nothing of the update is saved"
+    );
+    assert_eq!(pinned(&shelf).await, ["a", "b", "c", "d", "e"]);
+
+    let before = shelf.list().await[0]["pinnedAt"].clone();
+    let again = pin(&shelf, &ids[0], true).await.unwrap();
+    assert_eq!(again["pinnedAt"], before, "a pinned book keeps its position");
+    let renamed = shelf
+        .call("library.update", json!({"id": ids[0], "title": "New"}))
+        .await
+        .unwrap();
+    assert_eq!(renamed["pinnedAt"], before, "another change keeps the pin");
+
+    assert_eq!(pin(&shelf, &ids[0], false).await.unwrap().get("pinnedAt"), None);
+    pin(&shelf, &ids[5], true).await.unwrap();
+    assert_eq!(pinned(&shelf).await, ["b", "c", "d", "e", "f"]);
+    shelf.call("library.delete", json!({"ids": [ids[1]]})).await.unwrap();
+    pin(&shelf, &ids[0], true).await.unwrap();
+    assert_eq!(pin(&shelf, "x", true).await.unwrap_err().code, "notFound");
+}
+
+#[tokio::test]
+async fn devices_that_pin_too_many_books_together_show_the_same_five() {
+    let (a, b) = (shelf(), shelf());
+    let ids: Vec<String> = "abcdef".chars().map(|letter| a.add(letter)).collect();
+    b.app.merge(a.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    // The pins of `a` are older than the pins of `b`.
+    for (index, id) in ids.iter().enumerate() {
+        let app = if index < 3 { &a.app } else { &b.app };
+        let mut record: BookRecord = app.store().unwrap().get("book", id).unwrap().unwrap();
+        record.pinned_at = Some(index as u64 + 1);
+        app.put("book", id, &record).unwrap();
+    }
+    a.app.merge(b.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    b.app.merge(a.app.store().unwrap().changes(0, 100).unwrap()).unwrap();
+    for shelf in [&a, &b] {
+        assert_eq!(pinned(shelf).await, ["b", "c", "d", "e", "f"]);
+    }
+    pin(&a, &ids[5], false).await.unwrap();
+    assert_eq!(
+        pinned(&a).await,
+        ["b", "c", "d", "e"],
+        "the hidden pin does not come back"
+    );
+}
+
 #[tokio::test]
 async fn deletes_everything_of_a_book_and_nothing_of_another_book() {
     let shelf = shelf();
