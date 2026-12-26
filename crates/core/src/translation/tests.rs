@@ -318,13 +318,37 @@ async fn deleting_the_translation_or_the_book_leaves_nothing() {
     let asked = model.asked();
     begin(&app, &book, "0.xhtml").await;
     until("the second request", || model.asked() == asked + 2).await;
-    call(&app, "library.delete", json!({ "ids": [book] })).await;
+    call(&app, "library.delete", json!({ "ids": [book], "everything": true })).await;
     tokio::time::timeout(Duration::from_secs(20), model.stopped.acquire())
         .await
         .unwrap()
         .unwrap()
         .forget();
     assert_eq!(left(), 0);
+}
+
+#[tokio::test]
+async fn a_deleted_book_keeps_its_translation_but_the_work_stops() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    model.permits.forget_permits(999);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let bytes = long_book(2);
+    let book = import(&app, &bytes).await;
+    begin(&app, &book, "0.xhtml").await;
+    until("the second request", || model.asked() == 2).await;
+    call(&app, "library.delete", json!({ "ids": [book] })).await;
+    let stopped = tokio::time::timeout(Duration::from_secs(20), model.stopped.acquire()).await;
+    stopped.expect("the request ends").unwrap().forget();
+
+    model.permits.add_permits(100);
+    assert_eq!(import(&app, &bytes).await, book);
+    // Time for a computer that would start again.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(model.asked(), 2);
+    let state = state(&app, &book).await;
+    assert_eq!((&state["status"], &state["done"]), (&json!("off"), &json!(1)));
+    assert_eq!(unit(&app, &book, "0.xhtml").await.len(), 1);
 }
 
 #[tokio::test]

@@ -324,17 +324,28 @@ async fn a_book_without_a_pack_grows_with_its_long_chapters() {
 }
 
 #[tokio::test]
-async fn learning_goes_with_the_book() {
+async fn learning_waits_for_a_deleted_book() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(dir.path());
     let book = start(&app).await;
     read(&app, &book, "c1").await;
     answer(&app, "test-snail-c1-1", true).await;
+    let before = learning(&app, &book).await;
     app.call("library.delete", json!({ "ids": [book] })).await.unwrap();
+    let args = json!({ "exerciseId": "test-snail-c1-1", "correct": true });
+    assert_eq!(app.call("learn.answer", args).await.unwrap_err().code, "notFound");
+    let overview = app.call("learn.overview", json!({})).await.unwrap();
+    assert!(overview.as_array().unwrap().iter().all(|item| item["bookId"] != *book));
+
+    let bytes = std::fs::read(Path::new(super::TEST_PACKS).join("test-snail/book.epub")).unwrap();
+    app.import("book.epub", bytes).await.unwrap();
+    assert_eq!(learning(&app, &book).await, before);
+
+    app.call("library.delete", json!({ "ids": [book], "everything": true }))
+        .await
+        .unwrap();
     let store = app.store().unwrap();
     for kind in ["attempt", "review", "chapter"] {
         assert!(Store::list::<Value>(&store, kind).unwrap().is_empty(), "{kind}");
     }
-    let args = json!({ "exerciseId": "test-snail-c1-1", "correct": true });
-    assert_eq!(app.call("learn.answer", args).await.unwrap_err().code, "notFound");
 }

@@ -33,6 +33,12 @@ export interface Book {
   ready: boolean;
 }
 
+export interface DeletedBook {
+  id: string;
+  title: string;
+  author: string;
+}
+
 export interface TocItem {
   title: string;
   unit: string;
@@ -308,7 +314,10 @@ export interface ShellState {
 export interface Commands {
   "library.list": { args: None; result: Book[] };
   "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null; pinned?: boolean }; result: Book };
-  "library.delete": { args: { ids: string[] }; result: null };
+  /** Keeps the progress, the notes, the questions and the learning records, unless `everything` is set. It also works for deleted books. */
+  "library.delete": { args: { ids: string[]; everything?: boolean }; result: null };
+  /** The deleted books that still have records. The import of the same file brings a book back. */
+  "library.deleted": { args: None; result: DeletedBook[] };
   "library.groups": { args: None; result: Group[] };
   "library.saveGroup": { args: { id?: string; name: string }; result: Group };
   /** Keeps the books of the group. */

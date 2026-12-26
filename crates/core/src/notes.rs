@@ -183,9 +183,11 @@ fn save_draft(app: &App, new: Draft) -> Result<Value> {
         ..new
     };
     let mut drafts: Vec<Draft> = store.local(DRAFTS)?.unwrap_or_default();
-    drafts.retain(|draft| {
-        !draft.is_at(&new.book_id, &new.place) && matches!(store.get::<Value>("book", &draft.book_id), Ok(Some(_)))
-    });
+    let has_records = |id: &str| {
+        let exists = |kind| matches!(store.get::<Value>(kind, id), Ok(Some(_)));
+        exists("book") || exists(library::DELETED)
+    };
+    drafts.retain(|draft| !draft.is_at(&new.book_id, &new.place) && has_records(&draft.book_id));
     if !new.note.trim().is_empty() {
         library::book(app, &new.book_id)?;
         drafts.push(new);
@@ -368,9 +370,14 @@ mod tests {
         draft("b1", 2, " ").await;
         assert!(texts("b1").await.is_empty());
 
-        // The text of a deleted book goes away.
+        // The text of a deleted book stays, until the user also deletes the records.
         draft("b1", 2, "五").await;
         app.call("library.delete", json!({ "ids": ["b2"] })).await.unwrap();
+        draft("b1", 2, "五六").await;
+        assert_eq!(texts("b2").await, ["四"]);
+        app.call("library.delete", json!({ "ids": ["b2"], "everything": true }))
+            .await
+            .unwrap();
         draft("b1", 2, "六").await;
         assert!(texts("b2").await.is_empty());
     }
