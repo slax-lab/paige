@@ -1,6 +1,12 @@
 name: Packages
 
 on:
+  # release.yml uses these jobs for the packages of a release.
+  workflow_call:
+    inputs:
+      server:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       server:
@@ -46,6 +52,7 @@ jobs:
           name: macos
           path: |
             dist-packages/macos/*.dmg
+            dist-packages/macos/*.app.tar.gz
             dist-packages/server-macos
       - uses: actions/upload-artifact@v4
         if: always()

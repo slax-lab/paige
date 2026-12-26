@@ -1,0 +1,54 @@
+# Makes a draft release from a version tag. People and the app see it only after someone publishes the draft.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ready:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SERVER: ${{ vars.PAIGE_SERVER }}
+      KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version, the server and the key
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)" || { echo "The tag is not the version in package.json."; exit 1; }
+          [[ "$SERVER" == https://* ]] || { echo "Set the variable PAIGE_SERVER to the https address of the account server."; exit 1; }
+          test -n "$KEY" || { echo "Set the secret TAURI_SIGNING_PRIVATE_KEY."; exit 1; }
+
+  packages:
+    needs: ready
+    uses: ./.github/workflows/packages.yml
+    with:
+      server: ${{ vars.PAIGE_SERVER }}
+
+  draft:
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: "{macos,windows,linux}"
+          path: packages
+      - run: node packaging/release.mjs packages
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Paige ${GITHUB_REF_NAME#v}" --generate-notes dist-packages/release/*
+        env:
+          GH_TOKEN: ${{ github.token }}

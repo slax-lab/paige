@@ -34,7 +34,10 @@ gethostname = "1"
 sys-locale = "0.3"
 tauri = { version = "2", features = ["image-png", "tray-icon"] }
 tauri-plugin-single-instance = "2"
+# Without the feature "zip": the packages of this app are not compressed again.
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri-plugin-window-state = "2"
+tempfile = "3"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { version = "0.22", default-features = false }
@@ -45,6 +48,3 @@ block2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true }
 objc2-foundation = { version = "0.3", optional = true }
 objc2-web-kit = { version = "0.3", optional = true }
-
-[dev-dependencies]
-tempfile = "3"
