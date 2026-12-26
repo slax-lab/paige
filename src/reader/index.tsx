@@ -188,8 +188,17 @@ function OpenBook(props: {
    * A new user has no other device, and the app selected the start in the middle of the book. So that place counts.
    */
   const touched = useRef(props.recap === true);
+  /** The page on the screen, for the ghost that a large picture leaves on electronic paper. */
+  const shown = useRef<{ index: number; page: number; picture: boolean }>(undefined);
   const moved = useRef((_: Position) => {});
   moved.current = (next) => {
+    const activity = window.PaigeActivity;
+    if (activity) {
+      const { index, page } = next;
+      const old = shown.current;
+      if (next.reason !== "layout" && old?.picture && (old.index !== index || old.page !== page)) activity.refreshScreen();
+      shown.current = { index, page, picture: engine.current?.hasLargePicture() ?? false };
+    }
     const before = position;
     // In scroll mode, a jump also ends with a scroll event. The text did not move then, so it is no turn.
     const turnedPage = next.reason === "turn" && (next.index !== before?.index || next.page !== before.page);

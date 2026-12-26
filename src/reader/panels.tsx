@@ -249,8 +249,7 @@ export interface SearchState {
 function Choice<T extends string>(props: {
   label: string;
   value: T;
-  options: Record<T, string>;
-  disabled?: (value: T) => boolean;
+  options: Partial<Record<T, string>>;
   onSelect: (value: T) => void;
 }) {
   return (
@@ -264,7 +263,6 @@ function Choice<T extends string>(props: {
             key={value}
             data-value={value}
             aria-checked={props.value === value}
-            disabled={props.disabled?.(value)}
             onClick={() => props.onSelect(value)}
           >
             {name}
@@ -302,8 +300,12 @@ const isChinese = () => document.querySelector('.book-text:is([data-script="han"
 const hasChinese = () =>
   isChinese() || [...document.querySelectorAll(".book-text")].some((text) => /[\u3400-\u9fff]/.test(text.textContent ?? ""));
 
-const names = <T extends HanFont | LatinFont>(fonts: Record<T, { name: string }>) =>
-  Object.fromEntries(Object.entries<{ name: string }>(fonts).map(([id, { name }]) => [id, name])) as Record<T, string>;
+const names = <T extends HanFont | LatinFont>(fonts: Record<T, { name: string }>, installed: ReadonlySet<string>) =>
+  Object.fromEntries(
+    Object.entries<{ name: string }>(fonts)
+      .filter(([id]) => installed.has(id))
+      .map(([id, { name }]) => [id, name]),
+  ) as Partial<Record<T, string>>;
 
 export function LayoutPanel() {
   const text = useText(texts);
@@ -313,8 +315,6 @@ export function LayoutPanel() {
   const theme = useTheme();
   const installed = useInstalledFonts();
   useEffect(() => findFonts([...Object.keys(hanFonts), ...Object.keys(latinFonts)]), []);
-  const offered = Object.keys(both ? { ...hanFonts, ...latinFonts } : latinFonts);
-  const isMissing = (font: string) => (font in hanFonts || font in latinFonts) && !installed.has(font);
   // Latin text has no Kai, so it shows the serif font then.
   const like = likeOf(settings.font);
   return (
@@ -336,15 +336,13 @@ export function LayoutPanel() {
           <Choice<Typesetting["font"]>
             label={text.hanFont}
             value={settings.font}
-            options={{ ...text.fonts, ...names(hanFonts) }}
-            disabled={isMissing}
+            options={{ ...text.fonts, ...names(hanFonts, installed) }}
             onSelect={(font) => changeSettings({ font })}
           />
           <Choice<Typesetting["latin"]>
             label={text.latinFont}
             value={settings.latin}
-            options={{ auto: text.autoFont, ...names(latinFonts) }}
-            disabled={isMissing}
+            options={{ auto: text.autoFont, ...names(latinFonts, installed) }}
             onSelect={(latin) => changeSettings({ latin })}
           />
         </>
@@ -352,14 +350,12 @@ export function LayoutPanel() {
         <Choice<keyof typeof text.otherFonts | LatinFont>
           label={text.font}
           value={settings.latin !== "auto" ? settings.latin : settings.font === "book" ? "book" : like === "sans" ? "sans" : "serif"}
-          options={{ ...text.otherFonts, ...names(latinFonts) }}
-          disabled={isMissing}
+          options={{ ...text.otherFonts, ...names(latinFonts, installed) }}
           onSelect={(font) =>
             changeSettings(font === "book" || font === "serif" || font === "sans" ? { font, latin: "auto" } : { latin: font })
           }
         />
       )}
-      {offered.some(isMissing) && <p className="muted small">{text.missingFonts}</p>}
       <Choice label={text.mode} value={settings.mode} options={text.modes} onSelect={(mode) => changeSettings({ mode })} />
       {settings.mode === "paged" && (
         <div className="reader-wide-only">

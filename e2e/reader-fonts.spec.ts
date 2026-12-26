@@ -89,16 +89,35 @@ test("the Chinese font and the English font are separate, and stay after a resta
   await expect.poll(() => isWide(page, ["中", "b"])).toEqual([true, true]);
 });
 
-test("a font that is not on the device cannot be selected", async ({ page, device }) => {
+test("fonts that are not on the device are hidden", async ({ page, device }) => {
   await install(page, []);
   const one = await device({ signedIn: true });
   await importBook(one, book("蜗牛", chinese));
+  await importBook(one, book("Snail", english, "en"));
   await openLayout(page, one, "蜗牛");
-  // The app contains these two.
-  for (const name of ["Ubuntu", "Noto Sans SC"]) await expect(page.getByRole("radio", { name })).toBeEnabled();
-  for (const name of ["Brela", "仓耳玄三", "仓耳云黑"]) await expect(page.getByRole("radio", { name })).toBeDisabled();
-  await expect(page.getByRole("radio", { name: "宋体", exact: true })).toBeEnabled();
-  await expect(page.getByText("灰色的字体没有安装在这台设备上")).toBeVisible();
+  const fonts = (name: string) => page.getByRole("radiogroup", { name, exact: true }).getByRole("radio");
+  // The app contains only Noto Sans SC and Ubuntu.
+  await expect(fonts("中文字体")).toHaveText(["书中字体", "宋体", "黑体", "楷体", "Noto Sans SC"]);
+  await expect(fonts("英文字体")).toHaveText(["跟随中文字体", "Ubuntu"]);
+  for (const name of ["Brela", "Inter", "Source Serif 4", "Literata", "仓耳玄三", "仓耳云黑", "Noto Serif SC", "霞鹜文楷"]) {
+    await expect(page.getByRole("radio", { name })).toHaveCount(0);
+  }
+  await expect(page.getByText("灰色的字体没有安装在这台设备上")).toHaveCount(0);
+
+  await openLayout(page, one, "Snail");
+  await expect(fonts("字体")).toHaveText(["书中字体", "衬线体", "无衬线体", "Ubuntu"]);
+});
+
+test("only installed device fonts appear alongside the built-in fonts", async ({ page, device }) => {
+  await install(page, ["TsangerXuanSanM-W04"]);
+  const one = await device({ signedIn: true });
+  await importBook(one, book("蜗牛", chinese));
+  await openLayout(page, one, "蜗牛");
+  const han = page.getByRole("radiogroup", { name: "中文字体" });
+  const latin = page.getByRole("radiogroup", { name: "英文字体" });
+  await expect(han.getByRole("radio", { name: "仓耳玄三" })).toBeVisible();
+  await expect(han.getByRole("radio")).toHaveText(["书中字体", "宋体", "黑体", "楷体", "Noto Sans SC", "仓耳玄三"]);
+  await expect(latin.getByRole("radio")).toHaveText(["跟随中文字体", "Ubuntu"]);
 });
 
 test("an English book uses the English font, also over the font of the book", async ({ page, device }) => {

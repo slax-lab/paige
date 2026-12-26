@@ -4,7 +4,11 @@ import { type CallError, call } from "../api";
 /** MainActivity.kt adds this object on Android. */
 declare global {
   interface Window {
-    PaigeActivity?: { shareText(name: string, text: string): void };
+    PaigeActivity?: {
+      shareText(name: string, text: string): void;
+      /** Removes the ghost of the last page from a BOOX screen. Other devices do nothing. */
+      refreshScreen(): void;
+    };
   }
 }
 
