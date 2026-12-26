@@ -300,7 +300,7 @@ async fn deleting_the_translation_or_the_book_leaves_nothing() {
     let book = import(&app, &long_book(2)).await;
     let store = app.store().unwrap();
     let left = || {
-        [JOB, WORK, PART]
+        [JOB, WORK, SEEN, PART]
             .iter()
             .map(|kind| store.list::<Value>(kind).unwrap().len())
             .sum::<usize>()
@@ -308,7 +308,8 @@ async fn deleting_the_translation_or_the_book_leaves_nothing() {
 
     begin(&app, &book, "0.xhtml").await;
     wait(&app, &book, "done").await;
-    assert_eq!(left(), 6);
+    call(&app, "translation.seen", json!({ "bookId": book })).await;
+    assert_eq!(left(), 7);
     call(&app, "translation.delete", json!({ "bookId": book })).await;
     assert_eq!(left(), 0);
     assert_eq!(state(&app, &book).await["status"], "off");
@@ -607,4 +608,54 @@ async fn the_user_hears_once_that_a_book_is_ready() {
     assert_eq!(finished(&phone).await[0]["bookId"], book);
     call(&phone, "translation.stop", json!({ "bookId": book })).await;
     assert_eq!(finished(&phone).await, json!([]));
+}
+
+#[tokio::test]
+async fn a_page_after_the_last_paragraph_does_not_ask_without_end() {
+    let dir = tempfile::tempdir().unwrap();
+    // An answer without marks, as a model gives it for an empty question.
+    let model = Model::start(|_, user| {
+        Ok(match translated(user) {
+            text if text.is_empty() => "什么都没有".into(),
+            text => text,
+        })
+    })
+    .await;
+    model.permits.forget_permits(950);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    // The numbers at the end need no translation.
+    let numbers = format!("<p>{}</p>", "1234 ".repeat(50));
+    let body = format!("<p>One two three.</p><p>Four five six.</p>{numbers}");
+    let book = import(&app, &with_chapters(&[body])).await;
+    let here = json!({ "unit": "0.xhtml", "start": 100 });
+    call(&app, "translation.start", json!({ "bookId": book, "here": here })).await;
+    wait(&app, &book, "done").await;
+    assert_eq!((model.asked(), unit(&app, &book, "0.xhtml").await.len()), (1, 2));
+}
+
+#[tokio::test]
+async fn a_late_seen_does_not_bring_back_a_deleted_translation() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::normal().await);
+    let (phone, mac) = (device(dir.path(), "phone"), device(dir.path(), "mac"));
+    let bytes = long_book(1);
+    let book = import(&phone, &bytes).await;
+    import(&mac, &bytes).await;
+    use_model(&mac, &model).await;
+    begin(&mac, &book, "0.xhtml").await;
+    wait(&mac, &book, "done").await;
+    sync(&[&phone, &mac]);
+    let asked = model.asked();
+
+    call(&mac, "translation.delete", json!({ "bookId": book })).await;
+    // The clocks of the records count in milliseconds.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    call(&phone, "translation.seen", json!({ "bookId": book })).await;
+    sync(&[&phone, &mac]);
+    // Time for a computer that would start again.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(model.asked(), asked);
+    for app in [&phone, &mac] {
+        assert_eq!(state(app, &book).await["status"], "off");
+    }
 }

@@ -79,7 +79,8 @@
 | `chapter` | 一章读完的时间和标题 |
 | `source` | 自定义 OPDS 地址和名称。不含密码 |
 | `setting` | 需要同步的设置。排版设置只留在本机 |
-| `translation` | 用户是否要翻译这本书、开始的位置，以及是否已经提示过译好。ID 是书的 ID |
+| `translation` | 用户是否要翻译这本书，以及开始的位置。ID 是书的 ID |
+| `translationSeen` | 读者已经知道全书译好。它写明是哪一次开始的翻译。ID 是书的 ID |
 | `translationWork` | 正在翻译的电脑、上次的错误和全书的译名。ID 是书的 ID |
 | `translationPart` | 约 1000 个词的译文，每段带有原文的位置。ID 包含书的 ID、章节的散列值和序号。当前页先译好的几段是单独的记录，ID 以 `/page` 结尾，整部分译好后删除 |
 

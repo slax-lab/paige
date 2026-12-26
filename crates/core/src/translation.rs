@@ -1,15 +1,16 @@
 //! The Chinese translation of a book. A computer with an AI source makes it part by part, and all devices get it by sync.
 //!
-//! Three kinds of records keep the writers apart, so a late write of the computer never brings back a job that the user
+//! Four kinds of records keep the writers apart, so a late write of the computer never brings back a job that the user
 //! stopped on the phone:
 //! - `translation`: what the user wants. The ID is the ID of the book.
+//! - `translationSeen`: the user knows that the book is ready. The same ID. A late write of it never starts the work again.
 //! - `translationWork`: which computer works on it, its last error and the names of the book. The same ID.
 //! - `translationPart`: the finished text. The ID has the book, a hash of the unit and the number of the part. The
 //!   paragraphs on the page of the user come first, in a record of their own, until the whole part is ready.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ mod text;
 use text::Names;
 
 const JOB: &str = "translation";
+const SEEN: &str = "translationSeen";
 const WORK: &str = "translationWork";
 const PART: &str = "translationPart";
 
@@ -47,11 +49,15 @@ const LONGEST_PAUSE: Duration = Duration::from_secs(30 * 60);
 const BEFORE: usize = 1000;
 /// About the words on one or two pages. The user waits for them, so they go to the model before the rest of the part.
 const PAGE_WORDS: usize = 250;
+/// The end of the ID of these paragraphs.
+const PAGE: &str = "/page";
 
 #[derive(Default)]
 pub struct State {
     /// Tells `watch` that the AI source changed.
     pub wake: Notify,
+    /// The last answer of `finished` for each book. Only a new start or another count of parts can change it.
+    checked: Mutex<HashMap<String, (u64, usize, bool)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -69,9 +75,12 @@ struct Job {
     /// The page of the user at the last start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     here: Option<Point>,
-    /// The user knows that the whole book is ready.
-    #[serde(default)]
-    seen: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Seen {
+    /// The `at` of the job. After a new start, the user hears again.
+    at: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -182,16 +191,17 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
                 active: true,
                 at: now_ms(),
                 here,
-                seen: false,
             };
             reply(app.put(JOB, &book_id, &job)?)
         }
         "finished" => reply(finished(app).await?),
         "seen" => {
             let BookId { book_id } = args(value)?;
-            let job = app.store()?.get::<Job>(JOB, &book_id)?;
-            if let Some(job) = job.filter(|job| !job.seen) {
-                app.put(JOB, &book_id, &Job { seen: true, ..job })?;
+            let store = app.store()?;
+            if let Some(job) = store.get::<Job>(JOB, &book_id)?
+                && !is_seen(&store, &book_id, &job)?
+            {
+                app.put(SEEN, &book_id, &Seen { at: job.at })?;
             }
             reply(())
         }
@@ -207,7 +217,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let _books = app.lock_books();
             let store = app.store()?;
             // Without the job, no computer writes another part.
-            for kind in [JOB, WORK] {
+            for kind in [JOB, WORK, SEEN] {
                 if store.is_known(kind, &book_id)? {
                     store.delete(kind, &book_id)?;
                 }
@@ -215,7 +225,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             for id in store.ids_under(PART, &book_id)? {
                 store.delete(PART, &id)?;
             }
-            app.changed(&[JOB, WORK, PART], false);
+            app.changed(&[JOB, WORK, SEEN, PART], false);
             reply(())
         }
         _ => Err(unknown(action)),
@@ -235,19 +245,37 @@ fn part_id(book_id: &str, unit: &str, part: usize) -> String {
 
 /// The paragraphs of a part that are ready before the rest of it.
 fn page_id(part: &str) -> String {
-    format!("{part}/page")
+    format!("{part}{PAGE}")
+}
+
+fn is_seen(store: &Store, book_id: &str, job: &Job) -> Result<bool> {
+    let seen: Option<Seen> = store.get(SEEN, book_id)?;
+    Ok(seen.is_some_and(|seen| seen.at == job.at))
 }
 
 /// The books that are ready, and the user does not know it yet.
 async fn finished(app: &App) -> Result<Vec<Finished>> {
     let mut list = Vec::new();
-    for (book_id, job) in app.store()?.list::<Job>(JOB)? {
-        if !job.active || job.seen {
+    let store = app.store()?;
+    let checked = || app.translation().checked.lock().unwrap_or_else(PoisonError::into_inner);
+    for (book_id, job) in store.list::<Job>(JOB)? {
+        if !job.active || is_seen(&store, &book_id, &job)? {
             continue;
         }
-        // The file can still be on another device.
-        let Ok(view) = view(app, &book_id).await else { continue };
-        if view.status == Status::Done {
+        let ids = store.ids_under(PART, &book_id)?;
+        let count = ids.iter().filter(|id| !id.ends_with(PAGE)).count();
+        let known = checked().get(&book_id).copied();
+        let is_done = match known {
+            Some((at, parts, is_done)) if (at, parts) == (job.at, count) => is_done,
+            _ => {
+                // The file can still be on another device.
+                let Ok(view) = view(app, &book_id).await else { continue };
+                let is_done = view.status == Status::Done;
+                checked().insert(book_id.clone(), (job.at, count, is_done));
+                is_done
+            }
+        };
+        if is_done {
             let title = library::book(app, &book_id)?.record.title;
             list.push(Finished { book_id, title });
         }
@@ -353,7 +381,9 @@ fn next(store: &Store, book_id: &str, job: &Job, chapters: &[Chapter], done: &Ha
         .enumerate()
         .find(|(_, (chapter, part))| !done.contains(&part_id(book_id, &chapters[*chapter].unit, *part)));
     Ok(found.map(|(position, (chapter, part))| {
-        let start = here.filter(|here| here.unit == chapters[chapter].unit);
+        let last = chapters[chapter].parts[part].last().map_or(0, |last| last.end);
+        // After the last paragraph of the only chapter with text, the work starts at its first one.
+        let start = here.filter(|here| here.unit == chapters[chapter].unit && here.start < last);
         Next {
             chapter,
             part,
@@ -661,7 +691,10 @@ impl Request<'_> {
     async fn all(&self, sources: &[&str], reasons: &[String]) -> Result<Vec<String>> {
         let mut texts = vec![String::new(); sources.len()];
         let mut ranges = Vec::new();
-        ranges.push(0..sources.len());
+        // The halves of an empty list would never end.
+        if !sources.is_empty() {
+            ranges.push(0..sources.len());
+        }
         while let Some(range) = ranges.pop() {
             let part = &sources[range.clone()];
             let reasons = reasons.get(range.clone()).unwrap_or_default();
