@@ -311,6 +311,13 @@ export interface ShellState {
   canKeepRunning: boolean;
 }
 
+/** A new version of the app on a computer. */
+export interface UpdateState {
+  /** `ready`: the app must only start again, or the user must agree to the installation. */
+  status: "none" | "ready" | "installing" | "failed";
+  version: string | null;
+}
+
 export interface Commands {
   "library.list": { args: None; result: Book[] };
   "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null; pinned?: boolean }; result: Book };
@@ -430,6 +437,9 @@ export interface Commands {
   "shell.state": { args: None; result: ShellState };
   "shell.setKeepRunning": { args: { on: boolean }; result: ShellState };
   "shell.quit": { args: None; result: ShellState };
+  "shell.update": { args: None; result: UpdateState };
+  /** Installs the new version and starts the app again. Fails with `noUpdate` if there is none. */
+  "shell.installUpdate": { args: None; result: UpdateState };
 }
 
 export interface Events {
@@ -441,4 +451,5 @@ export interface Events {
   /** The list of `account.devices` changed. */
   "devices.changed": null;
   "sync.changed": SyncState;
+  "update.changed": UpdateState;
 }

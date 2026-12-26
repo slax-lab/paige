@@ -6,6 +6,7 @@ import { Learn } from "./learn";
 import { Library } from "./library";
 import { Reader } from "./reader";
 import { Settings } from "./settings";
+import { UpdateNotice } from "./settings/Update";
 import { closeTopDialog } from "./ui/Dialog";
 import { useLanguage, useText } from "./ui/text";
 
@@ -97,6 +98,7 @@ export function App() {
         ))}
       </nav>
       <main>
+        {tab !== "settings" && <UpdateNotice />}
         {tab === "library" && <Library onOpen={open} />}
         {tab === "learn" && <Learn onOpen={open} />}
         {tab === "settings" && <Settings account={account} />}

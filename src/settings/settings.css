@@ -145,3 +145,26 @@
     align-content: center;
   }
 }
+
+.settings-update {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2) var(--gap-3);
+}
+
+.settings-update-notice {
+  margin-bottom: var(--gap-4);
+  padding: var(--gap-3) var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.settings-update-notice .settings-update p {
+  flex: 1 1 200px;
+}
+
+.settings-update a {
+  color: inherit;
+}

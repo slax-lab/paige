@@ -13,6 +13,7 @@ import { useData } from "../ui/useData";
 import { Licences } from "./Licences";
 import "./settings.css";
 import { texts } from "./text";
+import { Update } from "./Update";
 
 export function Settings({ account }: { account: AccountState }) {
   return (
@@ -158,6 +159,7 @@ function About() {
       <p>
         <span className="settings-app">{text.app}</span> <span className="muted">{text.version(version)}</span>
       </p>
+      <Update />
       <p className="small muted">{text.services}</p>
       <Licences />
     </section>
