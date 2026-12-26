@@ -20,16 +20,20 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   const [session, setSession] = useState<{ number: number; exercises: Exercise[] }>();
   const begin = (exercises: Exercise[]) => setSession((old) => ({ number: (old?.number ?? 0) + 1, exercises }));
   const page = useData(async () => {
-    const [books, overview, due, weak, questions] = await Promise.all([
+    const [books, deleted, overview, due, weak, questions] = await Promise.all([
       call("library.list"),
+      call("library.deleted"),
       call("learn.overview"),
       call("learn.due", { limit: SESSION }),
       call("learn.weak", {}),
       call("ai.questions", {}),
     ]);
-    const titles = new Map(books.map((book) => [book.id, book.title]));
+    const titles = new Map([
+      ...deleted.map(({ id, title }) => [id, `${title} · ${text.deletedBook}`] as const),
+      ...books.map(({ id, title }) => [id, title] as const),
+    ]);
     return { books: new Map(books.map((book) => [book.id, book])), titles, overview, due, weak, questions };
-  }, ["book", "attempt", "review", "chapter", "qa"]);
+  }, ["book", "deletedBook", "attempt", "review", "chapter", "qa"]);
 
   return (
     <div className="learn">
@@ -101,7 +105,12 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                   <p className="muted">{text.weakNone}</p>
                 )}
               </section>
-              <AllQuestions questions={questions} titleOf={titleOf} onOpen={onOpen} />
+              <AllQuestions
+                questions={questions}
+                titleOf={titleOf}
+                canOpen={(question) => books.has(question.bookId)}
+                onOpen={onOpen}
+              />
             </>
           );
         }}
@@ -136,6 +145,7 @@ function ShellCard(props: { item: BookLearning; book?: Book; onOpen: OpenBook })
 function AllQuestions(props: {
   questions: Question[];
   titleOf: (question: Question) => string;
+  canOpen: (question: Question) => boolean;
   onOpen: OpenBook;
 }) {
   const text = useText(texts);
@@ -148,6 +158,7 @@ function AllQuestions(props: {
       <QuestionList
         questions={questions.slice(0, limit)}
         heading={props.titleOf}
+        canGoTo={props.canOpen}
         onGoTo={(question) => props.onOpen(question.bookId, question.place)}
       />
       {rest > 0 && (
