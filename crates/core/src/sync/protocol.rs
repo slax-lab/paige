@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, RecvStream, SendStream};
+use iroh::endpoint::{Connection, ConnectionStats, RecvStream, SendStream};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::time::Instant;
 
 use crate::ai::Prompt;
 use crate::store::{Cursor, Page};
@@ -19,6 +20,10 @@ pub const VERSION: u32 = 1;
 const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 /// A device that is awake sends something in this time. The limit is for silence, because a slow network is not an error.
 pub const REPLY_LIMIT: Duration = Duration::from_secs(10);
+/// On a slow network, the content of a book can hold up a reply for this time.
+const BUSY_LIMIT: Duration = Duration::from_secs(60);
+/// A connection without a download moves much less than this during one limit.
+const BUSY_BYTES: u64 = 16 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -143,7 +148,15 @@ pub async fn send(connection: &Connection, request: &Request) -> Result<RecvStre
     Ok(receive)
 }
 
+/// True if data moved between the two moments and the other device was there. A device that is away confirms nothing.
+fn is_busy(before: &ConnectionStats, after: &ConnectionStats) -> bool {
+    let received = after.udp_rx.bytes.saturating_sub(before.udp_rx.bytes);
+    let sent = after.udp_tx.bytes.saturating_sub(before.udp_tx.bytes);
+    received > 0 && received + sent >= BUSY_BYTES
+}
+
 /// Sends a request and waits for a sign of life. A silent connection closes, so the next try makes a new one.
+/// A download is a sign of life too: a close would stop it.
 pub async fn ask(connection: &Connection, request: &Request, limit: Duration) -> Result<(Reply, RecvStream)> {
     let begin = async {
         let mut receive = send(connection, request).await?;
@@ -152,7 +165,16 @@ pub async fn ask(connection: &Connection, request: &Request, limit: Duration) ->
         receive.read_exact(&mut first).await.map_err(gone)?;
         Ok::<_, Error>((receive, first))
     };
-    match tokio::time::timeout(limit, begin).await {
+    tokio::pin!(begin);
+    let end = Instant::now() + BUSY_LIMIT;
+    let result = loop {
+        let before = connection.stats();
+        let result = tokio::time::timeout(limit, &mut begin).await;
+        if result.is_ok() || Instant::now() >= end || !is_busy(&before, &connection.stats()) {
+            break result;
+        }
+    };
+    match result {
         Ok(result) => {
             let (mut receive, first) = result?;
             let reply = match body(&mut receive, first).await? {
