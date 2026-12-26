@@ -55,6 +55,39 @@ const key = (name) => shell(`input keyevent KEYCODE_${name}`);
 /** The files that the page got after `receiveFiles`: the name and the content. */
 const files = () => app.evaluate("window.__files.map(([, name, text]) => [name, text])");
 
+/** Presses a point of the page for a long time. The numbers are CSS pixels. */
+async function longPress({ x, y }) {
+  const ratio = await app.evaluate("devicePixelRatio");
+  const top = Number(shell("dumpsys window").match(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
+  const point = `${Math.round(x * ratio)} ${Math.round(y * ratio) + top}`;
+  shell(`input swipe ${point} ${point} 900`);
+}
+/** Is the menu of the system for selected text on the screen? */
+function systemMenu() {
+  shell("uiautomator dump --windows /data/local/tmp/windows.xml");
+  return shell("cat /data/local/tmp/windows.xml; rm /data/local/tmp/windows.xml").includes("floating_toolbar");
+}
+/** Selected text of the book has only the menu of the reader. A field keeps the menu of the system, because it has "Paste". */
+async function checkMenus() {
+  const selected = `document.getSelection().toString()`;
+  await longPress({ x: 200, y: 300 });
+  await app.wait(`!!${selected} && !!document.querySelector(".reader-popover .reader-actions")`);
+  // The menu of the system opens a moment after the selection.
+  await sleep(1500);
+  screenshot("selection.png");
+  assert.equal(systemMenu(), false, "the menu of the system covers the book");
+  assert.ok(await app.evaluate(`${selected} && !!document.querySelector(".reader-popover .reader-actions")`), "the selection stays");
+  key("BACK");
+  await app.wait(`!document.querySelector(".reader-popover")`);
+  await app.evaluate(`(() => { document.getSelection().removeAllRanges(); const field = document.createElement("input"); field.id = "probe"; field.value = "word"; field.style = "position:fixed;top:200px;left:40px;width:200px;font-size:30px;z-index:99"; document.body.append(field); return 1 })()`);
+  await longPress({ x: 70, y: 220 });
+  await until("the menu of the system opens in a field", systemMenu);
+  screenshot("field-menu.png");
+  await app.evaluate(`(document.querySelector("#probe").remove(), 1)`);
+  await sleep(1000);
+  console.log("ok selected text of a book has one menu, and a field keeps the menu of the system");
+}
+
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "paige-android-"));
 const books = writeBooks(work);
 adb("install", "-r", apk);
@@ -158,6 +191,7 @@ try {
   view(download("paige-sample.epub", books.sample));
   const place = await read(app, () => key("VOLUME_DOWN"));
   screenshot("reading.png");
+  await checkMenus();
   await closeBook(app, () => key("BACK"));
   shell(`am force-stop ${id}; am start -W -n ${activity}`);
   await checkPlace(app, place);

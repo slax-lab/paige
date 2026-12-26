@@ -29,7 +29,7 @@ export function Popover({ anchor, label, children }: { anchor: Anchor; label: st
       const limit = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
       const above = anchor.top - frame.top - height - gap;
       const below = anchor.bottom - frame.top + gap;
-      // Phones show their own menu above the selection, so this one goes below it.
+      // iPhones show their own menu above the selection, so this one goes below it.
       const touch = matchMedia("(pointer: coarse)").matches;
       const fitsBelow = below + height < frame.height - gap;
       const useAbove = above > gap && !(touch && fitsBelow);
