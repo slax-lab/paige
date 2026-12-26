@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::time::Instant;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -10,8 +11,8 @@ use tokio::task::JoinHandle;
 use crate::account::AccountState;
 use crate::store::now_ms;
 use crate::{
-    Error, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, notes, sources, sync,
-    translation,
+    Error, Log, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, log, notes, sources,
+    sync, translation,
 };
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
@@ -64,6 +65,7 @@ struct Opening {
 
 struct Inner {
     config: Config,
+    log: Arc<Log>,
     http: reqwest::Client,
     events: broadcast::Sender<Event>,
     opening: RwLock<Opening>,
@@ -81,6 +83,13 @@ struct Inner {
 impl App {
     pub fn new(config: Config) -> Result<Self> {
         std::fs::create_dir_all(&config.data)?;
+        let log = Arc::new(Log::new(config.data.join("logs")));
+        log.info(&format!(
+            "start {} {} {}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ));
         let http = reqwest::Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(10))
@@ -88,6 +97,7 @@ impl App {
         let app = Self {
             inner: Arc::new(Inner {
                 config,
+                log,
                 http,
                 events: broadcast::channel(256).0,
                 opening: RwLock::default(),
@@ -108,6 +118,16 @@ impl App {
 
     /// Runs one command. The name has the format `module.action`.
     pub async fn call(&self, name: &str, args: Value) -> Result<Value> {
+        if let Some(action) = name.strip_prefix("log.") {
+            return log::call(self, action, args).await;
+        }
+        let start = Instant::now();
+        let result = self.run(name, args).await;
+        self.log().result(name, start, &result);
+        result
+    }
+
+    async fn run(&self, name: &str, args: Value) -> Result<Value> {
         let (module, action) = name.split_once('.').unwrap_or((name, ""));
         account::start(self);
         if module == "account" {
@@ -130,19 +150,33 @@ impl App {
 
     /// Adds an EPUB file to the library. Returns the new book, or the existing one for the same file.
     pub async fn import(&self, file_name: &str, bytes: Vec<u8>) -> Result<Value> {
-        library::import(&self.bound(), file_name, bytes).await
+        let start = Instant::now();
+        self.log().info(&format!("import {} bytes", bytes.len()));
+        let result = library::import(&self.bound(), file_name, bytes).await;
+        self.log().result("import", start, &result);
+        result
     }
 
     /// Reads an image or a font of a book. Returns the media type and the content.
     pub async fn resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
-        if path.starts_with(library::ONLINE_COVER) {
-            return library::online_cover(&self.bound(), book_id);
+        let result = if path.starts_with(library::ONLINE_COVER) {
+            library::online_cover(&self.bound(), book_id)
+        } else {
+            book::resource(&self.bound(), book_id, path).await
+        };
+        // A page has many images, so only a problem gets a line.
+        if let Err(error) = &result {
+            self.log().failure("resource", error);
         }
-        book::resource(&self.bound(), book_id, path).await
+        result
     }
 
     pub fn config(&self) -> &Config {
         &self.inner.config
+    }
+
+    pub fn log(&self) -> &Arc<Log> {
+        &self.inner.log
     }
 
     pub fn http(&self) -> &reqwest::Client {
@@ -280,8 +314,14 @@ impl App {
     pub(crate) fn open(&self, state: AccountState, store: Option<Arc<Store>>) -> Self {
         if let (AccountState::SignedIn { device_id, .. }, Some(store)) = (&state, &store) {
             // No command can reach this account yet. A storage problem shows again at the next command.
-            let _ = ai::recover(store, device_id);
+            if let Err(error) = ai::recover(store, device_id) {
+                self.log().failure("questions of the last run", &error);
+            }
         }
+        self.log().info(match &state {
+            AccountState::SignedIn { .. } => "account opened",
+            AccountState::SignedOut => "account closed",
+        });
         let mut opening = self.opening_mut();
         let number = opening.number + 1;
         let old = std::mem::replace(
@@ -329,7 +369,15 @@ impl App {
         drop(opening);
         app.spawn(ai::watch(app.clone()));
         app.spawn(translation::watch(app.clone()));
-        app.spawn(learn::install(app.clone(), store));
+        let install = learn::install(app.clone(), store);
+        app.spawn({
+            let app = app.clone();
+            async move {
+                if let Err(error) = install.await {
+                    app.log().failure("books of the app", &error);
+                }
+            }
+        });
     }
 
     pub fn account(&self) -> AccountState {
@@ -353,6 +401,19 @@ impl App {
         drop(opening);
         if state == before {
             return None;
+        }
+        if let (
+            AccountState::SignedIn {
+                approved: old_approved,
+                offline: old_offline,
+                ..
+            },
+            AccountState::SignedIn { approved, offline, .. },
+        ) = (&before, &state)
+            && (old_approved, old_offline) != (approved, offline)
+        {
+            self.log()
+                .info(&format!("account approved {approved}, offline {offline}"));
         }
         self.emit("account.changed", &state);
         Some(state)
@@ -402,7 +463,7 @@ impl App {
 }
 
 pub fn unknown(name: &str) -> Error {
-    Error::new("unknownCommand", format!("{name} is not a command"))
+    Error::new("unknownCommand", format!("\"{name}\" is not a command"))
 }
 
 /// Reads the arguments of a command.

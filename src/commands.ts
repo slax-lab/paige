@@ -433,10 +433,17 @@ export interface Commands {
   "sync.state": { args: None; result: SyncState };
   "sync.now": { args: None; result: SyncState };
 
+  /** The log of this device, without user content. `agent` is the name of the browser engine. `about` comes before the lines in a shared file. */
+  "log.read": { args: { agent: string }; result: { about: string; lines: string } };
+  /** Writes one line for the interface. `at` has places in its code. */
+  "log.report": { args: { error: boolean; text: string; at: string[] }; result: null };
+
   /** The commands `shell.*` exist only in the app on a computer. Everywhere else the error is `unknownCommand`. */
   "shell.state": { args: None; result: ShellState };
   "shell.setKeepRunning": { args: { on: boolean }; result: ShellState };
   "shell.quit": { args: None; result: ShellState };
+  /** Saves a file in the downloads directory and shows it in the file manager. */
+  "shell.saveLog": { args: { name: string; text: string }; result: null };
   "shell.update": { args: None; result: UpdateState };
   /** Installs the new version and starts the app again. Fails with `noUpdate` if there is none. */
   "shell.installUpdate": { args: None; result: UpdateState };

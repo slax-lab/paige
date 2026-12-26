@@ -1,6 +1,7 @@
 package com.slax.paige
 
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -17,6 +18,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -78,8 +80,11 @@ class MainActivity : TauriActivity() {
     receive(intent)
   }
 
-  /** src/shell.js calls this object. */
+  /** src/shell.js and src/log/share.ts call this object. */
   inner class Bridge {
+    @JavascriptInterface
+    fun shareText(name: String, text: String) = share(name, text)
+
     /** `paper` is the background colour of the page, for example `#f6f8f4`. */
     @JavascriptInterface
     fun update(reading: Boolean, paper: String) {
@@ -94,6 +99,24 @@ class MainActivity : TauriActivity() {
         }
       }
     }
+  }
+
+  /** Opens the share sheet with a text file. The other app can read only this file. */
+  private fun share(name: String, text: String) {
+    val directory = File(cacheDir, "shared")
+    // The last file is not necessary any more.
+    directory.deleteRecursively()
+    directory.mkdirs()
+    val file = File(directory, File(name).name)
+    file.writeText(text)
+    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+    val send = Intent(Intent.ACTION_SEND)
+      .setType("text/plain")
+      .putExtra(Intent.EXTRA_STREAM, uri)
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // The share sheet needs this to show the name of the file and to pass the permission on.
+    send.clipData = ClipData.newRawUri(name, uri)
+    startActivity(Intent.createChooser(send, null))
   }
 
   private fun send(script: String, reply: ((String) -> Unit)? = null) {

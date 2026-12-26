@@ -1,0 +1,43 @@
+const zh = {
+  title: "日志",
+  open: "查看日志",
+  note: "遇到问题时，把日志发给帮你解决问题的人。日志记录小舒做过的操作和出现的错误，只存在这台设备上，小舒不会自动发送。日志不含书名、正文、笔记、提问、邮箱和密钥。",
+  onlyErrors: "只看错误",
+  lines: "日志内容",
+  empty: "没有记录。",
+  noErrors: "没有错误记录。",
+  latest: (count: number) => `这里显示最近 ${count} 条，新的在前。分享的文件包含全部记录。`,
+  share: "分享日志",
+  close: "关闭",
+  loading: "正在读取…",
+  saved: "已保存到“下载”文件夹。你可以把这个文件发给帮你解决问题的人。",
+  notRead: "没有读到日志，请再试一次。",
+  notShared: "没有分享成功，请再试一次。",
+  retry: "重试",
+  crashTitle: "这个页面出错了",
+  crashText: "书和笔记还在。请重新打开页面。如果又出错，请分享日志。",
+  reload: "重新打开",
+};
+
+const en: typeof zh = {
+  title: "Log",
+  open: "View log",
+  note: "If you have a problem, send the log to the person who helps you. It lists what Paige did and which errors came up. It stays on this device, and Paige never sends it by itself. It has no book titles, book text, notes, questions, email addresses or keys.",
+  onlyErrors: "Only errors",
+  lines: "Log entries",
+  empty: "The log is empty.",
+  noErrors: "The log has no errors.",
+  latest: (count) => `These are the latest ${count} entries, the newest first. The shared file has all entries.`,
+  share: "Share log",
+  close: "Close",
+  loading: "Loading…",
+  saved: "Saved in your Downloads folder. You can send this file to the person who helps you.",
+  notRead: "The log did not load. Try again.",
+  notShared: "The log was not shared. Try again.",
+  retry: "Try again",
+  crashTitle: "This page has a problem",
+  crashText: "Your books and notes are still here. Open the page again. If the problem comes back, share the log.",
+  reload: "Open again",
+};
+
+export const texts = { zh, en };

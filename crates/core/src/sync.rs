@@ -24,6 +24,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 use crate::account::{Session, lock, session_of};
 use crate::ai::{Prompt, answer_locally};
 use crate::app::{reply, unknown};
+use crate::log::short;
 use crate::store::{Cursor, now_ms};
 use crate::{AccountState, App, Error, Result, ai};
 use protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, read, read_reply, unexpected, write};
@@ -203,7 +204,10 @@ pub async fn run(session: &Arc<Session>) {
     let endpoint = loop {
         match network::open(session.key.clone(), local.as_deref()).await {
             Ok(endpoint) => break endpoint,
-            Err(_) => sleep(INTERVAL).await,
+            Err(error) => {
+                session.app.log().failure("sync network", &error);
+                sleep(INTERVAL).await;
+            }
         }
     };
     let last_sync_at = session.app.store().and_then(|store| store.local(LAST_SYNC));
@@ -356,6 +360,7 @@ impl Engine {
         connections.retain(|old| old.close_reason().is_none());
         connections.push(connection.clone());
         drop(connections);
+        self.app.log().info(&format!("sync {} connected", short(&peer.info.id)));
         // A check that waits for an older connection says nothing about this one.
         *lock(&peer.check) = None;
         // A download can still wait for the old connection of a device that stopped. It then tries again at once.
@@ -472,7 +477,18 @@ impl Engine {
             }
             self.update(|progress| progress.last_sync_at = Some(now));
         }
-        *lock(&peer.result) = Some(result.as_ref().map(|_| ()).map_err(|error| error.code));
+        let new = result.as_ref().map(|_| ()).map_err(|error| error.code);
+        let old = lock(&peer.result).replace(new);
+        // An exchange runs every 30 seconds, so only a change gets a line.
+        if old != Some(new) {
+            let name = format!("sync {}", short(&peer.info.id));
+            match &result {
+                Ok(()) => self.app.log().info(&format!("{name} ok")),
+                // The other device is not on. This is not a problem.
+                Err(error) if error.code == "deviceOffline" => self.app.log().info(&format!("{name} offline")),
+                Err(error) => self.app.log().failure(&name, error),
+            }
+        }
         self.update(|_| {});
         // The other device can have a file that was missing before.
         self.books.notify_one();
@@ -493,6 +509,9 @@ impl Engine {
             };
             if !page.records.is_empty() {
                 busy.get_or_insert_with(|| self.busy());
+                let count = page.records.len();
+                let from = short(&peer.info.id);
+                self.app.log().info(&format!("sync {from} sent {count} records"));
                 let (app, store, name) = (self.app.clone(), store.clone(), name.clone());
                 let merge = move || {
                     let merged = app.merge(page.records)?;
@@ -536,9 +555,15 @@ impl Engine {
                     };
                     let _busy = self.busy();
                     match books::download(&self.app, &connection, &file).await {
-                        Ok(()) => break,
+                        Ok(()) => {
+                            self.app.log().info("sync received a book");
+                            break;
+                        }
                         Err(problem) if matches!(problem.code, "deviceOffline" | "noBook") => {}
-                        Err(problem) => error = Some(problem.code),
+                        Err(problem) => {
+                            self.app.log().failure("sync of a book", &problem);
+                            error = Some(problem.code);
+                        }
                     }
                 }
             }
@@ -608,6 +633,8 @@ impl Engine {
             }
         }
         if peer.live().is_none() {
+            let name = short(&peer.info.id);
+            self.app.log().info(&format!("sync {name} disconnected"));
             *lock(&peer.result) = Some(Err(gone(()).code));
             self.update(|_| {});
         }
@@ -626,6 +653,8 @@ impl Engine {
             Err(_) => return,
         };
         if let Err(error) = result {
+            let name = short(&peer.info.id);
+            self.app.log().failure(&format!("request of {name}"), &error);
             let failed = Reply::Failed {
                 code: error.code.into(),
             };

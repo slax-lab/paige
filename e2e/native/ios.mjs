@@ -11,7 +11,7 @@ import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs";
 import { checkSecrets } from "./secrets.mjs";
 import { startServer } from "./server.mjs";
-import { checkShell, OPEN_LINK, receiveFiles } from "./shell.mjs";
+import { checkShell, OPEN_LINK, receiveFiles, shareLog } from "./shell.mjs";
 
 const bundle = path.resolve(process.argv[2]);
 const id = "com.slax.paige";
@@ -68,6 +68,14 @@ try {
   const [card, area] = await distance(app, ".account-card");
   assert.ok(area > 20 && card >= area, `the sign-in page starts at ${card}, the safe area at ${area}`);
   console.log(`ok the sign-in page is in the safe area (${card} ≥ ${area})`);
+  await shareLog(app);
+  await sleep(3000);
+  screenshot("share-log.png");
+  // The button stays off while the share sheet is open. An error would show a message.
+  assert.deepEqual(await app.evaluate(`[document.querySelector("dialog .primary").disabled, !!document.querySelector("dialog .error")]`), [true, false]);
+  console.log("ok the share sheet opens with the log");
+  launch();
+  await app.wait(`!!document.querySelector(".account-card")`);
   await signIn(app, server);
   screenshot("first-book.png");
   await closeBook(app);

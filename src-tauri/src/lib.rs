@@ -34,7 +34,10 @@ type Failure = Box<dyn std::error::Error>;
 async fn call(handle: AppHandle, app: State<'_, App>, name: String, args: Value) -> Result<Value, Error> {
     #[cfg(desktop)]
     if let Some(action) = name.strip_prefix("shell.") {
-        return desktop::call(&handle, action, args);
+        let start = std::time::Instant::now();
+        let result = desktop::call(&handle, action, args);
+        app.log().result(&name, start, &result);
+        return result;
     }
     #[cfg(mobile)]
     let _ = handle;
@@ -170,6 +173,7 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     };
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
+    app.log().catch_panics();
     let phone_test = cfg!(all(mobile, feature = "e2e"));
     if test_data().is_some() || phone_test {
         let data = data_directory(handle)?;

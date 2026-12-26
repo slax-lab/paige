@@ -4,6 +4,7 @@ import { call, on } from "./api";
 import type { AccountState, Place } from "./commands";
 import { Learn } from "./learn";
 import { Library } from "./library";
+import { reportStep } from "./log/report";
 import { Reader } from "./reader";
 import { Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
@@ -35,6 +36,11 @@ export function App() {
     setReading(undefined);
     setTab("library");
   }, [signedOut]);
+
+  const page = !account ? undefined : signedOut ? "signIn" : reading ? "reader" : tab;
+  useEffect(() => {
+    if (page) reportStep(`page ${page}`);
+  }, [page]);
 
   // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it.
   useEffect(() => {

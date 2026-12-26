@@ -359,6 +359,8 @@ async fn an_error_shows_and_a_new_start_tries_again() {
     let book = import(&app, &long_book(1)).await;
     begin(&app, &book, "0.xhtml").await;
     assert_eq!(wait(&app, &book, "failed").await["errorCode"], "busy");
+    let log = call(&app, "log.read", json!({ "agent": "test" })).await;
+    assert!(log.to_string().contains("translation failed busy"), "{log}");
     assert_eq!(model.asked(), 1);
 
     model.set(|_, user| Ok(translated(user)));

@@ -57,6 +57,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         computer,
         key_store: false,
     })?;
+    app.log().catch_panics();
     let peers =
         std::env::var_os("PAIGE_LOCAL_PEERS").map_or_else(|| std::path::Path::new(data).join("peers"), PathBuf::from);
     let public = std::env::var("PAIGE_PUBLIC_NETWORK").is_ok_and(|value| value == "1");

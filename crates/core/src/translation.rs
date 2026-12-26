@@ -309,7 +309,8 @@ pub async fn watch(app: App) {
         match step(&app, &store).await {
             Ok(true) => pause = FIRST_PAUSE,
             Ok(false) => changed(&app, &mut events, &[JOB, WORK, "progress", "book"], CHECK).await,
-            Err(_) => {
+            Err(error) => {
+                app.log().failure("translation", &error);
                 // The user can start again at once, or select another source.
                 changed(&app, &mut events, &[JOB], pause).await;
                 pause = (pause * 2).min(LONGEST_PAUSE);

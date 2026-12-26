@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use paige_core::Error;
+use paige_core::{App, Error};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::utils::config::BundleType;
@@ -121,7 +121,9 @@ pub fn start(handle: &AppHandle) {
     tauri::async_runtime::spawn(async move {
         loop {
             // Without a network, the next check tries again. The user did not ask for this check, so there is no message.
-            let _ = check(&handle, &exe).await;
+            if let Err(error) = check(&handle, &exe).await {
+                failed(&handle, "update check", error.as_ref());
+            }
             tokio::time::sleep(PAUSE).await;
         }
     });
@@ -140,15 +142,26 @@ async fn check(handle: &AppHandle, exe: &Path) -> Result<(), Failure> {
     let bytes = update.download(|_, _| {}, || {}).await?;
     let version = update.version.clone();
     let silent = is_silent(bundle_type(), exe);
+    let task = handle.clone();
     let package = tauri::async_runtime::spawn_blocking(move || {
         // If the silent way fails, the user can start the installation and see its result.
-        let installed = silent && update.install(&bytes).is_ok();
+        let installed = silent
+            && update
+                .install(&bytes)
+                .inspect_err(|error| failed(&task, "silent update", error))
+                .is_ok();
         (!installed).then_some((update, bytes))
     })
     .await?;
     updates.ready(version, package);
     changed(handle);
     Ok(())
+}
+
+/// Writes the reason to the log. The user sees only that the update failed.
+fn failed(handle: &AppHandle, what: &str, error: &dyn std::error::Error) {
+    let error = Error::new("updateFailed", error.to_string());
+    handle.state::<App>().log().failure(what, &error);
 }
 
 fn changed(handle: &AppHandle) {
@@ -180,7 +193,10 @@ pub fn install(handle: &AppHandle) -> Result<Value, Error> {
         match result {
             Ok(true) => return task.request_restart(),
             Ok(false) => updates.state().status = Status::Ready,
-            Err(_) => updates.state().status = Status::Failed,
+            Err(error) => {
+                failed(&task, "update", error.as_ref());
+                updates.state().status = Status::Failed;
+            }
         }
         changed(&task);
     });
