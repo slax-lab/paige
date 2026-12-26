@@ -14,7 +14,7 @@
     "e2e": "cargo build -p paige-dev -p paige-server && playwright test",
     "tauri": "tauri",
     "check": "npm run check:docs && npm run check:rust && npm run check:web && npm run e2e",
-    "check:docs": "node scripts/check.mjs && node packs/build/check.mjs && node --test scripts/check.test.mjs scripts/licences.test.mjs",
+    "check:docs": "node scripts/check.mjs && node packs/build/check.mjs && node --test scripts/check.test.mjs scripts/licences.test.mjs packaging/release.test.mjs",
     "check:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "check:web": "npm run build && npm test"
   },
@@ -33,6 +33,8 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@fontsource-variable/noto-sans-sc": "^6.0.0",
+    "@fontsource/ubuntu": "^6.0.0",
     "@tauri-apps/api": "^2.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

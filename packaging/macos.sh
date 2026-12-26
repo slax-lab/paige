@@ -14,5 +14,8 @@ mkdir -p "$out"
 cp -R "$bundle/macos/Paige.app" "$out/"
 cp "$bundle"/dmg/*.dmg "$out/"
 codesign --verify --deep --strict "$out/Paige.app"
+# The app installs this archive when it updates itself. The name is the name of the disk image.
+image=$(basename "$out"/*.dmg .dmg)
+COPYFILE_DISABLE=1 tar -czf "$out/$image.app.tar.gz" -C "$out" Paige.app
 lipo -archs "$out/Paige.app/Contents/MacOS/paige"
 ls -lh "$out"

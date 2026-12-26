@@ -84,6 +84,27 @@ GNOME 默认没有托盘，需要 AppIndicator 扩展。没有托盘图标时，
 
 关于页列出应用使用的全部开源软件。修改 `src-tauri/gen/android` 的依赖后，先运行 `packaging/android.sh`，再运行 `node scripts/licences-android.mjs`。
 
+## 发布
+
+电脑上的小舒从 GitHub 的最新正式版自动升级，规则见[规格第 14 节](../docs/spec.md#14-自动升级)。
+
+第一次发布前，在 GitHub 仓库里设置两项：
+
+- 变量 `PAIGE_SERVER`：账号服务的 `https` 地址。
+- 密钥 `TAURI_SIGNING_PRIVATE_KEY`：升级私钥的内容。私钥没有密码。私钥不进入仓库，需要另外备份。私钥丢失后，已安装的小舒不能再升级。
+
+每次发布：
+
+1. 修改 `package.json` 的版本，运行 `npm install --package-lock-only`，合并到 `main`。
+2. 给这个提交加标签 `v版本号`，推送标签。
+3. `Release` 流程打包、检查、签名，并生成发布草稿。标签和版本不一致时，流程停止。
+4. 下载草稿里的安装包，手工检查。
+5. 在 GitHub 上发布草稿。发布后，用户的小舒会开始升级。
+
+草稿和标为 Pre-release 的版本不会触发升级。不要只删除有问题的版本，要发布一个版本号更高的修复版，因为应用不会降级。
+
+也可以在本机运行 `node packaging/release.mjs <安装包目录>`。它生成签名和 `latest.json`，不上传文件。
+
 ## 原生检查
 
 检查需要真实的账号服务，先运行 `cargo build -p paige-server`。

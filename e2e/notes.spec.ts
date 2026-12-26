@@ -58,11 +58,14 @@ test("only a Chinese book offers the Chinese fonts", async ({ page, device, serv
   const { computer } = await pair(device, server);
   await importBook(computer, book("蜗牛", "en", text));
   await importBook(computer, book("Snail", "en", "The snail walks slowly. ".repeat(20)));
-  const fonts = page.getByRole("radiogroup", { name: "字体" }).getByRole("radio");
+  const named = ["Ubuntu", "Brela", "Inter", "Source Serif 4", "Literata"];
+  const fonts = (name: string) => page.getByRole("radiogroup", { name, exact: true }).getByRole("radio");
   await openPanel(page, computer, "蜗牛", "排版");
-  await expect(fonts).toHaveText(["书中字体", "宋体", "黑体", "楷体"]);
+  const chinese = ["Noto Sans SC", "仓耳玄三", "仓耳云黑", "Noto Serif SC", "霞鹜文楷"];
+  await expect(fonts("中文字体")).toHaveText(["书中字体", "宋体", "黑体", "楷体", ...chinese]);
+  await expect(fonts("英文字体")).toHaveText(["跟随中文字体", ...named]);
   await page.getByRole("radio", { name: "楷体" }).click();
   await openPanel(page, computer, "Snail", "排版");
-  await expect(fonts).toHaveText(["书中字体", "衬线体", "无衬线体"]);
+  await expect(fonts("字体")).toHaveText(["书中字体", "衬线体", "无衬线体", ...named]);
   await expect(page.getByRole("radio", { name: "衬线体", exact: true })).toHaveAttribute("aria-checked", "true");
 });

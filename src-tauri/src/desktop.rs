@@ -12,7 +12,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Builder, DragDropEvent, Manager, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_window_state::StateFlags;
 
-use crate::files;
+use crate::{files, updates};
 
 struct Text {
     name: &'static str,
@@ -103,7 +103,10 @@ pub fn plugins(builder: Builder<Wry>) -> Builder<Wry> {
     let window_state = tauri_plugin_window_state::Builder::default()
         .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
         .build();
-    builder.plugin(one_process).plugin(window_state)
+    builder
+        .plugin(one_process)
+        .plugin(window_state)
+        .plugin(tauri_plugin_updater::Builder::new().build())
 }
 
 /// The commands `shell.*`. The browser version does not have them.
@@ -118,6 +121,8 @@ pub fn call(handle: &AppHandle, action: &str, args: Value) -> Result<Value, Erro
         "setKeepRunning" => keep.set(serde_json::from_value::<Set>(args)?.on)?,
         "quit" => handle.exit(0),
         "saveLog" => return save_log(handle, serde_json::from_value(args)?),
+        "update" => return Ok(updates::state(handle)),
+        "installUpdate" => return updates::install(handle),
         _ => return Err(Error::new("unknownCommand", format!("shell.{action} is not a command"))),
     }
     Ok(json!({ "keepRunning": keep.get(), "canKeepRunning": keep.tray }))

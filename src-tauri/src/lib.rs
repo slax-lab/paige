@@ -5,6 +5,8 @@ mod desktop;
 #[cfg(feature = "e2e")]
 mod e2e;
 mod files;
+#[cfg(desktop)]
+mod updates;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -212,6 +214,8 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
         Some(_) if cfg!(target_os = "macos") => window.incognito(true),
         Some(data) => window.data_directory(data.join("webview")),
     };
+    #[cfg(desktop)]
+    updates::start(handle);
     #[cfg(desktop)]
     desktop::open_window(window)?;
     #[cfg(mobile)]
