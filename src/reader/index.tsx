@@ -816,6 +816,8 @@ function OpenBook(props: {
         <div
           ref={host}
           className="reader-host"
+          // Text here has the menu of the reader, so the Android app does not show the menu of the system.
+          data-own-menu
           data-font={settings.font}
           data-latin={settings.latin}
           style={{

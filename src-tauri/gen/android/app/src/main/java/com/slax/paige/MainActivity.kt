@@ -11,10 +11,14 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.system.Os
+import android.view.ActionMode
 import android.view.KeyEvent
+import android.view.Menu
+import android.view.MenuInflater
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -39,6 +43,8 @@ class MainActivity : TauriActivity() {
 
   private var webView: WebView? = null
   @Volatile private var reading = false
+  /** The last touch was on text that has its own menu in the page. */
+  @Volatile private var ownMenu = false
 
   private external fun startTls(context: Context)
 
@@ -84,6 +90,11 @@ class MainActivity : TauriActivity() {
   inner class Bridge {
     @JavascriptInterface
     fun shareText(name: String, text: String) = share(name, text)
+
+    @JavascriptInterface
+    fun touch(ownMenu: Boolean) {
+      this@MainActivity.ownMenu = ownMenu
+    }
 
     /** `paper` is the background colour of the page, for example `#f6f8f4`. */
     @JavascriptInterface
@@ -135,6 +146,33 @@ class MainActivity : TauriActivity() {
       send("window.dispatchEvent(new CustomEvent('paige:volume', { detail: '$direction' }))")
     }
     return true
+  }
+
+  /** The reader has its own menu for selected text, so the menu of the system does not open there. */
+  override fun onWindowStartingActionMode(callback: ActionMode.Callback, type: Int): ActionMode? =
+    if (ownMenu && type == ActionMode.TYPE_FLOATING) HiddenMenu(callback)
+    else super.onWindowStartingActionMode(callback, type)
+
+  /** Without an action mode, the WebView removes the selection. This one is active but shows nothing. */
+  private inner class HiddenMenu(private val callback: ActionMode.Callback) : ActionMode() {
+    private val menu = PopupMenu(this@MainActivity, window.decorView).menu
+
+    init {
+      type = TYPE_FLOATING
+    }
+
+    override fun finish() = callback.onDestroyActionMode(this)
+    override fun getMenu(): Menu = menu
+    override fun getMenuInflater() = MenuInflater(this@MainActivity)
+    override fun invalidate() = Unit
+    override fun getTitle(): CharSequence? = null
+    override fun setTitle(title: CharSequence?) = Unit
+    override fun setTitle(id: Int) = Unit
+    override fun getSubtitle(): CharSequence? = null
+    override fun setSubtitle(subtitle: CharSequence?) = Unit
+    override fun setSubtitle(id: Int) = Unit
+    override fun getCustomView(): View? = null
+    override fun setCustomView(view: View?) = Unit
   }
 
   /** The interface cancels the event when it closes something. If not, the app goes to the background. */

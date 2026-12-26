@@ -54,5 +54,8 @@
       activity.update(root.dataset.reading === "true", getComputedStyle(root).getPropertyValue("--paper").trim());
     new MutationObserver(report).observe(root, { attributeFilter: ["data-reading", "data-theme"] });
     window.addEventListener("load", report);
+    // A long press selects text some time after this event, so the activity knows the place before the menu opens.
+    const touch = ({ target }) => activity.touch(target instanceof Element && !!target.closest("[data-own-menu]"));
+    window.addEventListener("pointerdown", touch, { capture: true });
   });
 })();
