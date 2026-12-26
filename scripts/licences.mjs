@@ -18,6 +18,9 @@ export const allowed = [
   "MIT",
   // MPL-2.0 covers only its own files: we use them without changes, and the about page links to their source.
   "MPL-2.0",
+  // OFL-1.1 and UFL-1.0 cover the fonts in the app: we use them without changes, and the about page shows their text.
+  "OFL-1.1",
+  "UFL-1.0",
   "Unicode-3.0",
   "Zlib",
 ];

@@ -173,8 +173,22 @@
   max-width: 100%;
 }
 
-.reader-host:not([data-font="book"]) .book-text *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *, x-translation) {
+.reader-host:not([data-font="book"]) .book-text *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *, x-translation),
+.reader-host:not([data-latin="auto"]) .book-text[data-script="latin"] *:not(pre, pre *, code, code *, kbd, samp, tt, svg *, math, math *, x-translation) {
   font-family: inherit !important;
+}
+
+/* The marks “ ” ‘ ’ — … of English text in a Chinese chapter. In many Chinese fonts, they are as wide as a character. */
+.reader-host:not([data-latin="auto"]) .book-text[data-script] .reader-latin-mark,
+.reader-host:not([data-font="book"]) .book-text[data-script] .reader-latin-mark {
+  font-family: var(--book-font-latin) !important;
+}
+
+/* A Chinese paragraph in an English chapter. */
+.reader-host:not([data-latin="auto"]) .book-text[data-script] .reader-han {
+  font-family: var(--book-font) !important;
+  /* Fonts such as Noto Sans SC have other marks for each language. */
+  -webkit-locale: "zh-CN";
 }
 
 .book-text p {
