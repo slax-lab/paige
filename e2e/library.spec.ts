@@ -207,6 +207,8 @@ test("the user can delete the records with the book, or later", async ({ page, d
   await page.getByRole("button", { name: "“呐喊”的详细信息" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   await page.getByRole("dialog").getByRole("checkbox", { name: "同时删除这些记录" }).check();
+  await expect(page.getByRole("dialog")).not.toContainText("会留下");
+  await expect(page.getByRole("dialog")).toContainText("你的所有设备都会删除这些记录");
   await page.getByRole("button", { name: "删除，不再恢复" }).click();
   await expect(books(page)).toHaveText(["边城"]);
   expect(await bookmarks()).toEqual([second.id]);

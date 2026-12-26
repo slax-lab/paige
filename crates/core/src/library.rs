@@ -377,11 +377,13 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
     for id in books {
         let book: Option<Value> = store.get("book", id)?;
         if *everything {
-            for kind in ["progress", "cover", DELETED] {
+            for kind in ["progress", "cover"] {
                 if exists(kind, id) {
                     store.delete(kind, id)?;
                 }
             }
+            // Always, because another device can have this record from a delete that did not arrive here yet.
+            store.delete(DELETED, id)?;
         } else if let Some(book) = &book {
             store.put(DELETED, id, book)?;
         }

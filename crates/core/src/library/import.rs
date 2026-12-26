@@ -5,7 +5,7 @@ use std::io::Write;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{BookRecord, DELETED, book, file_path};
+use super::{BookRecord, DELETED, ONLINE_COVER, book, file_path};
 use crate::app::reply;
 use crate::store::now_ms;
 use crate::{App, Error, Result, learn};
@@ -47,7 +47,8 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
         if store.get::<BookRecord>("book", id)?.is_none() {
             // A deleted book comes back with the title, the group and the cover that the user gave it.
             let known: Option<BookRecord> = store.get(DELETED, id).unwrap_or_default();
-            let details = known.unwrap_or_else(|| BookRecord {
+            let own_cover = metadata.cover.clone();
+            let mut details = known.unwrap_or_else(|| BookRecord {
                 title: if metadata.title.is_empty() {
                     title
                 } else {
@@ -59,6 +60,13 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
                 cover: metadata.cover,
                 ..BookRecord::default()
             });
+            let is_online = details
+                .cover
+                .as_ref()
+                .is_some_and(|cover| cover.starts_with(ONLINE_COVER));
+            if is_online && !matches!(store.get::<Value>("cover", id), Ok(Some(_))) {
+                details.cover = own_cover;
+            }
             let record = BookRecord {
                 added_at: now_ms(),
                 file: file.clone(),

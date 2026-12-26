@@ -79,9 +79,9 @@ export function DeleteBooks({ books, onClose, onDone }: { books: Book[]; onClose
     >
       {books.length > 1 && <p className="library-delete-names">{books.map(({ title }) => title).join(" · ")}</p>}
       <p>{text.deleteText}</p>
-      <p>{text.deleteKept}</p>
+      <p>{everything ? text.deleteGone : text.deleteKept}</p>
       <RecordList />
-      <p className="muted">{text.deleteReturn}</p>
+      <p className="muted">{everything ? text.deleteForever : text.deleteReturn}</p>
       <label className="library-checkbox">
         <input type="checkbox" checked={everything} onChange={(event) => setEverything(event.target.checked)} />
         {text.deleteEverything}

@@ -246,6 +246,24 @@ fn slice(units: &[u16], start: usize, end: usize) -> String {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn a_question_about_a_deleted_book_names_the_book() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = App::new(crate::Config {
+            data: dir.path().into(),
+            server: String::new(),
+            device_name: "Test".into(),
+            computer: true,
+            key_store: false,
+        })
+        .unwrap();
+        crate::account::open_for_test(&app).unwrap();
+        let book = json!({ "title": "Garden", "author": "Nobody" });
+        app.put(library::DELETED, "b1", &book).unwrap();
+        let prompt = build(&app, "b1", None, &Reading::default(), "Why?").await.unwrap();
+        assert!(prompt.user.contains("Book: Garden\nAuthor: Nobody"), "{}", prompt.user);
+    }
+
     fn facts() -> Facts {
         Facts {
             title: "Garden".into(),

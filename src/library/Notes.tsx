@@ -126,7 +126,10 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
           {text.more}
         </button>
       )}
-      {deleting && <DeleteRecords book={deleting} onClose={() => setDeleting(undefined)} />}
+      {/* The book can come back from another device while the dialog is open. */}
+      {deleting && data.books.some((book) => book.deleted && book.id === deleting.id) && (
+        <DeleteRecords book={deleting} onClose={() => setDeleting(undefined)} />
+      )}
     </>
   );
 }
