@@ -6,6 +6,7 @@ import { useLanguage, useText } from "../ui/text";
 import { leave } from "./end";
 import { CodeInput, ErrorText, Resend } from "./fields";
 import { hasNoApprover } from "./Notices";
+import { DeviceCode, TransferGuide } from "./Pairing";
 import { errorText, texts } from "./text";
 import { useAction } from "./useAction";
 
@@ -41,8 +42,8 @@ export function AccountSettings({ account }: { account: AccountState }) {
   return (
     <>
       <Account account={account} />
+      <Devices devices={devices} error={error} account={account} onChange={load} />
       <Sync state={sync} alone={devices?.length === 1} onChange={setSync} />
-      <Devices devices={devices} error={error} approved={account.approved} onChange={load} />
     </>
   );
 }
@@ -214,13 +215,17 @@ function Sync({ state, alone, onChange }: { state?: SyncState; alone: boolean; o
   );
 }
 
-function Devices(props: { devices?: Device[]; error?: CallError; approved: boolean; onChange: () => void }) {
+function Devices(props: { devices?: Device[]; error?: CallError; account: Open; onChange: () => void }) {
   const text = useText(texts);
   const ago = useAgo();
-  const { devices, approved, onChange } = props;
+  const { devices, account, onChange } = props;
+  const { approved, email } = account;
+  const [showGuide, setShowGuide] = useState(false);
   const [removing, setRemoving] = useState<Device>();
   const { busy, error, run } = useAction();
   const canApprove = approved && !!devices?.some((device) => device.current && device.computer);
+  const rank = (device: Device) => (device.current ? 0 : device.approved ? 2 : 1);
+  const noApprover = hasNoApprover(devices);
   const state = (device: Device) => {
     if (!device.approved) return device.current ? text.waitingTitle : text.pending;
     if (device.online) return text.online;
@@ -228,12 +233,22 @@ function Devices(props: { devices?: Device[]; error?: CallError; approved: boole
   };
   return (
     <section>
-      <h2>{text.devices}</h2>
-      {!approved && <p>{hasNoApprover(devices) ? text.waitingAlone : text.waitingText}</p>}
-      {!approved && !hasNoApprover(devices) && <p className="small muted">{text.waitingLost}</p>}
-      {approved && !canApprove && devices?.some((device) => !device.approved) && <p>{text.approveOnComputer}</p>}
+      <div className="account-device-heading">
+        <h2>{text.devices}</h2>
+        {approved && devices && (
+          <button type="button" className="primary" aria-expanded={showGuide} onClick={() => setShowGuide(!showGuide)}>
+            <span aria-hidden="true">{showGuide ? "−" : "+"} </span>{text.setup}
+          </button>
+        )}
+      </div>
+      {approved && devices && showGuide && <TransferGuide devices={devices} email={email} />}
+      {!approved && <p>{noApprover ? text.waitingAlone : text.waitingText}</p>}
+      {!approved && !noApprover && <p className="small muted">{text.waitingLost}</p>}
+      {approved && !showGuide && devices?.some((device) => !device.approved) && (
+        <p>{canApprove ? text.match : text.approveOnComputer}</p>
+      )}
       {!devices && !props.error && <p className="muted">{text.loading}</p>}
-      {!devices && props.error && (
+      {props.error && (
         <>
           <ErrorText>{errorText(text, props.error)}</ErrorText>
           <button type="button" onClick={onChange}>
@@ -244,40 +259,52 @@ function Devices(props: { devices?: Device[]; error?: CallError; approved: boole
       <ErrorText>{error}</ErrorText>
       {devices && (
         <ul className="account-devices">
-          {devices.map((device) => (
+          {[...devices].sort((a, b) => rank(a) - rank(b)).map((device) => (
             <li key={device.id}>
-              <div>
-                <strong>{device.name}</strong>
+              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                {device.computer ? (
+                  <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></>
+                ) : (
+                  <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 19h4" /></>
+                )}
+              </svg>
+              <div className="account-device-info" id={`device-${device.id}`}>
+                <strong><bdi>{device.name}</bdi></strong>
                 <span className="small muted">
                   {device.computer ? text.computer : text.phone} · {device.current ? text.thisDevice : state(device)}
                 </span>
+                {!device.approved && (canApprove || (device.current && !noApprover)) && <DeviceCode id={device.id} />}
               </div>
-              {canApprove && !device.approved && (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy}
-                  aria-label={text.approveName(device.name)}
-                  onClick={() =>
-                    run(async () => {
-                      await call("account.approve", { deviceId: device.id });
-                      onChange();
-                    })
-                  }
-                >
-                  {text.approve}
-                </button>
-              )}
               {approved && !device.current && (
-                <button
-                  type="button"
-                  className="danger"
-                  disabled={busy}
-                  aria-label={text.removeName(device.name)}
-                  onClick={() => setRemoving(device)}
-                >
-                  {device.approved ? text.remove : text.reject}
-                </button>
+                <div className="account-actions">
+                  {canApprove && !device.approved && (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      aria-label={text.approveName(device.name)}
+                      aria-describedby={`device-${device.id}`}
+                      onClick={() =>
+                        run(async () => {
+                          await call("account.approve", { deviceId: device.id });
+                          onChange();
+                        })
+                      }
+                    >
+                      {text.approve}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="danger"
+                    disabled={busy}
+                    aria-label={text.removeName(device.name)}
+                    aria-describedby={`device-${device.id}`}
+                    onClick={() => setRemoving(device)}
+                  >
+                    {device.approved ? text.remove : text.reject}
+                  </button>
+                </div>
               )}
             </li>
           ))}

@@ -4,11 +4,12 @@ import type { AccountState, Device } from "../commands";
 import { useText } from "../ui/text";
 import { accountIsOpen } from "./end";
 import { ErrorText } from "./fields";
+import { approver, DeviceCode } from "./Pairing";
 import { texts } from "./text";
 import { useAction } from "./useAction";
 
 /** A waiting device cannot get in by itself when the last computer leaves. The user must sign in again. */
-export const hasNoApprover = (devices?: Device[]) => !!devices && !devices.some((device) => device.approved && device.computer);
+export const hasNoApprover = (devices?: Device[]) => !!devices && !approver(devices);
 
 /** The devices that the user wants to look at later. They stay in the settings. */
 const later = new Set<string>();
@@ -27,7 +28,7 @@ export function AccountNotices({ account, reading }: { account: AccountState; re
   }, []);
 
   if (account.status === "signedOut") return null;
-  if (!account.approved) return reading ? null : <Waiting />;
+  if (!account.approved) return reading ? null : <Waiting id={account.deviceId} />;
   return <NewDevice key={account.accountId} />;
 }
 
@@ -45,15 +46,22 @@ function useDevices() {
 }
 
 /** On the new device: it waits for an approved computer. */
-function Waiting() {
+function Waiting({ id }: { id: string }) {
   const text = useText(texts);
   const [open, setOpen] = useState(true);
   const [devices] = useDevices();
   if (!open) return null;
+  const computer = devices && approver(devices);
   return (
     <aside className="account-notice" aria-label={text.waitingTitle}>
       <h2>{text.waitingTitle}</h2>
-      <p>{hasNoApprover(devices) ? text.waitingAlone : text.waitingText}</p>
+      {hasNoApprover(devices) ? <p>{text.waitingAlone}</p> : (
+        <>
+          <DeviceCode id={id} />
+          <p>{text.waitingText}</p>
+          {computer && <p className="small muted">{text.approver} · <bdi>{computer.name}</bdi></p>}
+        </>
+      )}
       <div className="account-actions">
         <button type="button" onClick={() => setOpen(false)}>
           {text.gotIt}
@@ -81,6 +89,7 @@ function NewDevice() {
   return (
     <aside className="account-notice" role="alert" aria-label={text.askTitle(device.name)}>
       <h2>{text.askTitle(device.name)}</h2>
+      <DeviceCode id={device.id} />
       <p>{text.askText}</p>
       <ErrorText>{error}</ErrorText>
       <div className="account-actions">

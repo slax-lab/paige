@@ -132,7 +132,7 @@ test("edits without a connection meet later", async ({ device, server }) => {
   }
 });
 
-test("a large book continues after the computer stopped", async ({ device, server }) => {
+test("a large book continues after the computer stopped", async ({ page, device, server }) => {
   test.setTimeout(100_000);
   const { computer, phone } = await pair(device, server);
   const { id } = await addBook(computer, "很大的书", randomBytes(30 * 1024 * 1024));
@@ -148,9 +148,15 @@ test("a large book continues after the computer stopped", async ({ device, serve
   await expect.poll(parts, { intervals: [2], timeout: 15_000 }).toBe(1);
   await computer.quit();
   expect((await list(phone)).map(({ ready }) => ready)).toEqual([false]);
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("button", { name: "添加设备与换机" }).click();
+  const guide = page.getByRole("region", { name: "添加设备与换机" });
+  await expect(guide).toContainText("本机已有 0 / 1 本书的文件");
   await computer.restart();
   // The phone first notices that the old connection is dead. This takes 10 seconds. The rest is slow on a busy computer.
   await expect.poll(async () => (await list(phone))[0].ready, { timeout: 60_000 }).toBe(true);
+  await expect(guide).toContainText("本机已有 1 / 1 本书的文件");
   expect((await phone.call<{ book: Book }>("book.open", { id })).book.title).toBe("很大的书");
   expect(parts()).toBe(0);
 });
