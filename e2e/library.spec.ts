@@ -239,6 +239,8 @@ test("changes the information of a book", async ({ page, device }) => {
 });
 
 test("pins at most five books to the front of the shelf", async ({ page, device }) => {
+  // WebKit draws shadows without a GPU on the CI machine. Each of the many clicks then takes about one second.
+  test.setTimeout(90_000);
   const phone = await device({ signedIn: true });
   for (const title of ["1", "2", "3", "4", "5", "6"]) await add(phone, `书${title}`);
   await page.goto(phone.url);
