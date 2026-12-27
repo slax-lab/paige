@@ -1,4 +1,4 @@
-import type { ReadingDay } from "../src/commands";
+import type { Highlight, Place, Question, ReadingDay } from "../src/commands";
 import { type Device, expect, test } from "./device";
 
 const packs = "tests/fixtures/packs";
@@ -49,7 +49,7 @@ test("only the time before an action counts", async ({ page, device }) => {
   expect(await seconds(here)).toBeLessThan(read + 5 * 60);
 
   await page.getByRole("button", { name: "学习" }).click();
-  await expect(page.getByRole("button", { name: "阅读时间" })).toContainText("今天");
+  await expect(page.getByRole("button", { name: "阅读记录" })).toContainText("今天");
 });
 
 test("a question counts without a page turn", async ({ page, device }) => {
@@ -81,11 +81,11 @@ test("the calendar shows a year, and a day shows its books", async ({ page, devi
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(here.url);
   await page.getByRole("button", { name: "学习" }).click();
-  const line = page.getByRole("button", { name: "阅读时间" });
+  const line = page.getByRole("button", { name: "阅读记录" });
   await expect(line).toContainText("今天 42 分钟 · 本周 2 小时 12 分钟");
   await line.click();
 
-  const dialog = page.getByRole("dialog", { name: "阅读时间" });
+  const dialog = page.getByRole("dialog", { name: "阅读记录" });
   await expect(dialog).toContainText("最近一年读了 2 小时 22 分钟");
   await expect(dialog).toContainText("12月24日");
   const day = (date: string) => dialog.locator(`[data-date="${date}"]`);
@@ -115,4 +115,106 @@ test("the calendar shows a year, and a day shows its books", async ({ page, devi
   expect(fits).toBe(true);
   await dialog.getByRole("button", { name: "关闭" }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+/** Two books, and one day with all kinds of records. */
+async function pastDays(device: Device) {
+  const { bookId, title, other } = await shelf(device);
+  const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  const place: Place = { unit: "text/c1-1.xhtml", start: 0, end: 4, quote: "雨后的清早" };
+  // Only a restore can set the time.
+  const highlight = async (book: string, note: string, createdAt: number) => {
+    const item = await device.call<Highlight>("notes.saveHighlight", { bookId: book, place, color: "yellow", note });
+    await device.call("notes.delete", { kind: "highlight", id: item.id });
+    await device.call("notes.restore", { kind: "highlight", item: { ...item, createdAt } });
+  };
+  await device.call("reading.add", { date: "2026-12-22", bookId, seconds: 40 * 60 });
+  await highlight(bookId, "蜗牛起得真早", at(22, 9, 5));
+  await highlight(bookId, "", at(22, 21, 30));
+  await highlight(other?.id ?? "", "另一本书的批注", at(18, 10));
+  const question = (id: string, book: string, text: string, createdAt: number, quote?: Place): Question => ({
+    id, bookId: book, place: quote, question: text, answer: `${text}的回答`, status: "done", createdAt,
+  });
+  // The core sorts the questions, the newest first.
+  const questions = [
+    question("q3", bookId, "蜗牛为什么过桥", at(22, 22), place),
+    question("q2", "", "今天读什么", at(22, 8)),
+    question("q1", "", "只聊了几句", at(20, 12)),
+  ];
+  return { bookId, title, other, questions };
+}
+
+test("a day shows its notes and its conversation", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, packs });
+  const { title, other, questions } = await pastDays(here);
+  await here.call("library.delete", { ids: [other?.id] });
+  await page.clock.install({ time: NOW });
+  await page.route("**/core/call/ai.questions", (route) => route.fulfill({ json: questions }));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: "阅读记录" }).click();
+  const dialog = page.getByRole("dialog", { name: "阅读记录" });
+  const day = (date: string) => dialog.locator(`[data-date="${date}"]`);
+
+  // Only the days without reading time have the mark.
+  await expect(day("2026-12-20")).toHaveAttribute("data-noted");
+  await expect(day("2026-12-18")).toHaveAttribute("data-noted");
+  await expect(day("2026-12-22")).not.toHaveAttribute("data-noted");
+  await expect(day("2026-12-21")).not.toHaveAttribute("data-noted");
+
+  await day("2026-12-22").click();
+  const notes = dialog.getByRole("region", { name: "划线和批注" });
+  await expect(notes.getByRole("listitem")).toHaveCount(2);
+  await expect(notes.getByRole("listitem").first()).toContainText(`09:05 · ${title}`);
+  await expect(notes.getByRole("listitem").first()).toContainText("蜗牛起得真早");
+  await expect(notes.getByRole("listitem").last()).toContainText("21:30");
+  const talk = dialog.getByRole("region", { name: "对话" });
+  await expect(talk.getByText("今天读什么的回答")).toBeVisible();
+  await expect(talk.getByText(`22:00 · ${title}`)).toBeVisible();
+  await expect(talk.getByText("只聊了几句")).toHaveCount(0);
+  // The older question is above the newer one.
+  const top = async (text: string) => (await talk.getByText(text, { exact: true }).boundingBox())?.y ?? 0;
+  expect(await top("今天读什么")).toBeLessThan(await top("蜗牛为什么过桥"));
+
+  // The day is long. The button to close stays in view, and nothing is wider than the dialog.
+  await expect(dialog.getByRole("button", { name: "关闭" })).toBeInViewport({ ratio: 1 });
+  // The bar with the button covers the text over the full width, also next to the button.
+  const covered = await dialog.locator(".learn-calendar-foot").evaluate((bar) => {
+    const { left, right, top, bottom } = bar.getBoundingClientRect();
+    return [left + 2, right - 2].every((x) => bar.contains(document.elementFromPoint(x, (top + bottom) / 2)));
+  });
+  expect(covered).toBe(true);
+  expect(await dialog.evaluate((box) => box.scrollHeight > box.clientHeight && box.scrollWidth <= box.clientWidth)).toBe(true);
+
+  await day("2026-12-20").click();
+  await expect(talk.getByText("只聊了几句", { exact: true })).toBeVisible();
+  await expect(notes).toHaveCount(0);
+
+  await day("2026-12-18").click();
+  await expect(talk).toHaveCount(0);
+  await expect(notes).toContainText(`${other?.title} · 已删除的书`);
+  await expect(notes.getByRole("button")).toHaveCount(0);
+
+  await day("2026-12-22").click();
+  await notes.getByRole("button").first().click();
+  await expect(page.getByTestId("percent")).toContainText("%");
+});
+
+test("the books and the conversation of a day stay when the notes do not load", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, packs });
+  const { title, questions } = await pastDays(here);
+  await page.clock.install({ time: NOW });
+  await page.route("**/core/call/ai.questions", (route) => route.fulfill({ json: questions }));
+  await page.route("**/core/call/notes.list", (route) => route.fulfill({ status: 400, json: { code: "storage" } }));
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: "阅读记录" }).click();
+  const dialog = page.getByRole("dialog", { name: "阅读记录" });
+  await dialog.locator('[data-date="2026-12-22"]').click();
+  await expect(dialog.getByText(`${title}40 分钟`)).toBeVisible();
+  await expect(dialog.getByText("今天读什么", { exact: true })).toBeVisible();
+  await page.unroute("**/core/call/notes.list");
+  await dialog.getByRole("alert").getByRole("button").click();
+  await expect(dialog.getByRole("region", { name: "划线和批注" }).getByRole("listitem")).toHaveCount(2);
 });

@@ -674,6 +674,12 @@ form.learn-form {
   --fill: 100%;
 }
 
+/* A line and no color, so electronic paper shows it too. It must not look like a reading time. */
+.learn-day[data-noted],
+:root[data-theme="eink"] .learn-day[data-noted] {
+  background: linear-gradient(135deg, transparent 43%, var(--ink) 43% 57%, transparent 57%) var(--sunken);
+}
+
 .learn-day[data-selected] {
   outline: 2px solid var(--ink);
   outline-offset: 1px;
@@ -723,20 +729,64 @@ form.learn-form {
   list-style: none;
 }
 
-.learn-day-detail li {
+.learn-day-detail > ul > li {
   display: flex;
   justify-content: space-between;
   gap: var(--gap-4);
   padding: var(--gap-1) 0;
 }
 
-.learn-day-detail li > :first-child {
+.learn-day-detail > ul > li > :first-child {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.learn-day-detail li > :last-child {
+.learn-day-detail > ul > li > :last-child {
   flex: none;
+}
+
+.learn-day-detail > section {
+  margin-top: var(--gap-4);
+}
+
+.learn-day-detail h3 {
+  margin-bottom: var(--gap-3);
+  font-size: var(--text);
+}
+
+.learn-day-notes {
+  display: grid;
+  gap: var(--gap-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learn-day-notes > li {
+  display: grid;
+  gap: var(--gap-1);
+  min-width: 0;
+}
+
+.learn-day-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A day with a long conversation must not hide the button. */
+.learn-calendar-foot {
+  position: sticky;
+  bottom: 0;
+  padding: var(--gap-3) 0;
+  border-top: var(--border) solid var(--line);
+  background: var(--panel);
+  /* The bar stops above the padding of the dialog. This covers the text in the padding. */
+  box-shadow: 0 var(--gap-5) 0 var(--panel);
+}
+
+/* The bar must not cover the item that has the focus. */
+.dialog:has(> .learn-calendar-foot) {
+  scroll-padding-bottom: 80px;
 }
 
 /* ---- The AI settings ---- */
