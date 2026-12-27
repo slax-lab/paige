@@ -32,7 +32,6 @@ const zh = {
   queuedNoSourceHere: "在排队。这台电脑还没有选择 AI，选好以后会回答。",
   stopped: "已停止。",
   route: {
-    local: (name: string) => `问题发给 ${name}`,
     computer: (name: string) => `问题由你的电脑“${name}”回答`,
     none: "现在没有电脑在线。问题会先排队，电脑上线后回答。还没有连接电脑的话，请到“设置”里连接。",
     noSource: (name: string) => `你的电脑“${name}”在线，但还没有选择 AI。请在那台电脑的“设置”里选择，问题会先排队。`,
@@ -211,7 +210,6 @@ const en: typeof zh = {
   queuedNoSourceHere: "Waiting. This computer has no AI yet. It answers after you choose one.",
   stopped: "Stopped.",
   route: {
-    local: (name) => `Your question goes to ${name}`,
     computer: (name) => `Your computer “${name}” answers`,
     none: "No computer is online now. Your question will wait until one is. If you did not connect a computer yet, do this in “Settings”.",
     noSource: (name) =>

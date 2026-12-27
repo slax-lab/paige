@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Question } from "../commands";
 import { setLanguage } from "../ui/text";
+import { Composer } from "./Ask";
 import { AskPanel } from "./index";
 
 const place: Place = { unit: "u", start: 0, end: 2, quote: "银线" };
@@ -70,7 +71,6 @@ test("the answer grows while it arrives, and the record ends it", async () => {
 test("Enter sends the question, but not during the composition of a word", async () => {
   const here = { unit: "u", start: 7, progress: 0.3 };
   render(<AskPanel bookId="ime" place={place} here={here} onGoTo={() => {}} />);
-  await screen.findByText("问题发给 Claude");
   fireEvent.change(field(), { target: { value: "wei shen me" } });
   fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
   fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 });
@@ -108,6 +108,17 @@ test("the panel tells where the question goes", async () => {
     replies["ai.sources"] = { computer, recent: [] };
     render(<AskPanel bookId="b" onGoTo={() => {}} />);
     await screen.findByText(expected);
+    cleanup();
+  }
+});
+
+test("no line repeats the AI that the menu shows", async () => {
+  replies["ai.sources"] = { computer: true, claude: true, recent: [], selected: { type: "claude" } };
+  for (const bookId of ["b", undefined]) {
+    const { container } = render(<Composer bookId={bookId} onAsked={async () => {}} />);
+    await screen.findByRole("button", { name: /Claude/ });
+    expect(container.textContent).not.toContain("问题发给");
+    expect(container.querySelector(".learn-form > p.small")).toBeNull();
     cleanup();
   }
 });

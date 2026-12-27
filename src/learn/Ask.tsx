@@ -137,9 +137,11 @@ export function Composer(props: {
   };
 
   const wholeBook = !!bookId && !place;
-  const receiver = (
-    <p className="small muted" title={place ? text.sent : bookId ? text.sentBook : text.sentTalk}>
-      {route && routeText(text, route.route, route.sources.computer)}
+  const sent = place ? text.sent : bookId ? text.sentBook : text.sentTalk;
+  // The menus already name the AI of this computer.
+  const receiver = route && route.route.via !== "local" && (
+    <p className="small muted" title={sent}>
+      {routeText(text, route.route, route.sources.computer)}
     </p>
   );
   return (
@@ -188,7 +190,7 @@ export function Composer(props: {
           onKeyDown={onKeyDown}
         />
         <div className="learn-composer-row">
-          <span className="learn-choices">
+          <span className="learn-choices" title={sent}>
             {route?.sources.computer ? (
               <OwnMenus sources={route.sources} onChange={reloadRoute} />
             ) : (
@@ -275,15 +277,9 @@ function useRoute() {
 }
 
 function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean): string {
-  switch (route.via) {
-    case "local":
-      return text.route.local(route.name ?? "");
-    case "computer":
-      return text.route.computer(route.name ?? "");
-    case "none":
-      if (computer) return text.route.noneOnComputer;
-      return route.name ? text.route.noSource(route.name) : text.route.none;
-  }
+  if (route.via === "computer") return text.route.computer(route.name ?? "");
+  if (computer) return text.route.noneOnComputer;
+  return route.name ? text.route.noSource(route.name) : text.route.none;
 }
 
 /** Says why a question waits. The same data as for the next question, so the two texts agree. */
