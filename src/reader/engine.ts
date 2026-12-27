@@ -46,6 +46,9 @@ const LAYER_PAGES = 100;
 /** The usual distance between two lines, in text sizes. It is only for the first estimate of the pages. */
 const LINE_HEIGHT = 1.8;
 
+/** The longest time in milliseconds that a chapter waits for its fonts. */
+const FONT_TIME = 500;
+
 /** Shows the chapters of a book, one at a time, with the chapters around it ready. It has no controls. */
 export class Engine {
   /** Holds the chapters. It is as wide as the visible pages and hides the pages before and after them. */
@@ -129,7 +132,10 @@ export class Engine {
     const unit = detail.units[index]?.unit ?? "";
     // The book opens without its translation if that cannot load.
     const translation = this.options.translation(unit).catch(() => []);
-    const promise = Promise.all([load(unit), translation]).then(([content, paragraphs]) => {
+    const promise = Promise.all([load(unit), translation]).then(async ([content, paragraphs]) => {
+      const fonts = this.loadFonts(content.html);
+      // A slow device shows the text first with a font of the system.
+      if (fonts) await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, FONT_TIME))]);
       if (this.closed) throw new Error("the reader is closed");
       const view = new UnitView(index, unit, this.sheet, detail.book.id, detail.book.language, content, this.imageArrived);
       view.translate(paragraphs);
@@ -187,6 +193,27 @@ export class Engine {
     this.margin = margin;
     this.options.host.dataset.mode = paged ? "paged" : "scroll";
     this.fontsChanged();
+    for (const view of this.views.values()) void this.loadFonts(view.map.text);
+  }
+
+  /**
+   * Loads the files of the selected fonts that this text needs. Without it, the first layout has another font, and WebKit
+   * does not tell when the files arrive. Returns nothing if all files are there.
+   */
+  private loadFonts(text: string): Promise<void> | undefined {
+    const style = getComputedStyle(this.options.host);
+    const signs = [...new Set(text)].join("");
+    const weight = style.getPropertyValue("--book-weight");
+    const fonts = ["--book-font", "--book-font-latin"].map((name) => `${weight} 16px ${style.getPropertyValue(name)}`);
+    const missing = fonts.filter((font) => !document.fonts.check(font, signs));
+    if (!missing.length) return undefined;
+    return Promise.all(missing.map((font) => document.fonts.load(font, signs))).then(
+      () => {
+        if (!this.closed) this.fontsChanged();
+      },
+      // The text keeps the font of the system.
+      () => undefined,
+    );
   }
 
   private fontsChanged = () => {

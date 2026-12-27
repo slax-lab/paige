@@ -273,22 +273,51 @@ function Choice<T extends string>(props: {
   );
 }
 
-function Stepper({ name, label, show }: { name: keyof typeof limits; label: string; show: (value: number) => string }) {
+/** The page waits this many milliseconds, so it does not change for each node that a fast finger passes. */
+const SLIDE_TIME = 60;
+/** More nodes than this stand too close together to see them. */
+const MAX_NODES = 13;
+
+/** A line with nodes. The thumb shows the name of the setting, or its value. */
+function Slider({ name, value: shown }: { name: keyof typeof limits; value?: boolean }) {
   const text = useText(texts);
-  const settings = useSettings();
+  const saved = useSettings()[name];
+  const [value, setValue] = useState(saved);
+  const timer = useRef<number>(undefined);
   const { min, max, step } = limits[name];
-  const value = settings[name];
-  const change = (next: number) => changeSettings({ [name]: Math.round(Math.max(min, Math.min(max, next)) * 10) / 10 });
+  const count = Math.round((max - min) / step);
+  const change = (next: number) => {
+    setValue(next);
+    clearTimeout(timer.current);
+    // This also runs after the panel closes, so no change gets lost.
+    timer.current = window.setTimeout(() => changeSettings({ [name]: next }), SLIDE_TIME);
+  };
+  const [less, more] = text.ends[name];
+  const at = (value - min) / (max - min);
+  // The thumb would cover a part of the label. The two short lines have less space.
+  const near = name === "size" || name === "weight" ? 0.12 : 0.27;
   return (
-    <div className="reader-stepper">
-      <span className="muted small">{label}</span>
-      <button type="button" aria-label={`${label} ${text.less}`} disabled={value <= min} onClick={() => change(value - step)}>
-        <Icon name="minus" />
-      </button>
-      <output>{show(value)}</output>
-      <button type="button" aria-label={`${label} ${text.more}`} disabled={value >= max} onClick={() => change(value + step)}>
-        <Icon name="plus" />
-      </button>
+    <div className="reader-slider" data-name={name} style={{ ["--at" as string]: at }}>
+      <span className="reader-slider-line" aria-hidden="true">
+        <span style={{ opacity: at < near ? 0 : 1 }}>{less}</span>
+        {count < MAX_NODES &&
+          Array.from({ length: count - 1 }, (_, index) => (
+            <i key={index} style={{ ["--node" as string]: (index + 1) / count }} />
+          ))}
+        <span style={{ opacity: at > 1 - near ? 0 : 1 }}>{more}</span>
+      </span>
+      <input
+        type="range"
+        aria-label={text[name]}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(event) => change(Number(event.target.value))}
+      />
+      <span className="reader-slider-thumb" aria-hidden="true">
+        {shown ? value : text[name]}
+      </span>
     </div>
   );
 }
@@ -319,9 +348,12 @@ export function LayoutPanel() {
   const like = likeOf(settings.font);
   return (
     <div className="reader-layout">
-      <Stepper name="size" label={text.size} show={String} />
-      <Stepper name="lineHeight" label={text.lineHeight} show={(value) => value.toFixed(1)} />
-      <Stepper name="margin" label={text.margin} show={String} />
+      <Slider name="size" value />
+      <Slider name="weight" />
+      <div className="reader-sliders">
+        <Slider name="margin" />
+        <Slider name="lineHeight" />
+      </div>
       <Choice
         label={text.theme}
         value={settings.sepia && theme !== "dark" && theme !== "eink" ? "sepia" : theme}

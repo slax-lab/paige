@@ -4,6 +4,7 @@ import { App } from "./App";
 import { Boundary } from "./log";
 import { watch } from "./log/report";
 import "@fontsource-variable/noto-sans-sc/index.css";
+import "@fontsource-variable/noto-serif-sc/index.css";
 import "./styles.css";
 
 watch();
