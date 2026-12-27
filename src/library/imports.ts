@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { CallError, importBook, on } from "../api";
 import { reportError } from "../log/report";
+import { isPhone } from "../ui/device";
+import type { OpenBook } from "../ui/types";
 
 /** The core refuses larger files. A check here avoids reading them into memory. */
 const maxSize = 200 * 1024 * 1024;
@@ -25,6 +27,7 @@ let watching = false;
 let lastId = 0;
 /** Increases with each sign-out, so an import that still runs then adds nothing to the next list. */
 let account = 0;
+let openBook: OpenBook | undefined;
 const listeners = new Set<() => void>();
 
 function update(next: Partial<ImportState>) {
@@ -40,15 +43,24 @@ async function run() {
     const start = Date.now();
     let code: string | undefined;
     let known = 0;
+    let bookId: string | undefined;
     update({ current: file.name });
     try {
       if (file.size > maxSize) throw new CallError("tooLarge", "the file is too large");
-      if ((await importBook(file)).addedAt < start) known = 1;
+      const book = await importBook(file);
+      bookId = book.id;
+      if (book.addedAt < start) known = 1;
     } catch (error) {
       code = (error as CallError).code;
       reportError(error);
     }
     if (owner !== account) continue;
+    // On a phone, a share means "read this book". The shelf shows the result of more than one file.
+    if (bookId && state.total === 1 && isPhone()) {
+      update(idle);
+      openBook?.(bookId);
+      continue;
+    }
     if (code) update({ failed: [...state.failed, { id: ++lastId, name: file.name, code }] });
     update({ finished: state.finished + 1, known: state.known + known });
   }
@@ -66,9 +78,13 @@ export function addFiles(files: Iterable<File>) {
   void run();
 }
 
-/** The library calls this when an account is open. Files that arrive earlier wait. */
-export function startImports() {
+/**
+ * The library calls this when an account is open. Files that arrive earlier wait.
+ * `onOpen` stays after the library closes, because the first book of a new user can open during an import.
+ */
+export function startImports(onOpen: OpenBook) {
   started = true;
+  openBook = onOpen;
   if (!watching) {
     watching = true;
     // The next account must not see the file names of this one.
