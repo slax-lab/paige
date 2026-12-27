@@ -21,6 +21,7 @@ const paths = {
   highlight: "M7 15l5-11 5 11M8.8 11h6.4M4 20c1.3-1.6 2.7-1.6 4 0s2.7 1.6 4 0 2.7-1.6 4 0 2.7 1.6 4 0",
   remove: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
   write: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3M13 20h7",
+  nextPage: "M4 12h11M11 8l4 4-4 4M20 5v14",
   minus: "M6 12h12",
   plus: "M6 12h12M12 6v12",
 };

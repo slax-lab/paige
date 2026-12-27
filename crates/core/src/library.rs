@@ -367,7 +367,7 @@ fn update(app: &App, update: Update) -> Result<Value> {
             book.group_id = group;
         }
         if let Some(pinned) = update.pinned {
-            // A pinned book keeps its position.
+            // A pinned book keeps the time of its first pin.
             book.pinned_at = pinned.then(|| book.pinned_at.unwrap_or_else(now_ms));
         }
     })

@@ -41,7 +41,7 @@ type PanelName = OwnPanel | `plugin:${string}`;
 type Popup =
   | { type: "tools"; anchor: Anchor }
   /** Without an anchor there is no menu, for example while the finger still moves. */
-  | { type: "selection"; place: Place; copy: string; anchor?: Anchor; touch: boolean }
+  | { type: "selection"; place: Place; copy: string; anchor?: Anchor; touch: boolean; continues?: boolean; room?: number }
   | { type: "highlight"; id: string; anchor: Anchor }
   | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; failed?: boolean }
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
@@ -576,6 +576,18 @@ function OpenBook(props: {
     setBars(false);
   };
 
+  /** Continues the selection of a finger on the next page. */
+  const selectNextPage = () => {
+    const reader = engine.current;
+    if (!reader?.continueSelection()) return;
+    setFound(undefined);
+    const chosen = reader.selection();
+    if (!chosen) return;
+    // The reader needs the next lines to move the end.
+    const room = settings.size * settings.lineHeight * 3;
+    setPopup({ type: "selection", ...chosen, anchor: reader.anchorOf(chosen.place), touch: true, continues: reader.continues, room });
+  };
+
   const copy = (place: Place) => {
     // The quote of a long selection is shorter than the selection.
     const chosen = popup?.type === "selection" ? popup.copy : undefined;
@@ -774,7 +786,7 @@ function OpenBook(props: {
         reader?.select();
         return setPopup(undefined);
       }
-      setPopup({ type: "selection", ...chosen, anchor: anchored ? reader?.anchorOf(chosen.place) : undefined, touch: true });
+      setPopup({ type: "selection", ...chosen, anchor: anchored ? reader?.anchorOf(chosen.place) : undefined, touch: true, continues: anchored && reader?.continues });
     };
     return watchTouch({
       host: element,
@@ -811,7 +823,7 @@ function OpenBook(props: {
     if (!element || !hasSelection) return;
     let timer = 0;
     const place = (anchored: boolean) =>
-      setPopup((old) => (old?.type === "selection" ? { ...old, anchor: anchored ? engine.current?.anchorOf(old.place) : undefined } : old));
+      setPopup((old) => (old?.type === "selection" ? { ...old, anchor: anchored ? engine.current?.anchorOf(old.place) : undefined, continues: anchored && engine.current?.continues } : old));
     const moved = () => {
       place(false);
       clearTimeout(timer);
@@ -1184,10 +1196,12 @@ function OpenBook(props: {
             anchor={popup.anchor}
             word={singleWord(popup.place.quote)}
             handles={popup.touch}
+            room={popup.room}
             onCopy={() => copy(popup.place)}
             onHighlight={() => saveHighlight(popup.place)}
             onNote={() => popup.anchor && editNote(popup.place, popup.anchor)}
             onAsk={() => ask(popup.place)}
+            onNextPage={popup.continues ? selectNextPage : undefined}
           />
         )}
         {popup?.type === "highlight" && chosen && (

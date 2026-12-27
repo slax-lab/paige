@@ -1,4 +1,6 @@
 /** Finds the text under a finger. The system selects whole words and does not follow the finger exactly, so the reader does it. */
+import type { TextMap } from "./textMap";
+import { PARAGRAPHS } from "./translation";
 
 /** One visible character, in pixels of the window. */
 export interface Letter {
@@ -33,13 +35,33 @@ export function offsetAt(letters: Letter[], text: string, x: number, y: number):
   return leftHalf !== RTL.test(text.charAt(letter.start)) ? letter.start : letter.end;
 }
 
-/** The word around an offset. Chinese words come from the dictionary of the browser. */
-export function wordAt(text: string, offset: number): { start: number; end: number } {
+/** The word around an offset, inside its paragraph. Chinese words come from the dictionary of the browser. */
+export function wordAt(text: string, offset: number, paragraph = { start: 0, end: text.length }): { start: number; end: number } {
   // The segmenter needs only the text nearby. A chapter can have a million characters.
-  const from = Math.max(0, offset - 200);
-  const part = text.slice(from, offset + 200);
+  const from = Math.max(paragraph.start, offset - 200);
+  const part = text.slice(from, Math.min(paragraph.end, offset + 200));
   const word = new Intl.Segmenter(undefined, { granularity: "word" }).segment(part).containing(offset - from);
   return word ? { start: from + word.index, end: from + word.index + word.segment.length } : { start: offset, end: offset + 1 };
+}
+
+/** The text of the paragraph around an offset. The text of a book often has no space between two paragraphs. */
+export function paragraphAt(map: TextMap, offset: number): { start: number; end: number } {
+  const { nodes } = map;
+  const blockOf = (index: number) => nodes[index]?.parentElement?.closest(PARAGRAPHS);
+  let first = map.indexAt(offset);
+  const block = blockOf(first);
+  let next = first + 1;
+  while (first > 0 && blockOf(first - 1) === block) first--;
+  while (next < nodes.length && blockOf(next) === block) next++;
+  return { start: map.startOf(first), end: map.startOf(next) };
+}
+
+/** The end of the first sentence after an offset. A title can have no full stop, so the end of the paragraph also ends it. */
+export function sentenceEnd(map: TextMap, from: number, limit: number): number {
+  while (from < limit && /\s/.test(map.text.charAt(from))) from++;
+  const part = map.text.slice(from, Math.min(limit, paragraphAt(map, from).end));
+  const [sentence] = new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(part);
+  return from + (sentence?.segment.trimEnd().length ?? 0);
 }
 
 /** The letters that an end can move to. A finger drifts up and down, so the end leaves its line only with a clear movement. */
@@ -87,6 +109,7 @@ export interface TouchText {
   font: string;
   /** The letters of the page at this position. Two pages can be next to each other. */
   lettersAt: (x: number) => Letter[];
+  paragraphAt: (offset: number) => { start: number; end: number };
   select: (start: number, end: number) => void;
 }
 
@@ -199,7 +222,7 @@ export function watchTouch({ host, textAt, selected, onStart, onEnd }: Options):
     const height = letter.bottom - letter.top;
     // A press on empty paper selects nothing.
     if (Math.max(letter.top - y, y - letter.bottom, letter.left - x, x - letter.right) > height) return;
-    const word = wordAt(found.text, letter.start);
+    const word = wordAt(found.text, letter.start, found.paragraphAt(letter.start));
     found.select(word.start, word.end);
     phone?.feel?.(true);
     start(found, word, word, letter);
@@ -229,6 +252,9 @@ export function watchTouch({ host, textAt, selected, onStart, onEnd }: Options):
     let best = REACH;
     for (const handle of host.querySelectorAll<HTMLElement>(".reader-handle")) {
       const { left, right, top, bottom } = handle.getBoundingClientRect();
+      // The start can be on the page before, just outside of the window.
+      const frame = (handle.closest(".reader-sheet") ?? host).getBoundingClientRect();
+      if (right < frame.left || left > frame.right) continue;
       // The ball is above the first line and below the last one. Only the balls count, so each side of a short word has its own end.
       const ball = handle.dataset.end === "start" ? top - 9 : bottom + 9;
       const distance = Math.hypot(x - (left + right) / 2, y - ball);

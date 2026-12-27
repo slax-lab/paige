@@ -93,9 +93,8 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
     if (!canUnpin && count + changed.length > MAX_PINS) return setOpen({ type: "problem", message: text.pinLimit });
     setSelected(undefined);
     try {
-      // The newest pin is the first book, so the order on the shelf stays.
-      const ids = visible.filter((book) => changed.includes(book)).map(({ id }) => id);
-      for (const id of ids.reverse()) await call("library.update", { id, pinned: !canUnpin });
+      // The first book gets the newest pin, so a merge over the limit keeps the first books of the shelf.
+      for (const { id } of selectBooks(changed, "").reverse()) await call("library.update", { id, pinned: !canUnpin });
     } catch (reason) {
       setOpen({ type: "problem", message: errorText(text, reason) });
     }

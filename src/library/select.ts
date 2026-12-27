@@ -14,11 +14,13 @@ function includes(query: string, ...texts: (string | undefined)[]): boolean {
 /** A new book is as recent as a book that the user has just read. */
 const lastUse = (book: Book) => Math.max(book.openedAt ?? 0, book.addedAt);
 
+const isPinned = (book: Book) => Number(book.pinnedAt !== undefined);
+
 export function selectBooks(books: Book[], query: string): Book[] {
   return books
     .filter((book) => includes(query, book.title, book.author))
-    // Pinned books are first, the newest pin at the front.
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || lastUse(b) - lastUse(a) || collator.compare(a.title, b.title));
+    // Pinned books are first. The time of the pin does not change the order.
+    .sort((a, b) => isPinned(b) - isPinned(a) || lastUse(b) - lastUse(a) || collator.compare(a.title, b.title));
 }
 
 export type Note = ({ kind: "highlight" } & Highlight) | ({ kind: "bookmark" } & Bookmark);
