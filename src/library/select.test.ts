@@ -21,13 +21,15 @@ test("the last read book is first, and a new book is above an old one", () => {
   expect(ids(selectBooks(books, ""))).toBe("cbad");
 });
 
-test("pinned books are first, also in a search", () => {
+test("pinned books are first, the last read one at the front, also in a search", () => {
   const books = [
     book("a", { openedAt: 9 }),
-    book("b", { pinnedAt: 2 }),
-    book("c", { pinnedAt: 3 }),
+    book("b", { pinnedAt: 2, openedAt: 8 }),
+    book("c", { pinnedAt: 3, openedAt: 4 }),
+    book("d", { pinnedAt: 1, addedAt: 6 }),
   ];
-  expect(ids(selectBooks(books, ""))).toBe("cba");
+  // The time of the pin does not change the order.
+  expect(ids(selectBooks(books, ""))).toBe("bdca");
   const found = [book("x1"), book("x2", { pinnedAt: 1 }), book("y")];
   expect(ids(selectBooks(found, "x"))).toBe("x2x1");
 });
