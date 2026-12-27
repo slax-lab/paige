@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Book, Bookmark, Highlight } from "../commands";
-import { coverColor, hasVerticalTitle, selectBooks, selectNotes, sorts } from "./select";
+import { coverColor, hasVerticalTitle, selectBooks, selectNotes } from "./select";
 
 const book = (id: string, more: Partial<Book> = {}): Book => ({
   id,
@@ -10,6 +10,7 @@ const book = (id: string, more: Partial<Book> = {}): Book => ({
   addedAt: 1,
   progress: 0,
   ready: true,
+  coming: false,
   ...more,
 });
 const ids = (books: Book[]) => books.map(({ id }) => id).join("");
@@ -17,33 +18,24 @@ const place = { unit: "a", start: 0, end: 1, quote: "慢慢走" };
 
 test("the last read book is first, and a new book is above an old one", () => {
   const books = [book("a", { openedAt: 5 }), book("b", { addedAt: 9 }), book("c", { openedAt: 20 }), book("d")];
-  expect(ids(selectBooks(books, "all", "", "recent"))).toBe("cbad");
+  expect(ids(selectBooks(books, ""))).toBe("cbad");
 });
 
-test("titles sort by pinyin and number, and unknown authors are last", () => {
-  const books = [book("1", { title: "卷10" }), book("2", { title: "卷2" }), book("3", { title: "阿Q正传", author: "鲁迅" })];
-  expect(ids(selectBooks(books, "all", "", "title"))).toBe("321");
-  expect(ids(selectBooks(books, "all", "", "author"))[0]).toBe("3");
-});
-
-test("pinned books are first in each order, also in a group and in a search", () => {
+test("pinned books are first, also in a search", () => {
   const books = [
-    book("a", { openedAt: 9, groupId: "g" }),
-    book("b", { pinnedAt: 2, groupId: "g" }),
+    book("a", { openedAt: 9 }),
+    book("b", { pinnedAt: 2 }),
     book("c", { pinnedAt: 3 }),
   ];
-  for (const sort of sorts) expect(ids(selectBooks(books, "all", "", sort))).toBe("cba");
-  expect(ids(selectBooks(books, "g", "", "recent"))).toBe("ba");
+  expect(ids(selectBooks(books, ""))).toBe("cba");
   const found = [book("x1"), book("x2", { pinnedAt: 1 }), book("y")];
-  expect(ids(selectBooks(found, "all", "x", "title"))).toBe("x2x1");
+  expect(ids(selectBooks(found, "x"))).toBe("x2x1");
 });
 
-test("filters by group and by all words of the query", () => {
-  const books = [book("a", { groupId: "g", title: "The Lost World", author: "Doyle" }), book("b")];
-  expect(ids(selectBooks(books, "g", "", "title"))).toBe("a");
-  expect(ids(selectBooks(books, "none", "", "title"))).toBe("b");
-  expect(ids(selectBooks(books, "all", " doyle world ", "title"))).toBe("a");
-  expect(ids(selectBooks(books, "all", "doyle moon", "title"))).toBe("");
+test("filters by all words of the query", () => {
+  const books = [book("a", { title: "The Lost World", author: "Doyle" }), book("b")];
+  expect(ids(selectBooks(books, " doyle world "))).toBe("a");
+  expect(ids(selectBooks(books, "doyle moon"))).toBe("");
 });
 
 test("notes are grouped by book, newest first, without the notes of unknown books", () => {

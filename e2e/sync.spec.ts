@@ -152,7 +152,7 @@ test("a large book continues after the computer stopped", async ({ page, device 
   // The phone notices the end of the computer after 10 seconds of silence.
   await expect(page.locator(".library-book-foot")).toContainText(/暂停在 \d+%/, { timeout: 15_000 });
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await expect(page.locator(".devices-books")).toContainText("1 本书中，0 本已在这台设备上");
+  await expect(page.locator(".devices-books")).toContainText("还有 1 本书要下载");
   await expect(page.locator(".devices-books")).toContainText("连接恢复后会自动继续");
   await computer.restart();
   // This is slow on a busy computer.
@@ -160,6 +160,22 @@ test("a large book continues after the computer stopped", async ({ page, device 
   await expect(page.locator(".devices-books")).toHaveCount(0);
   expect((await phone.call<{ book: Book }>("book.open", { id })).book.title).toBe("很大的书");
   expect(parts()).toBe(0);
+});
+
+test("a phone gets the newest books, and an older one when the user opens it", async ({ page, device }) => {
+  const computer = await device();
+  for (let number = 1; number <= 12; number++) await addBook(computer, `第${number}本`);
+  const phone = await device({ phone: true });
+  await connect(phone, computer);
+  const here = async () => (await list(phone)).filter(({ ready }) => ready).length;
+  await expect.poll(here, { timeout: 20_000 }).toBe(10);
+  await page.goto(phone.url);
+  await expect(page.locator(".library-book")).toHaveCount(12);
+  await page.locator(".library-book-open", { hasText: "第1本" }).last().click();
+  await expect(page.locator(".reader")).toBeVisible({ timeout: 15_000 });
+  await page.goto(phone.url);
+  await expect(page.locator(".library-book-title").first()).toHaveText("第1本");
+  expect(await here()).toBe(11);
 });
 
 test("the computer answers a question from the phone", async ({ device }) => {

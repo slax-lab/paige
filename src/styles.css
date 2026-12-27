@@ -1,4 +1,4 @@
-/* Design basics: quiet paper, moss for actions, shell amber only for learning progress. */
+/* Design basics: quiet paper, moss for actions, amber (`--shell`) only for reading progress. */
 :root {
   color-scheme: light;
   --paper: #f6f8f4;
@@ -11,7 +11,6 @@
   --on-moss: #ffffff;
   --moss-soft: #e2ece4;
   --shell: #a9652a;
-  --shell-soft: #f3e6d8;
   --danger: #a8392c;
   /* The line under highlighted text. */
   --mark: #e8562a;
@@ -52,7 +51,6 @@
   --on-moss: #10201a;
   --moss-soft: #25352b;
   --shell: #dc9e62;
-  --shell-soft: #3a2b1d;
   --danger: #ec8d80;
   --mark: #f27a50;
   --shadow: 0 8px 24px rgb(0 0 0 / 40%);
@@ -69,7 +67,6 @@
   --on-moss: #fff;
   --moss-soft: #fff;
   --shell: #000;
-  --shell-soft: #fff;
   --danger: #000;
   --mark: #000;
   --shadow: none;
@@ -345,6 +342,20 @@ textarea {
 
 :root[data-theme="eink"] .frame > nav button[aria-current] {
   border-color: var(--ink);
+}
+
+.nav-count {
+  display: inline-block;
+  min-width: 18px;
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--moss);
+  color: var(--on-moss);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
 }
 
 .frame > main {

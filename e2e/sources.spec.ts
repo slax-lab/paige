@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test as base } from "./device";
 import { makeEpub } from "./library-epub";
+import { openDetails } from "./shelf";
 
 interface Online {
   url: string;
@@ -188,7 +189,7 @@ test("the page loads nothing from an outside address", async ({ page, device, on
   await expect(cover).toHaveAttribute("src", /^data:image\/png/);
 
   await page.getByRole("button", { name: "我的书" }).click();
-  await page.getByRole("button", { name: "“吶喊”的详细信息" }).click();
+  await openDetails(page, "吶喊");
   await page.getByRole("button", { name: "联网查找信息" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator("img.library-cover")).toHaveAttribute("src", /^data:image\/png/);
@@ -289,7 +290,7 @@ test("looks up a book and replaces only the selected parts", async ({ page, devi
   const phone = await device({ testLibrary: true, online: online.url });
   await fetch(`${phone.url}/core/import/a.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: "吶喊" })) });
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "“吶喊”的详细信息" }).click();
+  await openDetails(page, "吶喊");
   expect(online.requests).toEqual([]);
   await page.getByRole("button", { name: "联网查找信息" }).click();
   await page.getByRole("button", { name: /呐喊.*鲁迅 · 1923 年/ }).click();
@@ -317,7 +318,7 @@ test("the settings change the language and the appearance, and keep them", async
   await expect(page.getByText(/Version \d/)).toBeVisible();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "eink");
-  await expect(page.getByRole("button", { name: "My books" })).toBeVisible();
+  await expect(page.locator(".library-views").getByRole("button", { name: "Books" })).toBeVisible();
 });
 
 test("the about page has the full licences", async ({ page, device }) => {

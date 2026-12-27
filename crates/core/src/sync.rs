@@ -8,6 +8,7 @@ pub mod protocol;
 #[cfg(test)]
 mod tests;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,7 +24,6 @@ use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 use crate::ai::{AiSource, Offer, Prompt, answer_locally};
 use crate::app::{reply, unknown};
 use crate::devices::{self, DeviceInfo, Session, lock, session_of};
-use crate::library::BookRecord;
 use crate::log::short;
 use crate::store::{Cursor, now_ms};
 use crate::{App, Error, Result, ai};
@@ -83,6 +83,7 @@ pub struct Engine {
     peers: Mutex<Vec<Arc<Peer>>>,
     tasks: Mutex<JoinSet<()>>,
     books: Notify,
+    covers: Notify,
     answers: Semaphore,
     progress: Mutex<Progress>,
     book_progress: Mutex<BookProgress>,
@@ -154,6 +155,15 @@ pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
 
 fn engine(app: &App) -> Option<Arc<Engine>> {
     lock(&session_of(app)?.engine).clone()
+}
+
+/// The user opened a book that is on another device.
+pub fn look_for_books(app: &App) {
+    if let Some(engine) = engine(app) {
+        engine.look_for_books();
+        // The other device is possibly there again since the last regular exchange.
+        engine.start_exchange(false);
+    }
 }
 
 fn state(app: &App) -> SyncState {
@@ -259,6 +269,7 @@ pub async fn run(session: &Arc<Session>) {
         peers: Mutex::default(),
         tasks: Mutex::default(),
         books: Notify::new(),
+        covers: Notify::new(),
         answers: Semaphore::new(MAX_ANSWERS),
         progress: Mutex::new(Progress {
             last_sync_at: last_sync_at.ok().flatten(),
@@ -268,7 +279,7 @@ pub async fn run(session: &Arc<Session>) {
     });
     *lock(&session.engine) = Some(engine.clone());
     engine.update(|_| {});
-    tokio::join!(engine.schedule(session, known), engine.get_books());
+    tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers());
 }
 
 impl Engine {
@@ -413,7 +424,7 @@ impl Engine {
         // A check that waits for an older connection says nothing about this one.
         *lock(&peer.check) = None;
         // A download can still wait for the old connection of a device that stopped. It then tries again at once.
-        self.books.notify_one();
+        self.look_for_books();
         let (engine, peer) = (self.clone(), peer.clone());
         self.spawn(async move { engine.serve(peer, connection).await });
         drop(peers);
@@ -571,7 +582,7 @@ impl Engine {
         }
         self.update(|_| {});
         // The other device can have a file that was missing before.
-        self.books.notify_one();
+        self.look_for_books();
     }
 
     /// Reads the new records of another device.
@@ -607,7 +618,7 @@ impl Engine {
             reply = quiet(REPLY_LIMIT, read_reply(&mut stream)).await??;
         }
         if changed {
-            self.books.notify_one();
+            self.look_for_books();
             // The third device can be connected to this device only.
             for other in self.all() {
                 let Some(connection) = other.live().filter(|_| !Arc::ptr_eq(&other, peer)) else {
@@ -621,22 +632,25 @@ impl Engine {
         Ok(())
     }
 
+    /// Looks for the files and the covers that this device needs.
+    fn look_for_books(&self) {
+        self.books.notify_one();
+        self.covers.notify_one();
+    }
+
     /// Gets missing books one after the other. The records do not wait for them.
     async fn get_books(self: &Arc<Self>) {
         loop {
             self.books.notified().await;
-            let app = self.app.clone();
-            let list = move || Ok::<_, Error>((books::missing(&app)?, app.store()?.list::<BookRecord>("book")?.len()));
-            let list = tokio::task::spawn_blocking(list).await;
-            let (missing, total) = list.ok().and_then(Result::ok).unwrap_or_default();
-            self.show_books(|books| {
-                (books.missing, books.total) = (missing.len(), total);
-                // The user can delete a book after its download stopped.
-                let is_missing = |download: &Download| missing.iter().any(|file| file.starts_with(&download.book_id));
-                books.download = books.download.take().filter(is_missing);
-            });
             let mut error = None;
-            for file in missing {
+            let mut tried = HashSet::new();
+            // The list is new for each book, so a book that the user opens now is the next one.
+            while let Some(file) = self
+                .missing_books()
+                .await
+                .into_iter()
+                .find(|file| !tried.contains(file))
+            {
                 for peer in self.all() {
                     let Some(connection) = peer.live() else {
                         continue;
@@ -648,8 +662,61 @@ impl Engine {
                         Err(problem) => error = Some(problem.code),
                     }
                 }
+                tried.insert(file);
             }
             self.update(|progress| progress.book_error = error);
+        }
+    }
+
+    async fn missing_books(&self) -> Vec<String> {
+        let app = self.app.clone();
+        let list = tokio::task::spawn_blocking(move || books::missing(&app)).await;
+        let missing = list.ok().and_then(Result::ok).unwrap_or_default();
+        self.show_books(|books| {
+            books.missing = missing.len();
+            // The user can delete a book after its download stopped.
+            let is_missing = |download: &Download| missing.iter().any(|file| file.starts_with(&download.book_id));
+            books.download = books.download.take().filter(is_missing);
+        });
+        missing
+    }
+
+    /// Gets the covers of the books that stay on the other devices.
+    async fn get_covers(self: &Arc<Self>) {
+        // The connections that have no such cover, or that lead to an older app. `None` stands for all covers.
+        let mut without: HashSet<(usize, Option<String>)> = HashSet::new();
+        loop {
+            self.covers.notified().await;
+            let app = self.app.clone();
+            let list = tokio::task::spawn_blocking(move || crate::library::missing_covers(&app)).await;
+            let mut fresh = 0;
+            for file in list.ok().and_then(Result::ok).unwrap_or_default() {
+                for connection in self.all().iter().filter_map(|peer| peer.live()) {
+                    let id = connection.stable_id();
+                    if without.contains(&(id, None)) || without.contains(&(id, Some(file.clone()))) {
+                        continue;
+                    }
+                    match books::get_cover(&self.app, &connection, &file).await {
+                        Ok(()) => {
+                            fresh += 1;
+                            break;
+                        }
+                        Err(error) if error.code == "deviceOffline" => {}
+                        Err(error) => {
+                            let is_old = error.code == "badMessage";
+                            without.insert((id, (!is_old).then(|| file.clone())));
+                        }
+                    }
+                }
+                // The shelf loads again at each event, so many covers share one.
+                if fresh == 12 {
+                    fresh = 0;
+                    self.app.changed(&["cover"], true);
+                }
+            }
+            if fresh > 0 {
+                self.app.changed(&["cover"], true);
+            }
         }
     }
 
@@ -866,6 +933,7 @@ impl Engine {
                 write(send, &Reply::Done { name: String::new() }).await
             }
             Request::Book { file, offset } => books::send(&self.app, send, &file, offset).await,
+            Request::Cover { file } => books::send_cover(&self.app, send, &file).await,
             Request::Status => {
                 let answers = ai::has_source(&self.app);
                 let time = Some(now_ms());

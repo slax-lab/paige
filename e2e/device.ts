@@ -41,6 +41,8 @@ interface Options {
   anthropic?: string;
   /** The time in milliseconds that a computer waits before it takes work that all computers see. */
   queueWait?: number;
+  /** The time in milliseconds before a computer starts the message of the day. Without it, a test gets no message. */
+  dailyWait?: number;
 }
 
 function waitForLine(child: ChildProcess, prefix: string): Promise<string> {
@@ -74,6 +76,7 @@ async function startDevice(options: Options): Promise<Device> {
         ...(options.packs !== undefined && { PAIGE_PACKS: options.packs }),
         ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
         ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
+        PAIGE_DAILY_WAIT: String(options.dailyWait ?? 60 * 60 * 1000),
         ...(options.queueWait !== undefined && { PAIGE_QUEUE_WAIT: String(options.queueWait) }),
       },
     });

@@ -14,6 +14,16 @@ const LONGEST_QUESTION = 2000;
 /** The user can close the panel to look at the page. The text must not get lost. */
 const drafts = new Map<string, string>();
 
+/** The message that Paige writes each day. It has no question and no book. */
+export const isDaily = (question: Question) => question.id.startsWith("daily/");
+
+/** The newest question that gets its answer now. The button of the composer stops it. */
+export function findAnswering(questions?: Question[]): Question | undefined {
+  return questions
+    ?.filter((question) => question.status === "answering" && !isDaily(question))
+    .reduce<Question | undefined>((a, b) => (a && a.createdAt > b.createdAt ? a : b), undefined);
+}
+
 /** The panel for questions in the reader. `place` is the selected text, and `here` is the page. */
 export function AskPanel(props: {
   bookId: string;
@@ -26,155 +36,21 @@ export function AskPanel(props: {
   onGoTo: (place: Place) => void;
 }) {
   const text = useText(texts);
-  const { bookId, place } = props;
-  const [draft, setDraft] = useState(drafts.get(bookId) ?? "");
-  const [error, setError] = useState<string>();
-  const [sending, setSending] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
+  const { bookId } = props;
   const history = useRef<HTMLElement>(null);
-  const note = useId();
   const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
-  const [route, reloadRoute] = useRoute();
-
-  // On a phone, the focus opens the keyboard. It would cover the old answers.
-  useEffect(() => {
-    if (place || matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
-  }, [place]);
-
-  // The field grows with the text.
-  useLayoutEffect(() => {
-    const element = field.current;
-    if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${element.scrollHeight}px`;
-  }, [draft]);
-
-  // The button stops the newest answer.
-  const answering = questions.data
-    ?.filter((question) => question.status === "answering")
-    .reduce<Question | undefined>((a, b) => (a && a.createdAt > b.createdAt ? a : b), undefined);
-  const stop = (id: string) => {
-    setError(undefined);
-    call("ai.stop", { id }).catch((reason: CallError) => setError(reason.code));
-  };
-
-  const change = (next: string) => {
-    drafts.set(bookId, next);
-    setDraft(next);
-  };
-
-  const ask = async () => {
-    const question = draft.trim();
-    if (!question || sending) return;
-    setSending(true);
-    setError(undefined);
-    try {
-      await call("ai.ask", { bookId, place, here: props.here, question });
-      change("");
-      await questions.reload();
-      // The new question is at the end.
-      if (history.current) history.current.scrollTop = 0;
-    } catch (reason) {
-      setError((reason as CallError).code);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    // Enter during IME composition selects a word. Safari reports it with the key code 229.
-    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
-    if (event.key !== "Enter" || event.shiftKey || composing) return;
-    event.preventDefault();
-    void ask();
-  };
-
+  const answering = findAnswering(questions.data);
   return (
     <div className="learn-ask">
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          void ask();
+      <Composer
+        {...props}
+        answering={answering}
+        onAsked={async () => {
+          await questions.reload();
+          // The new question is at the end.
+          if (history.current) history.current.scrollTop = 0;
         }}
-      >
-        {!place && (
-          <p id={note}>
-            <strong>{text.wholeBook}</strong>
-            <br />
-            <span className="small muted">{text.wholeBookNote}</span>
-          </p>
-        )}
-        <p className="small muted" title={place ? text.sent : text.sentBook}>
-          {route && routeText(text, route.route, route.sources.computer)}
-        </p>
-        <div className="learn-composer">
-          {place && (
-            <blockquote className="learn-composer-quote">
-              {props.chapter && <span className="muted">{props.chapter}</span>}
-              <p>{place.quote}</p>
-              {props.onRemovePlace && (
-                <button
-                  type="button"
-                  aria-label={text.removeQuote}
-                  title={text.removeQuote}
-                  onClick={props.onRemovePlace}
-                >
-                  <Mark name="close" />
-                </button>
-              )}
-            </blockquote>
-          )}
-          <textarea
-            ref={field}
-            rows={1}
-            maxLength={LONGEST_QUESTION}
-            enterKeyHint="send"
-            aria-label={text.askLabel}
-            aria-describedby={place ? undefined : note}
-            placeholder={place ? text.askAboutPlace : text.askAboutBook}
-            value={draft}
-            onChange={(event) => change(event.target.value)}
-            onKeyDown={onKeyDown}
-          />
-          <div className="learn-composer-row">
-            <span className="learn-choices">
-              {route?.sources.computer ? (
-                <OwnMenus sources={route.sources} onChange={reloadRoute} />
-              ) : (
-                // A computer that is online without an AI also has a name. The user can choose one from here.
-                route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
-              )}
-            </span>
-            {(!answering || draft.trim()) && (
-              <button
-                type="submit"
-                className="primary learn-send"
-                aria-label={text.send}
-                title={text.send}
-                disabled={!draft.trim() || sending}
-              >
-                <Mark name="send" size={20} />
-              </button>
-            )}
-            {answering && (
-              <button
-                type="button"
-                className="learn-send"
-                aria-label={text.stop}
-                title={text.stop}
-                onClick={() => stop(answering.id)}
-              >
-                <Mark name="stop" size={20} />
-              </button>
-            )}
-          </div>
-        </div>
-        {error && (
-          <p className="error" role="alert">
-            {errorText(text, error)}
-          </p>
-        )}
-      </form>
+      />
       <section ref={history}>
         <div>
           <h3>{text.history}</h3>
@@ -190,6 +66,167 @@ export function AskPanel(props: {
         </div>
       </section>
     </div>
+  );
+}
+
+/** The box for a question. Without a book, the question goes to Paige with the shelf and the notes. */
+export function Composer(props: {
+  bookId?: string;
+  place?: Place;
+  here?: ReadingPoint;
+  chapter?: string;
+  onRemovePlace?: () => void;
+  answering?: Question;
+  onAsked: () => Promise<void>;
+}) {
+  const text = useText(texts);
+  const { bookId, place, answering } = props;
+  const draftKey = bookId ?? "";
+  const [draft, setDraft] = useState(drafts.get(draftKey) ?? "");
+  const [error, setError] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const note = useId();
+  const [route, reloadRoute] = useRoute();
+
+  // On a phone, the focus opens the keyboard. It would cover the old answers.
+  useEffect(() => {
+    if (place || matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
+  }, [place]);
+
+  // The field grows with the text.
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [draft]);
+
+  const stop = (id: string) => {
+    setError(undefined);
+    call("ai.stop", { id }).catch((reason: CallError) => setError(reason.code));
+  };
+
+  const change = (next: string) => {
+    drafts.set(draftKey, next);
+    setDraft(next);
+  };
+
+  const ask = async () => {
+    const question = draft.trim();
+    if (!question || sending) return;
+    setSending(true);
+    setError(undefined);
+    try {
+      await call("ai.ask", { bookId, place, here: props.here, question });
+      change("");
+      await props.onAsked();
+    } catch (reason) {
+      setError((reason as CallError).code);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Enter during IME composition selects a word. Safari reports it with the key code 229.
+    const composing = event.nativeEvent.isComposing || event.keyCode === 229;
+    if (event.key !== "Enter" || event.shiftKey || composing) return;
+    event.preventDefault();
+    void ask();
+  };
+
+  const wholeBook = !!bookId && !place;
+  const receiver = (
+    <p className="small muted" title={place ? text.sent : bookId ? text.sentBook : text.sentTalk}>
+      {route && routeText(text, route.route, route.sources.computer)}
+    </p>
+  );
+  return (
+    <form
+      className="learn-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void ask();
+      }}
+    >
+      {wholeBook && (
+        <p id={note}>
+          <strong>{text.wholeBook}</strong>
+          <br />
+          <span className="small muted">{text.wholeBookNote}</span>
+        </p>
+      )}
+      {bookId && receiver}
+      <div className="learn-composer">
+        {place && (
+          <blockquote className="learn-composer-quote">
+            {props.chapter && <span className="muted">{props.chapter}</span>}
+            <p>{place.quote}</p>
+            {props.onRemovePlace && (
+              <button
+                type="button"
+                aria-label={text.removeQuote}
+                title={text.removeQuote}
+                onClick={props.onRemovePlace}
+              >
+                <Mark name="close" />
+              </button>
+            )}
+          </blockquote>
+        )}
+        <textarea
+          ref={field}
+          rows={1}
+          maxLength={LONGEST_QUESTION}
+          enterKeyHint="send"
+          aria-label={text.askLabel}
+          aria-describedby={wholeBook ? note : undefined}
+          placeholder={place ? text.askAboutPlace : bookId ? text.askAboutBook : text.askPaige}
+          value={draft}
+          onChange={(event) => change(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        <div className="learn-composer-row">
+          <span className="learn-choices">
+            {route?.sources.computer ? (
+              <OwnMenus sources={route.sources} onChange={reloadRoute} />
+            ) : (
+              // A computer that is online without an AI also has a name. The user can choose one from here.
+              route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
+            )}
+          </span>
+          {(!answering || draft.trim()) && (
+            <button
+              type="submit"
+              className="primary learn-send"
+              aria-label={text.send}
+              title={text.send}
+              disabled={!draft.trim() || sending}
+            >
+              <Mark name="send" size={20} />
+            </button>
+          )}
+          {answering && (
+            <button
+              type="button"
+              className="learn-send"
+              aria-label={text.stop}
+              title={text.stop}
+              onClick={() => stop(answering.id)}
+            >
+              <Mark name="stop" size={20} />
+            </button>
+          )}
+        </div>
+      </div>
+      {!bookId && receiver}
+      {error && (
+        <p className="error" role="alert">
+          {errorText(text, error)}
+        </p>
+      )}
+    </form>
   );
 }
 
@@ -275,11 +312,13 @@ function Queued() {
  */
 export function QuestionList(props: {
   questions: Question[];
+  /** The text without questions. */
+  empty?: string;
   onGoTo: (question: Question) => void;
   /** `false` if the book of the question is deleted. */
   canGoTo?: (question: Question) => boolean;
   /** The line above a question, for example the title of the book. */
-  heading?: (question: Question) => string;
+  heading?: (question: Question) => string | undefined;
   /** The question that has its stop button at another place. */
   stopElsewhere?: string;
 }) {
@@ -287,7 +326,7 @@ export function QuestionList(props: {
   useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
   const text = useText(texts);
   const questions = [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
-  if (!questions.length) return <p className="muted">{text.noHistory}</p>;
+  if (!questions.length) return <p className="muted">{props.empty ?? text.noHistory}</p>;
   return (
     <ul className="learn-list">
       {questions.map((question) => (
@@ -313,6 +352,7 @@ function QuestionItem(props: {
 }) {
   const text = useText(texts);
   const { question } = props;
+  const daily = isDaily(question);
   const [error, setError] = useState<string>();
   // The record has the last word. The event is only newer while the answer arrives.
   const live = question.status === "answering" ? props.live : undefined;
@@ -335,15 +375,20 @@ function QuestionItem(props: {
           {question.place.quote}
         </button>
       ) : (
-        <p className="small muted">{text.wholeBook}</p>
+        question.bookId && <p className="small muted">{text.wholeBook}</p>
       )}
-      <p className="learn-question-text">{question.question}</p>
+      {!daily && <p className="learn-question-text">{question.question}</p>}
       <div aria-live="polite" aria-busy={status === "answering"}>
         {answer && <Markdown text={answer} />}
-        {status === "answering" && !answer && <p className="muted">{text.answering}</p>}
-        {status === "queued" && <Queued />}
+        {status === "answering" && !answer && <p className="muted">{daily ? text.dailyWriting : text.answering}</p>}
+        {status === "queued" && (daily ? <p className="muted">{text.dailyWriting}</p> : <Queued />)}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
-        {status === "failed" && <p className="error">{errorText(text, code)}</p>}
+        {status === "failed" && (
+          <p className="error">
+            {daily && `${text.dailyFailed} `}
+            {errorText(text, code)}
+          </p>
+        )}
       </div>
       {error && (
         <p className="error" role="alert">
@@ -351,13 +396,15 @@ function QuestionItem(props: {
         </p>
       )}
       <div className="learn-row">
-        <span className="small muted">{status === "done" && question.answeredBy}</span>
+        <span className="small muted">
+          {status === "done" && (daily ? text.dailyFrom : question.answeredBy)}
+        </span>
         {((status === "answering" && !props.stopElsewhere) || status === "queued") && (
           <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
             {text.stop}
           </button>
         )}
-        {(status === "failed" || status === "stopped") && (
+        {!daily && (status === "failed" || status === "stopped") && (
           <button type="button" className="learn-small" onClick={() => act("ai.retry")}>
             {text.retry}
           </button>

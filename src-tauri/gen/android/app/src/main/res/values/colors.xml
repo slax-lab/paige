@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The colours "paper" and "moss" of src/styles.css. -->
+    <!-- The app uses paper from src/styles.css. The icon uses midnight blue from packaging/icon/draw.mjs. -->
     <color name="paper">#f6f8f4</color>
-    <color name="icon_background">#386649</color>
+    <color name="icon_background">#172A46</color>
 </resources>
