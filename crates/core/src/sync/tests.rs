@@ -1187,3 +1187,84 @@ async fn a_computer_never_rests() {
     sleep(SHORT + Duration::from_secs(1)).await;
     assert!(!rests(&a) && connected(&a, &b));
 }
+
+// ---- The background, as the system reports it ----
+
+#[tokio::test]
+async fn a_phone_in_the_background_has_no_connection_until_it_comes_back() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    b.app.set_foreground(false);
+    let app = b.app.clone();
+    let end = tokio::spawn(async move { app.background_work().await });
+    // The interface saves the reading place at the moment when the app leaves the screen.
+    note(&b, "last", 1);
+    timeout(Duration::from_secs(20), end)
+        .await
+        .expect("the work ends")
+        .unwrap();
+    assert!(rests(&b));
+    assert_eq!(a.notes(), ["last"]);
+    soon("the end of the connection", 5, || !connected(&a, &b)).await;
+    // The interface reports the same later. This does not open the network.
+    screen(&b, "hidden").await;
+    screen(&b, "normal").await;
+    note(&a, "from a", 1);
+    sleep(Duration::from_millis(500)).await;
+    assert!(rests(&b) && b.notes() == ["last"]);
+
+    // No command is necessary after the return.
+    b.app.set_foreground(true);
+    until("the sync", || b.notes().len() == 2).await;
+
+    // It works again, and the app can close during a pause.
+    b.app.set_foreground(false);
+    until("the second pause", || rests(&b)).await;
+    timeout(Duration::from_secs(1), b.app.close())
+        .await
+        .expect("the app closes");
+}
+
+#[tokio::test]
+async fn a_short_look_at_another_app_keeps_the_connection() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let connection = engine(&b.app).unwrap().all()[0].live().unwrap();
+    b.app.set_foreground(false);
+    let half = Duration::from_millis(500);
+    assert!(timeout(half, b.app.background_work()).await.is_err());
+    b.app.set_foreground(true);
+    // The system does not have to keep an app awake that is on the screen.
+    timeout(half, b.app.background_work()).await.expect("the wait ends");
+    sleep(SHORT + Duration::from_secs(1)).await;
+    assert!(connection.close_reason().is_none() && connected(&a, &b));
+}
+
+#[tokio::test]
+async fn an_app_without_other_devices_has_no_work_in_the_background() {
+    let world = World::new();
+    let b = world.device("b", false);
+    b.app.set_foreground(false);
+    timeout(Duration::from_millis(500), b.app.background_work())
+        .await
+        .expect("the wait ends");
+}
+
+#[tokio::test]
+async fn the_pause_waits_for_the_answer_to_a_question() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let rest = Arc::new(Notify::new());
+    give_source(&a, rest.clone()).await;
+    let (send, mut pieces) = mpsc::channel(10);
+    let app = b.app.clone();
+    let answer = tokio::spawn(async move { ask_computer(&app, prompt(), send).await });
+    assert_eq!(pieces.recv().await.as_deref(), Some("one "));
+    b.app.set_foreground(false);
+    sleep(SHORT + Duration::from_secs(1)).await;
+    assert!(!rests(&b));
+    rest.notify_one();
+    assert_eq!(pieces.recv().await.as_deref(), Some("two"));
+    answer.await.unwrap().unwrap();
+    until("the pause", || rests(&b)).await;
+}

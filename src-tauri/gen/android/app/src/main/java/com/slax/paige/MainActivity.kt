@@ -50,6 +50,9 @@ class MainActivity : TauriActivity() {
 
   private external fun startTls(context: Context)
 
+  /** The core pauses the sync while the app is not on the screen. */
+  private external fun setForeground(foreground: Boolean)
+
   override fun onCreate(savedInstanceState: Bundle?) {
     val name = Settings.Global.getString(contentResolver, "device_name")
     Os.setenv("PAIGE_DEVICE_NAME", name ?: Build.MODEL, true)
@@ -76,6 +79,16 @@ class MainActivity : TauriActivity() {
     // A restored activity and an activity from the list of recent apps get their old intent again.
     val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
     if (!old) receive(intent)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    setForeground(true)
+  }
+
+  override fun onStop() {
+    setForeground(false)
+    super.onStop()
   }
 
   override fun onWebViewCreate(webView: WebView) {

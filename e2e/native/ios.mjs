@@ -1,12 +1,12 @@
 // Checks the iOS app in a simulator. Usage: node e2e/native/ios.mjs <Paige.app>. Build it with
 // `npx tauri ios build --debug --target aarch64-sim --features e2e`.
-// It creates its own simulator "Paige test", deletes it at the end and does not touch the others.
+// It also needs `cargo build -p paige-dev`. It creates its own simulator "Paige test", deletes it at the end and does not touch the others.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { connect, sleep } from "./app.mjs";
+import { connect, freePort, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, firstBook, read, waitForShared } from "./reading.mjs";
 import { checkSecrets, saveSecrets } from "./secrets.mjs";
@@ -33,6 +33,43 @@ const distance = (app, selector) =>
     const area = Number.parseFloat(getComputedStyle(probe).paddingTop); probe.remove();
     return [document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top, area] })()`);
 
+/** The simulator uses the network of this computer, so the app can connect to a real core here. */
+async function checkPause(app, data) {
+  const port = await freePort();
+  const computer = spawn("target/debug/paige-dev", [path.join(work, "computer"), String(port), "test-library"], {
+    stdio: "ignore",
+    env: { ...process.env, PAIGE_LOCAL_PEERS: path.join(data, "peers"), PAIGE_PUBLIC_NETWORK: "" },
+  });
+  try {
+    const call = async (name) => {
+      const response = await fetch(`http://127.0.0.1:${port}/core/call/${name}`, { method: "POST", body: "{}", headers: { "content-type": "application/json" } });
+      return response.json();
+    };
+    const until = async (what, test) => {
+      for (let i = 0; i < 80; i++) {
+        if (await test().catch(() => false)) return;
+        await sleep(250);
+      }
+      throw new Error(`no result in time: ${what}`);
+    };
+    const online = async () => (await call("devices.list")).some((device) => !device.current && device.online);
+    const log = () => fs.readFileSync(path.join(data, "logs/paige.log"), "utf8");
+    await until("the computer starts", async () => (await call("devices.state")).status === "open");
+    const { code } = await call("devices.showCode");
+    await app.run(`await window.__TAURI_INTERNALS__.invoke("call", { name: "devices.join", args: { code: "${code}" } })`);
+    await until("the devices connect", online);
+    simctl("launch", device, "com.apple.mobilesafari");
+    await until("the phone disconnects in the background", async () => !(await online()));
+    await until("the sync is paused", async () => /app in the background[^]*sync paused/.test(log()));
+    simctl("launch", device, id);
+    await until("the phone connects again", online);
+    assert.match(log(), /sync paused[^]*app in the foreground/);
+    console.log("ok the sync pauses in the background and starts again");
+  } finally {
+    computer.kill();
+  }
+}
+
 try {
   simctl("bootstatus", device, "-b");
   simctl("install", device, bundle);
@@ -56,6 +93,7 @@ try {
   simctl("launch", device, id);
   assert.match(await app.wait("document.visibilityState === 'visible' && location.href"), /^tauri:/);
   console.log("ok a web link opens in the browser");
+  await checkPause(app, path.join(data, "Library/Application Support", id));
 
   // A new user. The file selects the normal library, which has the books of the app.
   fs.writeFileSync(path.join(data, "Library/Application Support", id, "no-test-library"), "");
