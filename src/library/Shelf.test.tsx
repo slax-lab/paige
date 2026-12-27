@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Book, BookProgress } from "../commands";
 import { setLanguage } from "../ui/text";
@@ -67,4 +68,29 @@ test("a shelf that opens during a download shows it at once", async () => {
   first = { missing: 2, download };
   render(<Shelf onOpen={() => {}} onFind={() => {}} />);
   expect(await screen.findByText("正在下载 40%")).toBeTruthy();
+});
+
+test.each([
+  ["置顶", undefined, true],
+  ["取消置顶", 1, false],
+])("%s changes all selected books, also those that a search hides", async (button, pinnedAt, pinned) => {
+  books = [{ ...book("a"), addedAt: 3, pinnedAt }, { ...book("b"), addedAt: 2, pinnedAt }, book("c")];
+  const updates: unknown[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const name = url.split("/").at(-1);
+    if (name === "library.update") updates.push(JSON.parse(String(init?.body)));
+    return Response.json(name === "library.list" ? books : first);
+  });
+  const user = userEvent.setup();
+  render(<Shelf onOpen={() => {}} onFind={() => {}} />);
+  await screen.findAllByText("a");
+  const cover = () => document.querySelector(".library-book-open")!;
+  await user.click(screen.getByRole("button", { name: "选择" }));
+  await user.click(cover());
+  await user.type(screen.getByRole("searchbox"), "b");
+  await user.click(cover());
+  expect(screen.getByText("已选 2 本")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: button }));
+  // The first book of the shelf is last, so it gets the newest pin.
+  await waitFor(() => expect(updates).toEqual([{ id: "b", pinned }, { id: "a", pinned }]));
 });
