@@ -399,8 +399,8 @@ test("the tools that are used less are in a menu at the top right", async ({ pag
   const more = page.getByRole("button", { name: "更多", exact: true });
   const menu = page.getByRole("dialog", { name: "更多" });
   await more.click();
-  // Only an English book can have a translation.
-  await expect(menu.getByRole("button")).toHaveText(["搜索", "排版"]);
+  // Only an English book can have a translation, after the user turns it on.
+  await expect(menu.getByRole("button")).toHaveText(["搜索", "插件", "排版"]);
   await page.screenshot({ path: info.outputPath("menu.png") });
   const [bar, box] = await Promise.all([page.locator(".reader-top").boundingBox(), menu.boundingBox()]);
   expect(box?.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0) - 10);

@@ -1,5 +1,6 @@
 import { expect, test } from "./device";
 import { makeEpub } from "./library-epub";
+import { openDetails } from "./shelf";
 
 test("the user sees the three pages", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
@@ -57,7 +58,7 @@ test("the back button of Android goes from the notes and the book search to the 
       await isShown("我的书");
     }
     // An open dialog closes first, and the page behind it stays.
-    await page.getByRole("button", { name: "“边城”的详细信息" }).click();
+    await openDetails(page, "边城");
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await back()).toBe(false);
     await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -1,12 +1,13 @@
 import { resourceUrl } from "../api";
-import type { Place, TranslatedParagraph, UnitContent } from "../commands";
+import type { Place, PluginItem, TranslatedParagraph, UnitContent } from "../commands";
 import { addLetters } from "./fonts";
 import { locate, TextMap } from "./textMap";
 import type { Letter } from "./touchSelection";
+import { addBelow } from "./plugins";
 import { addTranslation, PARAGRAPHS, removeTranslations } from "./translation";
 import { isHanText, needsSpace, tune, typeset } from "./typeset";
 
-export type MarkStyle = "line" | "question" | "found" | "chosen";
+export type MarkStyle = "line" | "question" | "found" | "chosen" | "plugin";
 
 /** Something at a place in the text: a highlight, a question, a search result or the text of an open panel. */
 export interface Mark {
@@ -84,6 +85,8 @@ export class UnitView {
   private readonly selection = document.createElement("div");
   /** The starts of the paragraphs that have their translation. */
   private readonly translated = new Set<number>();
+  /** The texts of plugins below the paragraphs. */
+  private readonly below = new Map<string, Element>();
 
   constructor(
     readonly index: number,
@@ -159,6 +162,31 @@ export class UnitView {
       addTranslation(this.map.nodes[this.map.indexAt(start)], text);
     }
     return this.translated.size > before;
+  }
+
+  /**
+   * Removes the texts of plugins that are not in the list, and adds the new ones from an offset on. As with a translation,
+   * all places stay the same. Returns `false` if nothing changed.
+   */
+  showBelow(items: PluginItem[], from = 0): boolean {
+    const keyOf = ({ pluginId, place, text }: PluginItem) => `${pluginId} ${place.start} ${text}`;
+    const wanted = new Set(items.map(keyOf));
+    let changed = false;
+    for (const [key, element] of this.below) {
+      if (wanted.has(key)) continue;
+      element.remove();
+      this.below.delete(key);
+      changed = true;
+    }
+    for (const item of items) {
+      const { start, end } = locate(this.map.text, item.place);
+      if (end <= from || this.below.has(keyOf(item))) continue;
+      const element = addBelow(this.map.nodes[this.map.indexAt(start)], item);
+      if (!element) continue;
+      this.below.set(keyOf(item), element);
+      changed = true;
+    }
+    return changed;
   }
 
   /** Measures the fonts again. */

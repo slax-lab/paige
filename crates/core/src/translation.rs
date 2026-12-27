@@ -20,14 +20,14 @@ use tokio::sync::Notify;
 use tokio::sync::broadcast::Receiver;
 use tokio::time::Instant;
 
-use crate::ai::translate_locally;
+use crate::ai::answer_in_background;
 use crate::app::{Event, args, reply, unknown};
 use crate::book::{self, Chapter, Paragraph, Progress};
 use crate::store::now_ms;
-use crate::{App, Error, Place, Result, Store, ai, library};
+use crate::{App, Error, Place, Result, Store, ai, library, plugins};
 
 #[cfg(test)]
-mod tests;
+pub mod tests;
 mod text;
 
 use text::Names;
@@ -40,11 +40,11 @@ const PART: &str = "translationPart";
 /// A computer that wrote nothing for this time stopped. It is longer than the longest answer.
 const LEASE_MS: u64 = 10 * 60 * 1000;
 /// Other computers get the claim by sync in this time.
-const CLAIM_WAIT: Duration = Duration::from_secs(5);
-const CHECK: Duration = Duration::from_secs(60);
+pub const CLAIM_WAIT: Duration = Duration::from_secs(5);
+pub const CHECK: Duration = Duration::from_secs(60);
 /// The pause after an error. It doubles up to the longest pause.
-const FIRST_PAUSE: Duration = Duration::from_secs(60);
-const LONGEST_PAUSE: Duration = Duration::from_secs(30 * 60);
+pub const FIRST_PAUSE: Duration = Duration::from_secs(60);
+pub const LONGEST_PAUSE: Duration = Duration::from_secs(30 * 60);
 /// The characters before a part that show the model the context.
 const BEFORE: usize = 1000;
 /// About the words on one or two pages. The user waits for them, so they go to the model before the rest of the part.
@@ -61,9 +61,9 @@ pub struct State {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Point {
-    unit: String,
-    start: u32,
+pub struct Point {
+    pub unit: String,
+    pub start: u32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -85,20 +85,20 @@ struct Seen {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Work {
-    device: String,
+pub struct Work {
+    pub device: String,
     /// The name of the computer.
-    name: String,
-    at: u64,
+    pub name: String,
+    pub at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    error_code: Option<String>,
+    pub error_code: Option<String>,
     /// Not set before the model made the list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    names: Option<Names>,
+    pub names: Option<Names>,
 }
 
 impl Work {
-    fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         self.error_code.is_none() && self.at.saturating_add(LEASE_MS) > now_ms()
     }
 }
@@ -119,7 +119,7 @@ struct Part {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-enum Status {
+pub enum Status {
     Off,
     /// No computer works on it now.
     Waiting,
@@ -177,7 +177,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         "state" => reply(view(app, &args::<BookId>(value)?.book_id).await?),
         "unit" => {
             let UnitArgs { book_id, unit } = args(value)?;
-            let parts = app.store()?.list_under::<Part>(PART, &unit_key(&book_id, &unit))?;
+            let store = app.store()?;
+            if !plugins::has_translation(&store, &book_id)? {
+                return reply(Vec::<Item>::new());
+            }
+            let parts = store.list_under::<Part>(PART, &unit_key(&book_id, &unit))?;
             reply(parts.into_iter().flat_map(|(_, part)| part.items).collect::<Vec<_>>())
         }
         "start" => {
@@ -205,13 +209,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             }
             reply(())
         }
-        "stop" => {
-            let BookId { book_id } = args(value)?;
-            if let Some(job) = app.store()?.get::<Job>(JOB, &book_id)? {
-                app.put(JOB, &book_id, &Job { active: false, ..job })?;
-            }
-            reply(())
-        }
+        "stop" => reply(stop(app, &args::<BookId>(value)?.book_id)?),
         "delete" => {
             let BookId { book_id } = args(value)?;
             let _books = app.lock_books();
@@ -232,6 +230,19 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     }
 }
 
+/// Stops the work and keeps the finished paragraphs.
+pub fn stop(app: &App, book_id: &str) -> Result<()> {
+    if let Some(job) = app.store()?.get::<Job>(JOB, book_id)?.filter(|job| job.active) {
+        app.put(JOB, book_id, &Job { active: false, ..job })?;
+    }
+    Ok(())
+}
+
+/// `true` if the user started a translation of this book, or if there is text of one.
+pub fn is_used(store: &Store, book_id: &str) -> Result<bool> {
+    Ok(store.get::<Value>(JOB, book_id)?.is_some() || !store.ids_under(PART, book_id)?.is_empty())
+}
+
 fn unit_key(book_id: &str, unit: &str) -> String {
     // A path can be longer than an ID.
     let hash = Sha1::digest(unit.as_bytes());
@@ -239,7 +250,7 @@ fn unit_key(book_id: &str, unit: &str) -> String {
     format!("{book_id}/{hash}")
 }
 
-fn part_id(book_id: &str, unit: &str, part: usize) -> String {
+pub fn part_id(book_id: &str, unit: &str, part: usize) -> String {
     format!("{}/{part:05}", unit_key(book_id, unit))
 }
 
@@ -330,22 +341,22 @@ async fn view(app: &App, book_id: &str) -> Result<View> {
 
 // ---- What comes next ----
 
-/// Where the user reads. The page at the last start counts until the user reads on.
-fn here(store: &Store, book_id: &str, job: &Job) -> Result<Option<Point>> {
+/// Where the user reads. The page `start` of the last start, at the time `at`, counts until the user reads on.
+pub fn here(store: &Store, book_id: &str, at: u64, start: Option<&Point>) -> Result<Option<Point>> {
     let saved: Progress = store.get("progress", book_id)?.unwrap_or_default();
     let read = saved.place.map(|place| Point {
         unit: place.unit,
         start: place.start,
     });
-    Ok(match &job.here {
-        Some(here) if saved.opened_at < job.at => Some(here.clone()),
-        here => read.or_else(|| here.clone()),
+    Ok(match start {
+        Some(start) if saved.opened_at < at => Some(start.clone()),
+        start => read.or_else(|| start.cloned()),
     })
 }
 
 /// The parts of the book as `(chapter, part)`, in the order in which the user needs them: from the page to the end of
 /// the chapter, the start of the chapter, the chapters after it and the chapters before it.
-fn targets(chapters: &[Chapter], here: Option<&Point>) -> Vec<(usize, usize)> {
+pub fn targets(chapters: &[Chapter], here: Option<&Point>) -> Vec<(usize, usize)> {
     let all = |(index, chapter): (usize, &Chapter)| (0..chapter.parts.len()).map(move |part| (index, part));
     let mut list: Vec<(usize, usize)> = chapters.iter().enumerate().flat_map(all).collect();
     if let Some(here) = here
@@ -379,7 +390,7 @@ fn next(store: &Store, book_id: &str, job: &Job, chapters: &[Chapter], done: &Ha
     if !job.active {
         return Ok(None);
     }
-    let here = here(store, book_id, job)?;
+    let here = here(store, book_id, job.at, job.here.as_ref())?;
     let found = targets(chapters, here.as_ref())
         .into_iter()
         .enumerate()
@@ -444,7 +455,7 @@ async fn changed(app: &App, events: &mut Receiver<Event>, kinds: &[&str], limit:
     }
 }
 
-async fn record(events: &mut Receiver<Event>, kinds: &[&str]) {
+pub async fn record(events: &mut Receiver<Event>, kinds: &[&str]) {
     loop {
         match events.recv().await {
             Ok(event) if event.name == "records.changed" => {
@@ -633,7 +644,7 @@ async fn names(app: &App, title: &str, chapters: &[Chapter]) -> Result<Names> {
     if candidates.is_empty() {
         return Ok(Names::new());
     }
-    match translate_locally(app, text::names_prompt(title, &candidates)).await {
+    match answer_in_background(app, text::names_prompt(title, &candidates)).await {
         Ok(answer) => Ok(text::read_names(&answer, &candidates)),
         Err(error) if is_about_text(&error) => Ok(Names::new()),
         Err(error) => Err(error),
@@ -641,7 +652,7 @@ async fn names(app: &App, title: &str, chapters: &[Chapter]) -> Result<Names> {
 }
 
 /// The source works, but it did not answer this text. The same request would fail again.
-fn is_about_text(error: &Error) -> bool {
+pub fn is_about_text(error: &Error) -> bool {
     matches!(error.code, "refused" | "emptyAnswer" | "answerTooLong" | "tooLong")
 }
 
@@ -696,7 +707,7 @@ impl Request<'_> {
             let part = &sources[range.clone()];
             let reasons = reasons.get(range.clone()).unwrap_or_default();
             let prompt = text::prompt(self.title, self.names, self.before, part, reasons);
-            let answer = match translate_locally(self.app, prompt).await {
+            let answer = match answer_in_background(self.app, prompt).await {
                 Ok(answer) => answer,
                 Err(error) if is_about_text(&error) => String::new(),
                 Err(error) => return Err(error),
