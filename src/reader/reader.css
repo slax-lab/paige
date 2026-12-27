@@ -86,7 +86,7 @@
   inset-inline-start: 0;
 }
 
-.moving .reader-unit {
+.reader-unit.moving {
   transition: transform 200ms ease-out;
 }
 

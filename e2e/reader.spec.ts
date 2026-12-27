@@ -430,6 +430,56 @@ test("the tools that are used less are in a menu at the top right", async ({ pag
   await expect(page.getByRole("searchbox")).toBeVisible();
 });
 
+test("after the cover, no page moves against the finger", async ({ page, device }) => {
+  const one = await device({ testLibrary: true });
+  // The short chapter is one page, so the chapter that loads during the movement is its visible neighbour.
+  const chapters = {
+    "cover.xhtml": { body: '<div><img src="cover.png" alt=""/></div>' },
+    "short.xhtml": { title: "短章", body: "<p>只有一页。</p>" },
+    "long.xhtml": { title: "长章", body: "<p>很长的一章。</p>".repeat(300) },
+  };
+  await importBook(one, epub({ title: "封面", chapters, files: { "cover.png": png(300, 420) } }));
+  await page.goto(one.url);
+  await page.evaluate(() => localStorage.setItem("reader", JSON.stringify({ mode: "paged" })));
+  await openBook(page, one, "封面");
+  for (let turn = 0; turn < 3; turn++) await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".reader-picture")).toBeVisible();
+  await expect(page.locator(".reader-unit")).toHaveCount(2);
+
+  const moves = await page.evaluate(async () => {
+    const host = document.querySelector(".reader-host") as HTMLElement;
+    const moves: { text: string; from: number; to: number }[] = [];
+    host.addEventListener("transitionrun", (event) => {
+      const unit = event.target as HTMLElement;
+      if (!unit.matches(".reader-unit")) return;
+      for (const animation of unit.getAnimations()) {
+        const [from, to] = (animation.effect as KeyframeEffect)
+          .getKeyframes()
+          .map((frame) => new DOMMatrix(String(frame.transform)).m41) as [number, number];
+        moves.push({ text: unit.textContent?.slice(0, 6) ?? "", from, to });
+      }
+    });
+    const send = (type: string, x: number) => {
+      const point = { clientX: x, clientY: 300 };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      host.dispatchEvent(Object.assign(event, { touches: type === "touchend" ? [] : [point], changedTouches: [point] }));
+    };
+    send("touchstart", 300);
+    send("touchmove", 200);
+    send("touchmove", 60);
+    await new Promise(requestAnimationFrame);
+    send("touchend", 60);
+    // The movement ends after the next chapter is there.
+    while (host.querySelectorAll(".reader-unit").length < 3 || host.querySelector(".moving")) {
+      await new Promise(requestAnimationFrame);
+    }
+    return moves;
+  });
+  await expect(page.locator(".reader-head")).toHaveText("短章");
+  expect(moves.length).toBeGreaterThan(0);
+  expect(moves.filter(({ from, to }) => to > from)).toEqual([]);
+});
+
 test("a right-to-left book turns in the other direction", async ({ page, device }) => {
   const one = await device({ testLibrary: true });
   // A synthetic text of common Hebrew words.
