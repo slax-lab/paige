@@ -313,14 +313,6 @@ export class Engine {
     await this.open(index, (view) => locate(view.map.text, { end: place.start, quote: "", ...place }).start, reason);
   }
 
-  /** Goes to a part of the whole book, from 0 to 1. */
-  async goToProgress(progress: number) {
-    const target = Math.min(this.total - 1, Math.round(Math.max(0, progress) * this.total));
-    let index = this.before.length - 1;
-    while (index > 0 && (this.before[index] ?? 0) > target) index--;
-    await this.open(index, () => target - (this.before[index] ?? 0), "jump");
-  }
-
   private async open(index: number, offset: (view: UnitView) => number, reason: Position["reason"]) {
     const run = ++this.run;
     try {
@@ -575,6 +567,19 @@ export class Engine {
     const visible =
       box && box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom;
     return visible ? box : undefined;
+  }
+
+  /** A paragraph on the page has its translation, visible or not. */
+  hasTranslation(): boolean {
+    const frame = (this.paged ? this.sheet : this.options.host).getBoundingClientRect();
+    return this.visibleViews().some((view) =>
+      [...view.content.querySelectorAll(".reader-translate")].some((sign) =>
+        // A paragraph has one box for each page that it is on.
+        [...(sign.parentElement?.getClientRects() ?? [])].some(
+          (box) => box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom,
+        ),
+      ),
+    );
   }
 
   setMarks(marks: Mark[]) {

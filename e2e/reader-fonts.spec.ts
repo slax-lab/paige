@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
+import { clickTool } from "./select";
 
 /** A synthetic font. It has only "a", "b", "“" and "中", and each of them is two characters wide. */
 const wide =
@@ -45,7 +46,7 @@ async function open(page: Page, one: Device, title: string) {
 async function openLayout(page: Page, one: Device, title: string) {
   await open(page, one, title);
   await page.locator(".reader-stage").click();
-  await page.getByRole("button", { name: "排版", exact: true }).click();
+  await clickTool(page, "排版");
 }
 
 /** Tells for the first of each sign in the text if `wide` draws it. The text must not be justified. */

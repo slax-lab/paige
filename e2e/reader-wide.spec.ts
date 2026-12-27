@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png } from "./epub";
+import { clickTool } from "./select";
 
 // Two pages next to each other in a wide window.
 
@@ -109,7 +110,7 @@ test("a cover stands in the middle, and the reader can select one page", async (
   await expect.poll(async () => (await seen(page)).right.length).toBeGreaterThan(0);
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "排版" }).click();
+  await clickTool(page, "排版");
   await page.getByRole("radio", { name: "始终单页" }).click();
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await expect.poll(() => columns(page)).toBe("1");
@@ -134,7 +135,7 @@ test("English text starts at the left, Chinese text fills the line, and the read
   expect(await align("中文书")).toBe("justify");
   expect(await align("English")).toBe("start");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "排版" }).click();
+  await clickTool(page, "排版");
   const check = page.getByRole("checkbox", { name: "两端对齐" });
   await expect(check).not.toBeChecked();
   await check.check();

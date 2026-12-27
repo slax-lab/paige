@@ -2,6 +2,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png } from "./epub";
+import { clickTool } from "./select";
 
 const long = Array.from({ length: 240 }, (_, index) => `<p>第${index}段。${"这是一段普通的文字，用来填满很多页。".repeat(4)}</p>`).join("");
 
@@ -91,7 +92,7 @@ test("the way back leads to the page from before the panel", async ({ page, devi
   }
   const before = await foot.textContent();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "搜索" }).click();
+  await clickTool(page, "搜索");
   await page.getByRole("searchbox").fill("第200段");
   await page.keyboard.press("Enter");
   await page.locator(".reader-panel li button").first().click();
@@ -127,8 +128,8 @@ test("a new user sees the way back to the shelf, until the first page turn", asy
   await expect(back).toBeVisible();
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await expect(back).toBeInViewport();
-  // The page is the first one of a chapter. The progress bar must not show the chapter before it.
-  await expect(page.locator(".reader-progress-title")).toContainText((await page.locator(".reader-head").textContent()) ?? "");
+  // The page is the first one of a chapter. The bottom bar must not show the chapter before it.
+  await expect(page.locator(".reader-progress")).toContainText((await page.locator(".reader-head").textContent()) ?? "");
   await page.keyboard.press("ArrowRight");
   await expect(back).toHaveCount(0);
 });
