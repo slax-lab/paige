@@ -128,7 +128,12 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let book = library::book(app, &id)?;
             library::mark_opened(app, &id)?;
             let saved: Progress = app.store()?.get("progress", &id)?.unwrap_or_default();
-            work(app, &id, move |file| reply(file.detail(book, saved.place))).await
+            let result = work(app, &id, move |file| reply(file.detail(book, saved.place))).await;
+            if matches!(&result, Err(error) if error.code == "notReady") {
+                // The user waits for this book.
+                crate::sync::look_for_books(app);
+            }
+            result
         }
         "unit" => {
             let UnitArgs { id, unit } = args(value)?;

@@ -5,6 +5,7 @@ import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../l
 import { reportError } from "../log/report";
 import { closeTopDialog } from "../ui/Dialog";
 import { useText } from "../ui/text";
+import { percentOf, useBookProgress } from "../ui/useBookProgress";
 import { useData } from "../ui/useData";
 import { Drafts } from "./drafts";
 import { Engine, type Position } from "./engine";
@@ -72,10 +73,13 @@ export function Reader(props: { bookId: string; place?: Place; recap?: boolean; 
 
   const open = useCallback(() => {
     let active = true;
-    setError(undefined);
     const timer = setTimeout(() => active && setSlow(true), 300);
     call("book.open", { id: bookId }).then(
-      (next) => active && setDetail(next),
+      (next) => {
+        if (!active) return;
+        setDetail(next);
+        setError(undefined);
+      },
       (reason: CallError) => active && setError(reason.code),
     );
     return () => {
@@ -97,6 +101,7 @@ export function Reader(props: { bookId: string; place?: Place; recap?: boolean; 
     return () => window.removeEventListener("paige:back", back);
   }, [waiting, onClose]);
 
+  if (error === "notReady") return slow ? <Arriving bookId={bookId} onArrive={open} onClose={onClose} /> : <div className="reader-message" />;
   if (error) {
     return (
       <div className="reader-message">
@@ -109,6 +114,33 @@ export function Reader(props: { bookId: string; place?: Place; recap?: boolean; 
   }
   if (!detail) return <div className="reader-message">{slow && <p className="muted">{text.opening}</p>}</div>;
   return <OpenBook detail={detail} place={place} recap={recap} onClose={onClose} onError={setError} />;
+}
+
+/** The file is on another device. The core gets it after the first try to open the book. */
+function Arriving({ bookId, onArrive, onClose }: { bookId: string; onArrive: () => void; onClose: () => void }) {
+  const text = useText(texts);
+  const download = useBookProgress()?.download;
+  const own = download?.bookId === bookId ? download : undefined;
+  useEffect(() => {
+    // The file possibly came before this listener.
+    onArrive();
+    return on("records.changed", ({ kinds }) => kinds.includes("book") && onArrive());
+  }, [onArrive]);
+  return (
+    <div className="reader-message">
+      <p role="status">
+        {own
+          ? (own.active ? text.arriving : text.arrivalPaused)(percentOf(own))
+          : download?.active
+            ? text.nextBook
+            : text.onOtherDevice}
+      </p>
+      {own && <progress value={own.done} max={own.size} aria-hidden="true" />}
+      <button type="button" onClick={onClose}>
+        {text.back}
+      </button>
+    </div>
+  );
 }
 
 function OpenBook(props: {

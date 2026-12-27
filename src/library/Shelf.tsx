@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call, resourceUrl } from "../api";
-import type { Book, BookProgress, Group } from "../commands";
+import type { Book, BookProgress } from "../commands";
 import { Dialog } from "../ui/Dialog";
 import { isPhone } from "../ui/device";
 import { useText } from "../ui/text";
@@ -9,33 +9,34 @@ import { percentOf, useBookProgress } from "../ui/useBookProgress";
 import { useData } from "../ui/useData";
 import { BookDialog } from "./BookDialog";
 import { Cover } from "./Cover";
-import { ConfirmDialog, DeleteBooks, GroupDialog, MoveBooks } from "./dialogs";
+import { DeleteBooks } from "./dialogs";
 import { addFiles, clearImports, useImports } from "./imports";
-import { type Filter, type Sort, selectBooks, sorts } from "./select";
+import { selectBooks } from "./select";
 import { errorText, texts } from "./text";
 
 type Open =
   | { type: "details"; id: string }
-  | { type: "delete" | "move"; books: Book[] }
-  | { type: "newGroup" }
-  | { type: "renameGroup" | "deleteGroup"; group: Group }
-  | { type: "notReady"; book: Book };
+  | { type: "delete"; books: Book[] }
+  | { type: "problem"; message: string };
 
-const loadShelf = async () => {
-  const [books, groups] = await Promise.all([call("library.list"), call("library.groups")]);
-  return { books, groups };
+const MAX_PINS = 5;
+/** A finger that stays on a cover for this time selects the book. */
+const HOLD_TIME = 500;
+
+const icons = {
+  pin: "M5 4h14M12 20V8M7 13l5-5 5 5",
+  unpin: "M5 20h14M12 4v12M7 11l5 5 5-5",
+  details: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 11v5M12 8v.01",
+  delete: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
 };
 
 export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void }) {
   const text = useText(texts);
-  const { data, error, reload } = useData(loadShelf, ["book", "group", "progress", "cover"]);
+  const { data: books, error, reload } = useData(() => call("library.list"), ["book", "progress", "cover"]);
   const progress = useBookProgress();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [sort, setSort] = useState<Sort>(() => {
-    const saved = localStorage.getItem("library.sort") as Sort;
-    return sorts.includes(saved) ? saved : "recent";
-  });
+  /** A phone shows the field only during a search. */
+  const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<Set<string>>();
   const [open, setOpen] = useState<Open>();
   const input = useRef<HTMLInputElement>(null);
@@ -43,7 +44,25 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
   // A phone gets files from a share. src/library/imports.ts opens them.
   const phone = isPhone();
 
-  if (!data) {
+  const endSearch = () => {
+    setSearching(false);
+    setQuery("");
+  };
+  const selecting = selected !== undefined;
+  // The back button of Android. src/App.tsx closes an open dialog, and it can get the event before or after this.
+  useLayoutEffect(() => {
+    if (!searching && !selecting) return;
+    const back = (event: Event) => {
+      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      if (selecting) setSelected(undefined);
+      else endSearch();
+    };
+    window.addEventListener("paige:back", back);
+    return () => window.removeEventListener("paige:back", back);
+  }, [searching, selecting]);
+
+  if (!books) {
     if (!error) return <p className="library-wait muted">{text.loading}</p>;
     return (
       <div className="library-empty">
@@ -55,10 +74,7 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
     );
   }
 
-  const { books, groups } = data;
-  const group = groups.find(({ id }) => id === filter);
-  // Another device can delete the group while it is open here.
-  const visible = selectBooks(books, group || filter === "none" ? filter : "all", query, sort);
+  const visible = selectBooks(books, query);
   const chosen = books.filter(({ id }) => selected?.has(id));
   const close = () => setOpen(undefined);
 
@@ -67,9 +83,58 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
       const next = new Set(selected);
       if (!next.delete(book.id)) next.add(book.id);
       setSelected(next);
-    } else if (book.ready) onOpen(book.id);
-    else setOpen({ type: "notReady", book });
+    } else onOpen(book.id);
   };
+
+  const canUnpin = chosen.length > 0 && chosen.every(({ pinnedAt }) => pinnedAt !== undefined);
+  const changePins = async () => {
+    const changed = chosen.filter(({ pinnedAt }) => canUnpin || pinnedAt === undefined);
+    const count = books.filter(({ pinnedAt }) => pinnedAt !== undefined).length;
+    if (!canUnpin && count + changed.length > MAX_PINS) return setOpen({ type: "problem", message: text.pinLimit });
+    setSelected(undefined);
+    try {
+      // The newest pin is the first book, so the order on the shelf stays.
+      const ids = visible.filter((book) => changed.includes(book)).map(({ id }) => id);
+      for (const id of ids.reverse()) await call("library.update", { id, pinned: !canUnpin });
+    } catch (reason) {
+      setOpen({ type: "problem", message: errorText(text, reason) });
+    }
+  };
+  const actions = [
+    { name: canUnpin ? "unpin" : "pin", label: canUnpin ? text.unpin : text.pinBook, isOff: !chosen.length, run: changePins },
+    {
+      name: "details",
+      label: text.detailsTitle,
+      isOff: chosen.length !== 1,
+      run: () => {
+        setOpen({ type: "details", id: chosen[0].id });
+        setSelected(undefined);
+      },
+    },
+    { name: "delete", label: text.delete, isOff: !chosen.length, run: () => setOpen({ type: "delete", books: chosen }) },
+  ] as const;
+
+  const search = (
+    <input
+      type="search"
+      value={query}
+      placeholder={text.search}
+      aria-label={text.search}
+      // The user just asked for the field.
+      autoFocus={phone}
+      onChange={(event) => setQuery(event.target.value)}
+    />
+  );
+  const selectAll = (
+    <button type="button" onClick={() => setSelected(new Set(visible.map(({ id }) => id)))}>
+      {text.selectAll}
+    </button>
+  );
+  const select = (
+    <button type="button" onClick={() => setSelected(selected ? undefined : new Set())}>
+      {selected ? text.cancel : text.select}
+    </button>
+  );
 
   return (
     <DropTarget label={text.dropHere}>
@@ -106,67 +171,42 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
         </div>
       ) : (
         <>
-          <div className="library-tools">
-            <input
-              type="search"
-              value={query}
-              placeholder={text.search}
-              aria-label={text.search}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <select
-              value={sort}
-              aria-label={text.sortLabel}
-              onChange={(event) => {
-                setSort(event.target.value as Sort);
-                localStorage.setItem("library.sort", event.target.value);
-              }}
-            >
-              {sorts.map((name) => (
-                <option key={name} value={name}>
-                  {text.sorts[name]}
-                </option>
-              ))}
-            </select>
-            <button type="button" onClick={() => setSelected(selected ? undefined : new Set())}>
-              {selected ? text.cancel : text.select}
-            </button>
-            {!phone && (
+          {!phone ? (
+            <div className="library-tools">
+              {search}
+              {select}
               <button type="button" className="primary" title={text.importHint} onClick={chooseFiles}>
                 {text.import}
               </button>
-            )}
-          </div>
-
-          <div className="library-groups">
-            {groups.length > 0 &&
-              [{ id: "all", name: text.all }, ...groups, { id: "none", name: text.ungrouped }].map(({ id, name }) => (
-                <button
-                  type="button"
-                  key={id}
-                  aria-pressed={id === (group?.id ?? (filter === "none" ? "none" : "all"))}
-                  onClick={() => setFilter(id)}
-                >
-                  {name}
-                </button>
-              ))}
-            <button type="button" className="library-quiet" onClick={() => setOpen({ type: "newGroup" })}>
-              + {text.newGroup}
-            </button>
-          </div>
-          {group && (
-            <div className="library-group-tools">
-              <button type="button" className="library-quiet" onClick={() => setOpen({ type: "renameGroup", group })}>
-                {text.renameGroup}
+            </div>
+          ) : searching ? (
+            <div className="library-search" inert={selecting}>
+              {search}
+              <button type="button" onClick={endSearch}>
+                {text.cancel}
               </button>
-              <button type="button" className="library-quiet" onClick={() => setOpen({ type: "deleteGroup", group })}>
-                {text.deleteGroup}
+            </div>
+          ) : selecting ? null : (
+            <div className="library-phone-tools">
+              {select}
+              <button type="button" aria-label={text.search} onClick={() => setSearching(true)}>
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 4.5 4.5" />
+              </svg>
               </button>
+            </div>
+          )}
+          {phone && selected && (
+            <div className="library-selecting">
+              {selectAll}
+              <strong role="status">{text.selected(chosen.length)}</strong>
+              {select}
             </div>
           )}
 
           {visible.length === 0 && (
-            <p className="library-wait muted">{query.trim() ? text.noMatch : text.emptyGroup}</p>
+            <p className="library-wait muted">{text.noMatch}</p>
           )}
           <ul className="library-grid">
             {visible.map((book) => (
@@ -174,30 +214,34 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
                 key={book.id}
                 book={book}
                 download={progress?.download}
+                // A computer has all books, so a mark on each of them says nothing.
+                showReady={phone}
+                onHold={phone && !selected ? () => setSelected(new Set([book.id])) : undefined}
                 selected={selected?.has(book.id)}
                 onActivate={() => activate(book)}
-                onDetails={() => setOpen({ type: "details", id: book.id })}
+                onDetails={phone ? undefined : () => setOpen({ type: "details", id: book.id })}
               />
             ))}
           </ul>
 
           {selected && (
-            <div className="library-selection" role="group" aria-label={text.select}>
-              <span>{text.selected(chosen.length)}</span>
-              <button type="button" onClick={() => setSelected(new Set(visible.map(({ id }) => id)))}>
-                {text.selectAll}
-              </button>
-              <button type="button" disabled={!chosen.length} onClick={() => setOpen({ type: "move", books: chosen })}>
-                {text.move}
-              </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={!chosen.length}
-                onClick={() => setOpen({ type: "delete", books: chosen })}
-              >
-                {text.delete}
-              </button>
+            <div className={phone ? "library-phone-actions" : "library-selection"} role="group" aria-label={text.select}>
+              {!phone && (
+                <>
+                  <span>{text.selected(chosen.length)}</span>
+                  {selectAll}
+                </>
+              )}
+              {actions.map(({ name, label, isOff, run }) => (
+                <button type="button" key={name} className={name === "delete" ? "danger" : undefined} disabled={isOff} onClick={run}>
+                  {phone && (
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d={icons[name]} />
+                    </svg>
+                  )}
+                  {label}
+                </button>
+              ))}
             </div>
           )}
         </>
@@ -206,7 +250,6 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
       {open?.type === "details" && (
         <BookDialog
           book={books.find(({ id }) => id === open.id)}
-          groups={groups}
           onClose={close}
           onDelete={(book) => setOpen({ type: "delete", books: [book] })}
         />
@@ -221,32 +264,9 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
           }}
         />
       )}
-      {open?.type === "move" && (
-        <MoveBooks
-          books={open.books}
-          groups={groups}
-          onClose={close}
-          onDone={() => {
-            close();
-            setSelected(undefined);
-          }}
-        />
-      )}
-      {open?.type === "newGroup" && <GroupDialog onClose={close} onDone={(saved) => setFilter(saved.id)} />}
-      {open?.type === "renameGroup" && <GroupDialog group={open.group} onClose={close} />}
-      {open?.type === "deleteGroup" && (
-        <ConfirmDialog
-          title={text.deleteGroupTitle(open.group.name)}
-          action={text.deleteGroup}
-          onClose={close}
-          onConfirm={() => call("library.deleteGroup", { id: open.group.id })}
-        >
-          <p>{text.deleteGroupText}</p>
-        </ConfirmDialog>
-      )}
-      {open?.type === "notReady" && (
-        <Dialog title={open.book.title} onClose={close}>
-          <p>{text.notReadyText}</p>
+      {open?.type === "problem" && (
+        <Dialog title={text.pinBook} onClose={close}>
+          <p role="alert">{open.message}</p>
           <div className="library-actions">
             <button type="button" className="primary" onClick={close}>
               {text.gotIt}
@@ -263,36 +283,88 @@ function waitText(text: (typeof texts)["zh"], book: Book, download: BookProgress
   return (download.active ? text.arriving : text.arrivalPaused)(percentOf(download));
 }
 
+/** Calls `onHold` when a finger stays on the element, and `onClick` after a short touch. */
+function useHold(onHold?: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const start = useRef({ x: 0, y: 0 });
+  /** The touch already did its work, so the click at its end does nothing. */
+  const held = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const stop = () => clearTimeout(timer.current);
+  const fire = () => {
+    stop();
+    if (held.current) return;
+    held.current = true;
+    onHold?.();
+  };
+  const end = () => {
+    stop();
+    setTimeout(() => (held.current = false), 50);
+  };
+  return (onClick: () => void) => ({
+    onClick: () => !held.current && onClick(),
+    onPointerDown: ({ clientX, clientY }: PointerEvent) => {
+      stop();
+      held.current = false;
+      start.current = { x: clientX, y: clientY };
+      if (onHold) timer.current = setTimeout(fire, HOLD_TIME);
+    },
+    onPointerMove: ({ clientX, clientY }: PointerEvent) => {
+      if (Math.hypot(clientX - start.current.x, clientY - start.current.y) > 10) stop();
+    },
+    onPointerUp: end,
+    onPointerCancel: end,
+    // Android sends this for a held finger, sometimes before the timer.
+    onContextMenu: (event: MouseEvent) => {
+      if (!onHold && !held.current) return;
+      event.preventDefault();
+      fire();
+    },
+  });
+}
+
 function BookCard(props: {
   book: Book;
   download: BookProgress["download"];
+  showReady: boolean;
   selected?: boolean;
   onActivate: () => void;
-  onDetails: () => void;
+  onHold?: () => void;
+  /** Not set on a phone. The user holds the cover there. */
+  onDetails?: () => void;
 }) {
   const text = useText(texts);
   const { book, selected } = props;
+  const hold = useHold(props.onHold);
   // A book that is open for the first time shows 1 %, not 0 %.
   const percent = book.progress > 0 ? Math.max(1, Math.floor(book.progress * 100)) : 0;
-  const state = !book.ready ? waitText(text, book, props.download) : percent > 0 ? text.progress(percent) : "";
+  const state = book.coming ? waitText(text, book, props.download) : percent > 0 ? text.progress(percent) : "";
   return (
-    <li className="library-book" data-ready={book.ready}>
-      <button type="button" className="library-book-open" aria-pressed={selected} onClick={props.onActivate}>
+    <li className="library-book" data-coming={book.coming}>
+      <button type="button" className="library-book-open" aria-pressed={selected} {...hold(props.onActivate)}>
         <span className="library-book-cover">
           <Cover title={book.title} author={book.author} src={book.cover && resourceUrl(book.id, book.cover)} />
           {book.pinnedAt !== undefined && (
             <span className="library-pin" role="img" aria-label={text.pinned}>
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <path d="M7 3h10v2l-2 1v5l3 3v2h-5v5l-1 1-1-1v-5H6v-2l3-3V6L7 5z" />
+              <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path d="M2 1.5h8M6 11V4M3 6.8l3-3 3 3" />
               </svg>
             </span>
           )}
           {selected !== undefined && <span className="library-check" aria-hidden="true" />}
         </span>
-        <span className="library-book-title">{book.title}</span>
+        <span className="library-book-title">
+          {props.showReady && book.ready && (
+            <svg className="library-here" viewBox="0 0 12 12" width="12" height="12" role="img" aria-label={text.downloaded}>
+              <circle cx="6" cy="6" r="6" />
+              <path d="M3.4 6.2 5.3 8l3.4-3.8" />
+            </svg>
+          )}
+          {book.title}
+        </span>
         {book.author && <span className="library-book-author">{book.author}</span>}
       </button>
-      {selected === undefined && (
+      {selected === undefined && props.onDetails && (
         <button type="button" className="library-more" aria-label={text.details(book.title)} onClick={props.onDetails}>
           <span aria-hidden="true">···</span>
         </button>
@@ -300,7 +372,7 @@ function BookCard(props: {
       {state && (
         <div className="library-book-foot">
           {state}
-          {book.ready && percent > 0 && (
+          {!book.coming && percent > 0 && (
             <span className="library-progress">
               <span style={{ width: `${percent}%` }} />
             </span>

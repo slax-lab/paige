@@ -32,9 +32,9 @@ const zh = {
     failed: "上次同步没有完成。小舒会自动再试。",
   },
   lastSync: (time: string) => `上次同步：${time}`,
-  syncNote: "你的设备直接互相同步，内容全程加密。没有服务器保存你的书和笔记。",
+  syncNote: "你的设备直接互相同步，内容全程加密。没有服务器保存你的书和笔记。电脑下载全部的书，手机和平板只下载置顶、最近加入和打开过的书。",
   booksMissing: "笔记和进度已同步，还有书没有传到这台设备。",
-  booksHere: (here: number, total: number) => `${total} 本书中，${here} 本已在这台设备上。`,
+  booksLeft: (count: number) => `还有 ${count} 本书要下载。`,
   bookFrom: (name: string, done: string, size: string, speed: string) => `正在从“${name}”下载一本书：${done} / ${size}，每秒 ${speed}。`,
   bookPaused: (name: string, done: string, size: string) => `从“${name}”下载一本书时中断：${done} / ${size}。连接恢复后会自动继续。`,
   syncNow: "现在同步",
@@ -49,7 +49,7 @@ const zh = {
   remove: "移除",
   removeName: (name: string) => `移除“${name}”`,
   removeTitle: (name: string) => `移除“${name}”？`,
-  removeText: "它不能再和你的设备同步。已经保存在它上面的内容不会从远处删除。现在关着的设备，会在下次联网时知道这件事。",
+  removeText: "它不能再和你的设备同步。已经保存在它上面的内容不会从远处删除。现在关着的设备，会在下次联网时知道这件事。移除前，请确认另一台设备已有你需要的书。",
 
   errors: {
     wrongCode: "配对码不对。请检查这 8 位数字。",
@@ -107,9 +107,9 @@ const en: DeviceText = {
     failed: "The last sync did not finish. Paige tries again by itself.",
   },
   lastSync: (time) => `Last sync: ${time}`,
-  syncNote: "Your devices sync directly with each other, and everything is encrypted. No server keeps your books or notes.",
+  syncNote: "Your devices sync directly with each other, and everything is encrypted. No server keeps your books or notes. A computer downloads all books. A phone or a tablet downloads only pinned, new and opened books.",
   booksMissing: "Your notes and reading places are in sync. Some books are not on this device yet.",
-  booksHere: (here, total) => `${here} of ${total} books are on this device.`,
+  booksLeft: (count) => (count === 1 ? "1 book left to download." : `${count} books left to download.`),
   bookFrom: (name, done, size, speed) => `Downloading a book from “${name}”: ${done} of ${size}, ${speed} per second.`,
   bookPaused: (name, done, size) =>
     `The download of a book from “${name}” stopped at ${done} of ${size}. It continues when the connection is back.`,
@@ -126,7 +126,7 @@ const en: DeviceText = {
   removeName: (name) => `Remove “${name}”`,
   removeTitle: (name) => `Remove “${name}”?`,
   removeText:
-    "It cannot sync with your devices any more. The content that is already on it is not deleted from here. A device that is off now hears about this when it is online again.",
+    "It cannot sync with your devices any more. The content that is already on it is not deleted from here. A device that is off now hears about this when it is online again. Before you remove it, make sure that another device has the books that you need.",
 
   errors: {
     wrongCode: "This code is not correct. Check the 8 digits.",

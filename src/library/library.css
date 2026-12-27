@@ -13,6 +13,7 @@
 }
 
 .library {
+  position: relative;
   max-width: 1160px;
   margin: 0 auto;
 }
@@ -51,20 +52,112 @@
   margin-bottom: var(--gap-3);
 }
 
+.library-tools + .library-grid {
+  margin-top: var(--gap-4);
+}
+
 .library-tools input {
   flex: 1 1 200px;
   min-width: 0;
 }
 
-.library-tools select {
-  max-width: 220px;
+/* On a phone, the tools are in the line of the views. */
+.library-search,
+.library-phone-tools,
+.library-selecting {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  background: var(--paper);
+}
+
+.library-search,
+.library-selecting {
+  left: 0;
+}
+
+.library-search input {
+  flex: 1;
+  min-width: 0;
+}
+
+.library-phone-tools {
+  gap: 0;
+}
+
+.library :is(.library-phone-tools, .library-selecting) button {
+  padding-inline: 6px;
+  border-color: transparent;
+  background: none;
+}
+
+.library .library-phone-tools button:first-child {
+  color: var(--muted);
+}
+
+.library .library-phone-tools button:last-child {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  padding: 0;
+}
+
+.library-selecting {
+  z-index: 2;
+}
+
+.library-selecting strong {
+  flex: 1;
+  text-align: center;
+}
+
+.library-selecting button {
+  min-width: 56px;
+}
+
+.library .library-selecting button:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.library .library-selecting button:last-child {
+  padding-inline-end: 0;
+  text-align: end;
+}
+
+/* The actions are over the tabs of the app. */
+.library-phone-actions {
+  position: fixed;
+  z-index: 2;
+  inset: auto 0 0;
+  display: flex;
+  padding: 0 var(--gap-2) env(safe-area-inset-bottom);
+  border-top: var(--border) solid var(--line);
+  background: var(--paper);
+}
+
+.library .library-phone-actions button {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  gap: 2px;
+  min-height: 58px;
+  padding: 6px 0;
+  border-color: transparent;
+  background: none;
+  font-size: 12px;
 }
 
 .library-groups {
   display: flex;
   align-items: center;
   gap: var(--gap-2);
-  margin-inline: calc(-1 * var(--gap-1));
+  /* The text of the first group starts at the edge of the page. */
+  margin-inline: calc(-1 * (var(--gap-1) + var(--gap-2) + var(--border)));
   margin-bottom: var(--gap-4);
   padding: var(--gap-1);
   overflow-x: auto;
@@ -74,15 +167,16 @@
 .library-groups button {
   flex: none;
   max-width: 240px;
+  padding-inline: var(--gap-2);
   overflow: hidden;
-  border-radius: 999px;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .library-groups button[aria-pressed="true"] {
-  border-color: var(--moss);
-  background: var(--moss-soft);
   color: var(--moss);
   font-weight: 600;
 }
@@ -92,11 +186,6 @@
   border-color: transparent;
   background: none;
   color: var(--muted);
-}
-
-.library-group-tools {
-  display: flex;
-  margin: calc(-1 * var(--gap-2)) 0 var(--gap-3);
 }
 
 .library-grid,
@@ -133,6 +222,13 @@
   border-radius: 4px;
   background: none;
   text-align: left;
+}
+
+/* A held finger selects the book, not the text. */
+.library-book-open {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .library-book-open:hover {
@@ -304,43 +400,51 @@
   color: var(--muted);
 }
 
-.library-book[data-ready="false"] .library-cover {
+.library-book[data-coming="true"] .library-cover {
   opacity: 0.45;
 }
 
+/* The marks are quiet, because the covers are the content of the page. */
 .library-pin {
   position: absolute;
-  right: var(--gap-2);
-  bottom: var(--gap-2);
+  top: 0;
+  left: 0;
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border: var(--border) solid var(--line);
-  border-radius: 50%;
-  background: var(--panel);
-  color: var(--moss);
+  width: 20px;
+  height: 20px;
+  border-radius: 3px 0 3px;
+  background: rgb(0 0 0 / 30%);
+  color: #fff;
 }
 
-/* The mark of a selection has the corner. */
-.library-pin:has(+ .library-check) {
-  right: calc(2 * var(--gap-2) + 26px);
+.library-here {
+  margin-inline-end: 4px;
+  vertical-align: -1px;
+  fill: var(--muted);
+  opacity: 0.7;
+}
+
+.library-here path {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.4;
 }
 
 .library-check {
   position: absolute;
-  right: var(--gap-2);
-  bottom: var(--gap-2);
-  width: 26px;
-  height: 26px;
-  border: 2px solid #fff;
+  right: 6px;
+  bottom: 6px;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid rgb(255 255 255 / 70%);
   border-radius: 50%;
-  background: rgb(0 0 0 / 35%);
+  background: rgb(0 0 0 / 15%);
 }
 
-.library-book-open[aria-pressed="true"] .library-cover {
-  outline: 3px solid var(--moss);
-  outline-offset: 2px;
+.library-book-open[aria-pressed="true"] .library-cover,
+:root[data-theme="dark"] .library-book-open[aria-pressed="true"] .library-cover {
+  filter: brightness(0.45);
 }
 
 .library-book-open[aria-pressed="true"] .library-check {
@@ -543,18 +647,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-2) var(--gap-3);
-}
-
-.library-choices {
-  display: grid;
-  gap: var(--gap-2);
-}
-
-.library-choices button {
-  overflow: hidden;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .library-login {
@@ -813,11 +905,11 @@ section:has(> .library-online) + section {
 }
 
 :root[data-theme="eink"] .library-cover-author,
-:root[data-theme="eink"] .library-book[data-ready="false"] .library-cover {
+:root[data-theme="eink"] .library-book[data-coming="true"] .library-cover {
   opacity: 1;
 }
 
-:root[data-theme="eink"] .library-book[data-ready="false"] .library-cover {
+:root[data-theme="eink"] .library-book[data-coming="true"] .library-cover {
   border-style: dashed;
 }
 
@@ -842,8 +934,18 @@ section:has(> .library-online) + section {
 }
 
 :root[data-theme="eink"] .library-pin {
-  border-color: var(--ink);
+  border: 1px solid var(--ink);
+  background: var(--paper);
   color: var(--ink);
+}
+
+:root[data-theme="eink"] .library-here {
+  opacity: 1;
+}
+
+:root[data-theme="eink"] .library-book-open[aria-pressed="true"] .library-cover {
+  outline: 3px solid var(--ink);
+  filter: none;
 }
 
 :root[data-theme="eink"] .library-check {
@@ -878,18 +980,25 @@ section:has(> .library-online) + section {
     gap: var(--gap-5) var(--gap-4);
   }
 
-  .library-tools:has(select) input,
   .library-selection span {
     flex-basis: 100%;
   }
 
-  .library-tools select {
-    flex: 1;
-    max-width: none;
-  }
-
   .library-tools button {
     padding-inline: var(--gap-3);
+  }
+
+  /* All rows have the same height. */
+  .library-book-title {
+    -webkit-line-clamp: 1;
+    margin-right: 0;
+    overflow-wrap: normal;
+    word-break: break-all;
+  }
+
+  /* The place of the author, for the button. */
+  .library-book-title:last-child {
+    margin-bottom: calc(1.6 * var(--text-small));
   }
 
   .library-details {
@@ -905,7 +1014,9 @@ section:has(> .library-online) + section {
     --more: var(--touch);
   }
 
+  /* The title has the whole line, and the button is in the line of the author. */
   .library-more {
+    margin-top: calc(150% + var(--gap-2) + 1.4 * var(--text) + 0.8 * var(--text-small) - var(--more) / 2);
     margin-right: calc(-1 * var(--gap-3));
   }
 
