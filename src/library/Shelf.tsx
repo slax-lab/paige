@@ -1,5 +1,5 @@
 import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { call, resourceUrl } from "../api";
+import { call, smallCoverUrl } from "../api";
 import type { Book, BookProgress } from "../commands";
 import { Dialog } from "../ui/Dialog";
 import { isPhone } from "../ui/device";
@@ -340,7 +340,7 @@ function BookCard(props: {
     <li className="library-book" data-coming={book.coming}>
       <button type="button" className="library-book-open" aria-pressed={selected} {...hold(props.onActivate)}>
         <span className="library-book-cover">
-          <Cover title={book.title} author={book.author} src={book.cover && resourceUrl(book.id, book.cover)} />
+          <Cover title={book.title} author={book.author} src={book.cover && smallCoverUrl(book.id, book.cover)} />
           {book.pinnedAt !== undefined && (
             <span className="library-pin" role="img" aria-label={text.pinned}>
               <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">

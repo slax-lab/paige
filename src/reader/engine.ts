@@ -422,13 +422,18 @@ export class Engine {
     this.arrange(edge ? distance / 4 : distance);
   }
 
-  /** Moves the current page from the finger to its position. */
+  /**
+   * Moves the current page from the finger to its position. A chapter that arrives during the movement does not move:
+   * it starts on top of the current page, so its way to its own position would be visible.
+   */
   settle() {
-    const { classList } = this.options.host;
-    const short = [...this.views.values()].every((view) => view.pages <= LAYER_PAGES);
-    classList.toggle("moving", short);
+    const views = [...this.views.values()];
+    const short = views.every((view) => view.pages <= LAYER_PAGES);
+    for (const { element } of views) element.classList.toggle("moving", short);
     this.arrange();
-    window.setTimeout(() => classList.remove("moving"), 220);
+    window.setTimeout(() => {
+      for (const { element } of views) element.classList.remove("moving");
+    }, 220);
   }
 
   // ---- Scroll mode ----

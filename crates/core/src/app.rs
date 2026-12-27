@@ -161,20 +161,26 @@ impl App {
 
     /// Reads an image or a font of a book. Returns the media type and the content.
     pub async fn resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
-        let result = if path.starts_with(library::ONLINE_COVER) {
-            library::online_cover(&self.bound(), book_id)
-        } else {
-            match library::kept_cover(&self.bound(), book_id, path) {
-                Ok(Some(cover)) => Ok(cover),
-                Ok(None) => book::resource(&self.bound(), book_id, path).await,
-                Err(error) => Err(error),
-            }
+        let app = self.bound();
+        let result = match path.strip_prefix(library::SMALL_COVER) {
+            Some(cover) => library::small_cover(&app, book_id, cover).await,
+            None => app.full_resource(book_id, path).await,
         };
         // A page has many images, so only a problem gets a line.
         if let Err(error) = &result {
             self.log().failure("resource", error);
         }
         result
+    }
+
+    pub(crate) async fn full_resource(&self, book_id: &str, path: &str) -> Result<(String, Vec<u8>)> {
+        if path.starts_with(library::ONLINE_COVER) {
+            return library::online_cover(self, book_id);
+        }
+        match library::kept_cover(self, book_id, path)? {
+            Some(cover) => Ok(cover),
+            None => book::resource(self, book_id, path).await,
+        }
     }
 
     pub fn config(&self) -> &Config {

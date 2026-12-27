@@ -154,11 +154,15 @@ test("the fonts in the app draw the text without other fonts on the device", asy
       const names = [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family.replace(/["']/g, ""));
       return [...new Set(names)].sort();
     });
-  expect(await loaded()).toEqual([]);
+  // The shelf already uses some of the files of Noto Sans SC.
+  const notoFiles = () =>
+    page.evaluate(() => [...document.fonts].filter(({ family, status }) => family.includes("Noto Sans SC") && status === "loaded").length);
+  expect(await loaded()).toEqual(["Noto Sans SC Variable"]);
   await page.getByRole("radio", { name: "Ubuntu" }).click();
   await expect.poll(loaded).toContain("paige-ubuntu-letters");
+  const before = await notoFiles();
   await page.getByRole("radio", { name: "Noto Sans SC" }).click();
-  await expect.poll(loaded).toContain("Noto Sans SC Variable");
+  await expect.poll(notoFiles).toBeGreaterThan(before);
 });
 
 test("Chinese words in an English book have the Chinese font", async ({ page, device }) => {
