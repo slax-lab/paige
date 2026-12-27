@@ -379,6 +379,27 @@ test("the button for the details is on the line of the title", async ({ page, de
   }
 });
 
+test("a phone shows at least three books in a row", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  for (const title of ["呐喊", "边城", "The Adventures of Sherlock Holmes", "城南旧事：一本关于童年的很长的回忆录"]) {
+    await add(phone, title, "Arthur Conan Doyle");
+  }
+  for (const [width, columns] of [
+    [320, 3],
+    [360, 3],
+    [393, 3],
+    [430, 3],
+    [700, 5],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(phone.url);
+    await expect(books(page)).toHaveCount(4);
+    const grid = await page.locator(".library-grid").evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length);
+    expect(grid, `${width} px`).toBe(columns);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width} px`).toBe(width);
+  }
+});
+
 test("a book whose file is on another device explains the wait", async ({ page, device }) => {
   const phone = await device({ signedIn: true });
   const book = await add(phone, "呐喊");
