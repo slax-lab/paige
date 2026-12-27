@@ -1,5 +1,8 @@
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { AccountState, AiRoute, Question } from "../src/commands";
 import { test as base, eventually, expect, pair, signIn } from "./accounts";
@@ -89,9 +92,56 @@ test("a stop on the phone ends the work of the computer", async ({ page, device,
   await send(page, "它为什么慢？");
   const answer = panel.locator(".learn-question");
   await expect(answer).toContainText("因为它");
-  await answer.getByRole("button", { name: "停止" }).click();
+  await panel.locator(".learn-composer").getByRole("button", { name: "停止" }).click();
   await expect(answer).toContainText("已停止。");
   await expect.poll(() => model.cancelled).toBe(1);
+});
+
+test("the user chooses the model of the computer on the phone", async ({ page, device, server }) => {
+  const programs = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
+  const models = [
+    { value: "default", resolvedModel: "o", displayName: "Default" },
+    { value: "opus", resolvedModel: "o", displayName: "Opus 5.5", supportedEffortLevels: efforts },
+    { value: "haiku", resolvedModel: "h", displayName: "Haiku 5.5", supportedEffortLevels: efforts },
+  ];
+  const list = JSON.stringify({ type: "control_response", response: { response: { models } } });
+  const result = JSON.stringify({ type: "result", is_error: false, result: "因为它很小心。" });
+  await writeFile(
+    path.join(programs, "claude"),
+    `#!/bin/sh
+case "$*" in
+*--input-format*) read -r line; printf '%s\\n' '${list}' ;;
+*) cat > /dev/null; printf '%s ' "$@" > '${programs}/arguments'; printf '%s\\n' '${result}' ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const { computer, phone } = await pair((options) => device({ ...options, programs }), server);
+  await computer.call("ai.select", { source: { type: "claude" } });
+  await importBook(phone, book);
+  await eventually(() => route(phone)).toBe("computer");
+  await page.goto(phone.url);
+  await openBook(page);
+  const panel = await openQuestions(page);
+  const model = panel.getByRole("button", { name: /^模型/ });
+  await expect(model).toHaveText("Opus 5.5");
+  await model.click();
+  await page.getByRole("menuitemradio", { name: "Haiku 5.5" }).click();
+  await expect(model).toHaveText("Haiku 5.5");
+  await panel.getByRole("button", { name: /^思考强度/ }).click();
+  await page.getByRole("menuitemradio", { name: "Low" }).click();
+  await expect(panel.getByRole("button", { name: /^思考强度/ })).toHaveText("Low");
+  await eventually(async () => (await computer.call<{ selected: object }>("ai.sources")).selected).toEqual({
+    type: "claude",
+    model: "haiku",
+    effort: "low",
+  });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${test.info().project.name}.png` });
+
+  await send(page, "它为什么慢？");
+  await expect(panel.locator(".learn-question")).toContainText("因为它很小心。");
+  expect(await readFile(path.join(programs, "arguments"), "utf8")).toContain("--model haiku --effort low");
 });
 
 test("a question waits until the computer comes back", async ({ page, device, server, model }) => {

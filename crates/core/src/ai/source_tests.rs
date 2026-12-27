@@ -9,8 +9,8 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::source::{AiSource, delete_key, select, sources};
-use super::{Prompt, answer_locally};
+use super::source::{AiSource, Choice, delete_key, select, sources};
+use super::{Prompt, answer_locally, translate_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
 struct Computer {
@@ -78,14 +78,15 @@ impl Computer {
 async fn a_computer_without_a_source_says_so() {
     let computer = Computer::new();
     assert_eq!(computer.code().await, "noSource");
-    computer.select(AiSource::Claude, None).await;
+    computer.select(AiSource::Claude(Choice::default()), None).await;
     assert_eq!(computer.code().await, "programMissing");
-    computer.select(AiSource::Codex, None).await;
+    computer.select(AiSource::Codex(Choice::default()), None).await;
     assert_eq!(computer.code().await, "programMissing");
     let found = serde_json::to_value(sources(&computer.app).await.unwrap()).unwrap();
     assert_eq!(
         found,
-        json!({ "computer": true, "claude": false, "codex": false, "selected": { "type": "codex" }, "hasKey": false, "keys": [] })
+        json!({ "computer": true, "claude": false, "codex": false, "selected": { "type": "codex" },
+            "recent": [{ "type": "claude" }, { "type": "codex" }], "hasKey": false, "keys": [] })
     );
 }
 
@@ -112,6 +113,11 @@ async fn the_user_deletes_a_key() {
     // The Claude API needs a key, so without the key it is no source.
     delete_key(app, "ai.anthropic").await.unwrap();
     assert_eq!(keys().await, json!([other]));
+    let recent = serde_json::to_value(sources(app).await.unwrap()).unwrap()["recent"].clone();
+    assert_eq!(
+        recent,
+        json!([{ "type": "openai", "baseUrl": "http://127.0.0.1:9/v1", "model": "m" }])
+    );
     assert_eq!(computer.code().await, "noSource");
 
     // A server on this computer often needs no key, so it stays the source.
@@ -141,7 +147,7 @@ mod programs {
     async fn claude(body: &str) -> Computer {
         let computer = Computer::new();
         computer.install("claude", body);
-        computer.select(AiSource::Claude, None).await;
+        computer.select(AiSource::Claude(Choice::default()), None).await;
         computer
     }
 
@@ -253,7 +259,7 @@ mod programs {
     async fn codex(body: &str) -> Computer {
         let computer = Computer::new();
         computer.install("codex", body);
-        computer.select(AiSource::Codex, None).await;
+        computer.select(AiSource::Codex(Choice::default()), None).await;
         computer
     }
 
@@ -321,6 +327,156 @@ mod programs {
             let error = codex(&body).await.ask().await.0.unwrap_err();
             assert_eq!(error.code, code, "{body}");
             assert!(!error.message.contains("secret"));
+        }
+    }
+
+    fn choice(model: &str, effort: &str) -> Choice {
+        Choice {
+            model: Some(model.into()),
+            effort: Some(effort.into()),
+        }
+    }
+
+    /// Keeps the arguments, and answers.
+    const ARGUMENTS: &str = r#"cat > /dev/null; printf '%s\n' "$@" > arguments
+        echo '{"type":"result","is_error":false,"result":"Yes"}'"#;
+
+    #[tokio::test]
+    async fn claude_gets_the_chosen_model_only_for_questions() {
+        let computer = claude(ARGUMENTS).await;
+        let arguments = || std::fs::read_to_string(computer.path().join("arguments")).unwrap();
+        computer.ask().await.0.unwrap();
+        assert!(!arguments().contains("--model") && !arguments().contains("--effort"));
+
+        computer.select(AiSource::Claude(choice("fable", "xhigh")), None).await;
+        computer.ask().await.0.unwrap();
+        assert!(arguments().contains("--model\nfable\n--effort\nxhigh\n"));
+
+        let prompt = Prompt {
+            system: "Rules".into(),
+            user: "Text".into(),
+        };
+        translate_locally(&computer.app, prompt).await.unwrap();
+        assert!(arguments().contains("--model\nsonnet\n"));
+        assert!(!arguments().contains("fable") && !arguments().contains("--effort"));
+    }
+
+    #[tokio::test]
+    async fn codex_gets_the_chosen_model_only_for_questions() {
+        let turn = r#"
+            echo '{"method":"item/agentMessage/delta","params":{"itemId":"a","delta":"Yes"}}'
+            echo '{"method":"turn/completed","params":{"turn":{"status":"completed","error":null}}}'"#;
+        let computer = codex(&codex_body(PLAN, turn)).await;
+        let requests = || {
+            let path = computer.path().join("requests");
+            let text = std::fs::read_to_string(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            let find = |method: &str| {
+                let mut lines = text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap());
+                lines.find(|request| request["method"] == method).unwrap()["params"].clone()
+            };
+            let (thread, turn) = (find("thread/start"), find("turn/start"));
+            (thread.get("model").cloned(), turn.get("effort").cloned())
+        };
+        computer.ask().await.0.unwrap();
+        assert_eq!(requests(), (None, None));
+        computer.select(AiSource::Codex(choice("gpt-a", "low")), None).await;
+        computer.ask().await.0.unwrap();
+        assert_eq!(requests(), (Some(json!("gpt-a")), Some(json!("low"))));
+        let prompt = Prompt {
+            system: "Rules".into(),
+            user: "Text".into(),
+        };
+        translate_locally(&computer.app, prompt).await.unwrap();
+        assert_eq!(requests(), (None, None));
+    }
+
+    #[tokio::test]
+    async fn the_programs_tell_their_models() {
+        let computer = Computer::new();
+        let models = async |computer: &Computer| computer.app.call("ai.models", json!({})).await.unwrap();
+        assert_eq!(models(&computer).await, json!({ "claude": [], "codex": [] }));
+
+        let computer = Computer::new();
+        computer.install(
+            "claude",
+            r#"read -r line; echo '{"type":"system"}'
+            echo '{"type":"control_response","response":{"response":{"models":[
+                {"value":"default","resolvedModel":"claude-b-2","displayName":"Default"},
+                {"value":"a","resolvedModel":"claude-a-1","displayName":"A 1"},
+                {"value":"b","resolvedModel":"claude-b-2","displayName":"Opus 5.5","supportedEffortLevels":["low","new","medium","max"]}
+            ]}}}' | tr -d '\n'; echo"#,
+        );
+        computer.install(
+            "codex",
+            r#"while read -r line; do case "$line" in
+                *config/read*) echo '{"id":2,"result":{"config":{"model":"gpt-b","model_reasoning_effort":"high"}}}' ;;
+                *model/list*) echo '{"id":5,"result":{"data":[
+                    {"model":"gpt-a","displayName":"GPT-A","isDefault":true,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"ultra"}]},
+                    {"model":"gpt-b","displayName":"GPT-B","supportedReasoningEfforts":[{"reasoningEffort":"high"},{"reasoningEffort":"low"}]}
+                ]}}' | tr -d '\n'; echo ;;
+            esac; done"#,
+        );
+        let expected = json!({
+            "claude": [
+                { "id": "a", "name": "A 1", "isDefault": false, "efforts": [] },
+                { "id": "b", "name": "Opus 5.5", "isDefault": true, "efforts": ["low", "medium", "max"], "effort": "medium" },
+            ],
+            "codex": [
+                { "id": "gpt-a", "name": "GPT-A", "isDefault": false, "efforts": ["low"], "effort": "low" },
+                { "id": "gpt-b", "name": "GPT-B", "isDefault": true, "efforts": ["low", "high"], "effort": "high" },
+            ],
+        });
+        assert_eq!(models(&computer).await, expected);
+        // The second call does not start the programs again.
+        computer.install("claude", "exit 1");
+        assert_eq!(models(&computer).await, expected);
+
+        // The menu shows the default model and level, so the program gets them.
+        computer.install("claude", ARGUMENTS);
+        computer.select(AiSource::Claude(Choice::default()), None).await;
+        computer.ask().await.0.unwrap();
+        let arguments = std::fs::read_to_string(computer.path().join("arguments")).unwrap();
+        assert!(arguments.contains("--model\nb\n--effort\nmedium\n"));
+    }
+
+    #[tokio::test]
+    async fn a_program_without_a_list_can_still_answer() {
+        let computer = claude("exit 1").await;
+        let models = computer.app.call("ai.models", json!({})).await.unwrap();
+        assert_eq!(
+            models["claude"],
+            json!([{ "name": "Claude", "isDefault": true, "efforts": [] }])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_choice_stays_for_each_source_and_cannot_be_an_option() {
+        let computer = Computer::new();
+        let app = &computer.app;
+        // An older app saved a source without a choice.
+        app.store()
+            .unwrap()
+            .set_local("ai.source", &json!({ "type": "claude" }))
+            .unwrap();
+        computer.select(AiSource::Codex(choice("gpt-a", "low")), None).await;
+        computer.select(AiSource::Claude(choice("opus[1m]", "max")), None).await;
+        let found = serde_json::to_value(sources(app).await.unwrap()).unwrap();
+        let (codex, claude) = (
+            json!({ "type": "codex", "model": "gpt-a", "effort": "low" }),
+            json!({ "type": "claude", "model": "opus[1m]", "effort": "max" }),
+        );
+        assert_eq!(found["selected"], claude);
+        assert_eq!(found["recent"], json!([codex, claude]));
+
+        for (model, effort, code) in [
+            ("--settings", "low", "badModel"),
+            ("", "low", "badModel"),
+            ("a b", "low", "badModel"),
+            ("opus", "ultra", "badEffort"),
+        ] {
+            let error = select(app, Some(AiSource::Claude(choice(model, effort))), None).await;
+            assert_eq!(error.unwrap_err().code, code, "{model} {effort}");
         }
     }
 }
@@ -525,6 +681,8 @@ async fn a_phone_cannot_select_a_source() {
     })
     .unwrap();
     open_for_test(&app).unwrap();
-    let error = select(&app, Some(AiSource::Claude), None).await.unwrap_err();
+    let error = select(&app, Some(AiSource::Claude(Choice::default())), None)
+        .await
+        .unwrap_err();
     assert_eq!(error.code, "notComputer");
 }
