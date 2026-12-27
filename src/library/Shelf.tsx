@@ -336,9 +336,6 @@ function BookCard(props: {
   const text = useText(texts);
   const { book, selected } = props;
   const hold = useHold(props.onHold);
-  // A book that is open for the first time shows 1 %, not 0 %.
-  const percent = book.progress > 0 ? Math.max(1, Math.floor(book.progress * 100)) : 0;
-  const state = book.coming ? waitText(text, book, props.download) : percent > 0 ? text.progress(percent) : "";
   return (
     <li className="library-book" data-coming={book.coming}>
       <button type="button" className="library-book-open" aria-pressed={selected} {...hold(props.onActivate)}>
@@ -362,23 +359,13 @@ function BookCard(props: {
           )}
           {book.title}
         </span>
-        {book.author && <span className="library-book-author">{book.author}</span>}
       </button>
       {selected === undefined && props.onDetails && (
         <button type="button" className="library-more" aria-label={text.details(book.title)} onClick={props.onDetails}>
           <span aria-hidden="true">···</span>
         </button>
       )}
-      {state && (
-        <div className="library-book-foot">
-          {state}
-          {!book.coming && percent > 0 && (
-            <span className="library-progress">
-              <span style={{ width: `${percent}%` }} />
-            </span>
-          )}
-        </div>
-      )}
+      {book.coming && <div className="library-book-foot">{waitText(text, book, props.download)}</div>}
     </li>
   );
 }
