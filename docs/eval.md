@@ -31,7 +31,7 @@
 | 翻页、滚动 | 已测 | all ways to turn a page work；scroll mode continues over the chapters |
 | 中文标点、避头尾 | 已测 | quotation marks are wide in Chinese；旧系统的 WebView 可能不挤压标点 |
 | 图片放大、表格、代码 | 已测 | nothing on a narrow page is wider than the page |
-| 目录、进度条、回到原处 | 已测 | contents, search and bookmarks lead to the text；the progress bar moves through the book |
+| 目录、章节和百分比、回到原处 | 已测 | contents, search and bookmarks lead to the text；the line with the chapter and the percentage opens the contents |
 | 记住位置 | 已测 | the book opens at the last place；只看一眼不会覆盖另一台设备更新的位置 |
 | 书内搜索 | 已测 | contents, search and bookmarks lead to the text |
 | 脚注弹出 | 已测 | footnotes open next to the text |

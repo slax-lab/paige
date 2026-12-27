@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png, sampleBook } from "./epub";
-import { onePage, select } from "./select";
+import { clickTool, onePage, select } from "./select";
 
 /** Opens a book and waits for its text. */
 async function openBook(page: Page, device: Device, title: string | RegExp = /呐喊/) {
@@ -150,7 +150,7 @@ test("the place stays when the window, the text size and the mode change", async
   await expect.poll(async () => (await visibleText(page)).startsWith(first)).toBe(true);
 
   await showBars(page);
-  await page.getByRole("button", { name: "排版" }).click();
+  await clickTool(page, "排版");
   for (let count = 0; count < 5; count++) await page.getByRole("button", { name: "字号 增大" }).click();
   await expect.poll(() => visibleText(page)).toContain(first.slice(0, 8));
   await page.getByRole("radio", { name: "上下滚动" }).click();
@@ -372,17 +372,62 @@ test("contents, search and bookmarks lead to the text", async ({ page, device })
   await expect(page.locator(".reader-head")).toHaveText("Down the Rabbit-Hole");
 });
 
-test("the progress bar moves through the book", async ({ page, device }) => {
+test("the line with the chapter and the percentage opens the contents", async ({ page, device }) => {
   const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openBook(page, one);
   await showBars(page);
-  const slider = page.getByRole("slider", { name: "阅读进度" });
-  await slider.focus();
-  await page.keyboard.press("End");
-  await expect(percent(page)).toHaveText("100%");
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  const line = page.locator(".reader-progress");
+  await expect(line).toContainText((await page.locator(".reader-head").textContent()) ?? "");
+  await expect(line).toContainText((await percent(page).textContent()) ?? "");
+  expect((await line.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await line.click();
+  const panel = page.getByRole("complementary", { name: "目录" });
+  await panel.getByRole("button", { name: "Down the Rabbit-Hole" }).click();
   await expect(page.locator(".reader-head")).toHaveText("Down the Rabbit-Hole");
-  await expect(page.locator(".reader-progress-line i")).toHaveCount(2);
+  await showBars(page);
+  await expect(line).toContainText("Down the Rabbit-Hole");
+});
+
+test("the tools that are used less are in a menu at the top right", async ({ page, device }, info) => {
+  const one = await device({ testLibrary: true });
+  await importBook(one, sampleBook());
+  await openBook(page, one);
+  await showBars(page);
+  await expect(page.locator(".reader-top").getByRole("button")).toHaveCount(3);
+  const more = page.getByRole("button", { name: "更多", exact: true });
+  const menu = page.getByRole("dialog", { name: "更多" });
+  await more.click();
+  // Only an English book can have a translation.
+  await expect(menu.getByRole("button")).toHaveText(["搜索", "排版"]);
+  await page.screenshot({ path: info.outputPath("menu.png") });
+  const [bar, box] = await Promise.all([page.locator(".reader-top").boundingBox(), menu.boundingBox()]);
+  expect(box?.y).toBeGreaterThanOrEqual((bar?.y ?? 0) + (bar?.height ?? 0) - 10);
+
+  // A click outside closes only the menu. It does not add a bookmark or turn the page.
+  const mark = await page.getByRole("button", { name: "加书签" }).boundingBox();
+  await page.mouse.click((mark?.x ?? 0) + 10, (mark?.y ?? 0) + 10);
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "加书签" })).toBeVisible();
+  await more.click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".reader-bottom")).toBeVisible();
+  await more.click();
+  await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".reader-bottom")).toBeVisible();
+
+  // The button moves with the edge of the window, so the menu closes.
+  await more.click();
+  await expect(menu).toBeVisible();
+  const { width, height } = page.viewportSize() as { width: number; height: number };
+  await page.setViewportSize({ width: width + 60, height });
+  await expect(menu).toHaveCount(0);
+
+  await clickTool(page, "搜索");
+  await expect(page.getByRole("searchbox")).toBeVisible();
 });
 
 test("a right-to-left book turns in the other direction", async ({ page, device }) => {
