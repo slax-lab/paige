@@ -138,6 +138,8 @@ function OpenBook(props: {
   const [message, setMessage] = useState<string>();
   /** The user just turned on the translations, but this page has none. */
   const [untranslated, setUntranslated] = useState(false);
+  /** The button changed the setting, and the page did not change yet. */
+  const toggled = useRef(false);
   /** The places before each jump. */
   const [history, setHistory] = useState<Place[]>([]);
   const [turnsAfterJump, setTurnsAfterJump] = useState(0);
@@ -248,7 +250,11 @@ function OpenBook(props: {
 
   // The menu belongs to the bar at the top, so it closes with the bar or when a panel opens.
   useEffect(() => {
-    setPopup((old) => (old?.type === "tools" ? undefined : old));
+    const close = () => setPopup((old) => (old?.type === "tools" ? undefined : old));
+    close();
+    // The button moves with the edge of the window.
+    window.addEventListener("resize", close);
+    return () => window.removeEventListener("resize", close);
   }, [bars, panel]);
 
   /** The engine has its first place. */
@@ -279,6 +285,12 @@ function OpenBook(props: {
     engine.current?.configure({ paged: mode === "paged", onePage: pages === "one", size, margin, translated: translation });
     // A font that arrives changes the layout.
   }, [settings, installed, detail, loadUnit]);
+
+  // After the layout, because that also adds the translations that waited.
+  useEffect(() => {
+    if (toggled.current && settings.translation) setUntranslated(engine.current?.hasTranslation() === false);
+    toggled.current = false;
+  }, [settings.translation]);
 
   useEffect(() => {
     const first = !started.current;
@@ -962,7 +974,7 @@ function OpenBook(props: {
                   title={text.showTranslation}
                   aria-pressed={settings.translation}
                   onClick={() => {
-                    setUntranslated(!settings.translation && engine.current?.hasTranslation() === false);
+                    toggled.current = true;
                     changeSettings({ translation: !settings.translation });
                   }}
                 >
@@ -1058,12 +1070,12 @@ function OpenBook(props: {
             {message}
           </button>
         )}
-        {untranslated && !message && (
+        {untranslated && !message && !undo && (
           <button type="button" className="reader-toast reader-untranslated" onClick={() => setUntranslated(false)}>
             <span role="status">{text.untranslated}</span>
           </button>
         )}
-        {undo && !message && !untranslated && (
+        {undo && !message && (
           <button type="button" className="reader-toast reader-undo" onClick={() => void restore(undo.item)}>
             <span role="status">{undo.failed ? text.failed : text.removed}</span> <strong>{text.undo}</strong>
           </button>

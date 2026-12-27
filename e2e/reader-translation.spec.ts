@@ -293,6 +293,16 @@ test("a translation that arrives does not move the page", async ({ page, device 
   await page.screenshot({ path: info.outputPath("notice.png") });
   const [bar, above] = await Promise.all([page.locator(".reader-bottom").boundingBox(), notice.boundingBox()]);
   expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(bar?.y ?? 0);
+  // The notice does not cover the undo of a highlight.
+  await page.keyboard.press("Escape");
+  await select(page, (await firstNumber(page)) as string);
+  await page.getByRole("button", { name: "划线", exact: true }).click();
+  const mark = (await page.locator('.reader-mark[data-style="line"]').first().boundingBox()) as DOMRect;
+  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2);
+  await page.locator(".reader-popover").getByRole("button", { name: "删除" }).click();
+  await showBars(page);
+  await page.locator(".reader-undo").click();
+  await expect(page.locator('.reader-mark[data-style="line"]')).not.toHaveCount(0);
   await openPanel(page);
   await expect(notice).toHaveCount(0);
   await page.getByRole("button", { name: "删除译文" }).click();

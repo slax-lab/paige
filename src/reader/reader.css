@@ -840,6 +840,11 @@
   bottom: calc(190px + env(safe-area-inset-bottom));
 }
 
+/* The notice about a finished book is above the bar too. */
+:root:has(.reader-ready) .reader-stage[data-bars] .reader-toast {
+  bottom: calc(290px + env(safe-area-inset-bottom));
+}
+
 .reader-undo,
 .reader-untranslated {
   color: inherit;

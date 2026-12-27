@@ -419,6 +419,13 @@ test("the tools that are used less are in a menu at the top right", async ({ pag
   await expect(menu).toHaveCount(0);
   await expect(page.locator(".reader-bottom")).toBeVisible();
 
+  // The button moves with the edge of the window, so the menu closes.
+  await more.click();
+  await expect(menu).toBeVisible();
+  const { width, height } = page.viewportSize() as { width: number; height: number };
+  await page.setViewportSize({ width: width + 60, height });
+  await expect(menu).toHaveCount(0);
+
   await clickTool(page, "搜索");
   await expect(page.getByRole("searchbox")).toBeVisible();
 });
