@@ -94,8 +94,7 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
     setSelected(undefined);
     try {
       // The first book gets the newest pin, so a merge over the limit keeps the first books of the shelf.
-      const ids = visible.filter((book) => changed.includes(book)).map(({ id }) => id);
-      for (const id of ids.reverse()) await call("library.update", { id, pinned: !canUnpin });
+      for (const { id } of selectBooks(changed, "").reverse()) await call("library.update", { id, pinned: !canUnpin });
     } catch (reason) {
       setOpen({ type: "problem", message: errorText(text, reason) });
     }
