@@ -17,7 +17,7 @@ export function Library({ onOpen }: { onOpen: OpenBook }) {
   // The search and its results stay when the user looks at the shelf in between.
   const [found, setFound] = useState(false);
 
-  useEffect(startImports, []);
+  useEffect(() => startImports(onOpen), [onOpen]);
   useEffect(() => {
     const showShelf = () => setView("shelf");
     window.addEventListener("paige:open-files", showShelf);

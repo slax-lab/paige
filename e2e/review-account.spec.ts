@@ -41,7 +41,10 @@ test("the next account does not see the file names of the last user", async ({ p
   await signIn(one, server, "first@example.com");
   await page.goto(one.url);
   const choose = (name: string) =>
-    page.locator("input[type=file]").setInputFiles({ name, mimeType: "application/epub+zip", buffer: Buffer.from("x") });
+    page.evaluate(
+      (name) => window.dispatchEvent(new CustomEvent("paige:open-files", { detail: [new File(["x"], name)] })),
+      name,
+    );
   const status = page.locator(".library-import");
   await choose("private.epub");
   await expect(status).toContainText("private.epub");

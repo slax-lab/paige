@@ -9,7 +9,7 @@ import os from "node:os";
 import { buildProvider } from "./android-provider/build.mjs";
 import { connect, freePort, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
-import { checkPlace, checkTables, closeBook, openBook, read, signIn } from "./reading.mjs";
+import { checkPlace, checkTables, closeBook, read, signIn, waitForShared } from "./reading.mjs";
 import { startServer } from "./server.mjs";
 import { checkShell, OPEN_LINK, receiveFiles, shareLog } from "./shell.mjs";
 
@@ -133,6 +133,14 @@ try {
   await app.wait("window.__files.length === 1");
   assert.deepEqual(await files(), [["paige-late.epub", "late"]]);
   console.log("ok a file that another app shares");
+  // `am` starts the app by its name, so it does not prove that the share sheet offers the app.
+  for (const type of ["application/epub+zip", "application/octet-stream"]) {
+    for (const action of ["SEND", "SEND_MULTIPLE"]) {
+      const offered = shell(`cmd package query-activities --brief -a android.intent.action.${action} -c android.intent.category.DEFAULT -t ${type}`);
+      assert.ok(offered.includes(id), `${action} ${type}: ${offered}`);
+    }
+  }
+  console.log("ok the share sheet offers the app for books");
 
   const long = `${"书".repeat(150)}.epub`;
   view(`content://paige.test.files/?name=${encodeURIComponent(long)}`);
@@ -174,6 +182,8 @@ try {
 
   // A tablet and a phone. The table once stopped the app.
   view(download("paige-tables.epub", books.tables));
+  await waitForShared(app);
+  await closeBook(app, () => key("BACK"));
   for (const size of ["2400x1600 320", "1080x2280 420"]) {
     const [pixels, density] = size.split(" ");
     shell(`wm size ${pixels}; wm density ${density}`);
@@ -206,6 +216,8 @@ try {
   console.log("ok the back button closes the book");
 
   view(download("paige-sample.epub", books.sample));
+  await waitForShared(app);
+  await closeBook(app, () => key("BACK"));
   const place = await read(app, () => key("VOLUME_DOWN"));
   screenshot("reading.png");
   await checkMenus();
@@ -229,7 +241,7 @@ try {
 
   const start = Date.now();
   view(download("paige-large.epub", books.large));
-  await openBook(app, "很大的书");
+  await waitForShared(app);
   console.log(`ok a book of ${Math.round(fs.statSync(books.large).size / 1e6)} MB (${Math.round((Date.now() - start) / 1000)} s)`);
   assert.ok(front());
 } catch (error) {

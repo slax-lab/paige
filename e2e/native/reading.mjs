@@ -52,6 +52,12 @@ export async function openBook(app, title) {
   await app.wait(`${foot}?.includes("%")`);
 }
 
+/** On a phone, a book from another app opens by itself. The shelf must be in front before the share. */
+export async function waitForShared(app) {
+  await app.wait(`${foot}?.includes("%")`, 60);
+  console.log("ok a shared book opens");
+}
+
 /** Turns one page with `turn` and waits for the next page. */
 export async function turnPage(app, turn = () => press(app, "ArrowRight")) {
   const before = await app.evaluate(foot);

@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { Book } from "../src/commands";
 import { type Device, expect, test } from "./device";
@@ -18,10 +19,21 @@ async function add(device: Device, title: string, author?: string): Promise<Book
   return response.json();
 }
 
+/** Gives files to the page, like a share, a drop or "open with". */
+const receive = (page: Page, ...files: { name: string; buffer: Buffer }[]) =>
+  page.evaluate(
+    (list) => {
+      const detail = list.map(({ name, bytes }) => new File([new Uint8Array(bytes)], name));
+      window.dispatchEvent(new CustomEvent("paige:open-files", { detail }));
+    },
+    files.map(({ name, buffer }) => ({ name, bytes: [...buffer] })),
+  );
+
 const books = (page: Page) => page.locator(".library-book-title");
 const card = (page: Page, title: string) => page.locator(".library-book-open", { hasText: title });
 
-test("imports many files and gives the reason for a bad one", async ({ page, device }) => {
+test("imports many files and gives the reason for a bad one", async ({ page, device }, { project }) => {
+  test.skip(project.name === "phone", "A phone has no button for files.");
   const { url } = await device({ signedIn: true });
   await page.goto(url);
   await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
@@ -40,7 +52,8 @@ test("imports many files and gives the reason for a bad one", async ({ page, dev
   await expect(status).toHaveCount(0);
 });
 
-test("says that a book is already on the shelf", async ({ page, device }) => {
+test("says that a book is already on the shelf", async ({ page, device }, { project }) => {
+  test.skip(project.name === "phone", "A phone has no button for files.");
   const { url } = await device({ signedIn: true });
   await page.goto(url);
   const choose = async (button: string, ...files: ReturnType<typeof file>[]) => {
@@ -58,17 +71,12 @@ test("says that a book is already on the shelf", async ({ page, device }) => {
   await expect(books(page)).toHaveCount(2);
 });
 
-test("takes files from a drop and from the system, also on another page", async ({ page, device }) => {
+test("takes files from a drop and from the system, also on another page", async ({ page, device }, { project }) => {
+  test.skip(project.name === "phone", "A phone opens the book. See the next tests.");
   const { url } = await device({ signedIn: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
-  await page.evaluate(
-    ([bytes]) => {
-      const detail = [new File([new Uint8Array(bytes)], "a.epub")];
-      window.dispatchEvent(new CustomEvent("paige:open-files", { detail }));
-    },
-    [[...makeEpub({ title: "分享来的书" })]],
-  );
+  await receive(page, file("分享来的书"));
   await expect(books(page)).toHaveText(["分享来的书"]);
 
   const transfer = await page.evaluateHandle((bytes) => {
@@ -81,6 +89,84 @@ test("takes files from a drop and from the system, also on another page", async 
   await page.dispatchEvent("main", "drop", { dataTransfer: transfer });
   await expect(books(page)).toHaveCount(2);
   await expect(page.getByText("松开，加入这些书")).toHaveCount(0);
+});
+
+test("a phone has no button for files, and the empty shelf explains the share", async ({ page, device }, { project }) => {
+  test.skip(project.name !== "phone");
+  const phone = await device({ signedIn: true, phone: true });
+  await page.goto(phone.url);
+  await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
+  await expect(page.locator(".library-empty")).toContainText("分享");
+  await expect(page.getByRole("button", { name: "选择文件" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "找一本公版书" })).toBeVisible();
+  await add(phone, "呐喊");
+  await expect(books(page)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "导入", exact: true })).toHaveCount(0);
+  await expect(page.locator("input[type=file]")).toHaveCount(0);
+});
+
+test("a narrow window on a computer keeps the button for files", async ({ page, device }, { project }) => {
+  test.skip(project.name === "phone");
+  await page.setViewportSize({ width: 400, height: 700 });
+  const computer = await device({ signedIn: true });
+  await add(computer, "呐喊");
+  await page.goto(computer.url);
+  await expect(page.getByRole("button", { name: "导入", exact: true })).toBeVisible();
+});
+
+test("a book that is shared to a phone opens and stays on the shelf", async ({ page, device }, { project }) => {
+  test.skip(project.name !== "phone");
+  const phone = await device({ signedIn: true, phone: true });
+  await page.goto(phone.url);
+  const text = page.locator(".reader-host");
+  const goBack = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  await page.getByRole("button", { name: "设置" }).click();
+  await receive(page, file("呐喊"));
+  await expect(text).toContainText("呐喊");
+  // Another book arrives while this one is open.
+  await receive(page, file("边城"));
+  await expect(text).toContainText("边城");
+  await goBack();
+  await expect(books(page)).toHaveCount(2);
+  await expect(page.locator(".library-import")).toHaveCount(0);
+
+  // The same file opens the book that is already there.
+  await receive(page, file("呐喊"));
+  await expect(text).toContainText("呐喊");
+  await goBack();
+  await expect(books(page)).toHaveCount(2);
+});
+
+test("a phone stays on the shelf for many files and for a bad one", async ({ page, device }, { project }) => {
+  test.skip(project.name !== "phone");
+  const phone = await device({ signedIn: true, phone: true });
+  await page.goto(phone.url);
+  const status = page.locator(".library-import");
+  await receive(page, { name: "照片.epub", buffer: Buffer.from("not a book") });
+  await expect(status).toContainText("照片.epub 这不是 EPUB 文件，或者文件已损坏。");
+  await receive(page, file("呐喊"), file("边城"));
+  await expect(status).toHaveText("已加入 2 本书");
+  await expect(books(page)).toHaveCount(2);
+});
+
+test("a shared book wins over the first book of a new user", async ({ page, device }, { project }) => {
+  test.skip(project.name !== "phone");
+  const phone = await device({ signedIn: true, firstRun: true, phone: true, packs: path.resolve("tests/fixtures/packs") });
+  // The import ends after the first book is open.
+  await page.route("**/core/import/**", async (route) => {
+    await expect(page.locator(".reader-host")).toBeVisible();
+    await route.continue();
+  });
+  await page.addInitScript(
+    (bytes) =>
+      addEventListener("load", () => {
+        const detail = [new File([new Uint8Array(bytes)], "a.epub")];
+        window.dispatchEvent(new CustomEvent("paige:open-files", { detail }));
+      }),
+    [...makeEpub({ title: "分享来的书" })],
+  );
+  await page.goto(phone.url);
+  await expect(page.locator(".reader-host")).toContainText("分享来的书");
 });
 
 test("files that arrive before the sign-in wait", async ({ page, device }) => {
@@ -290,6 +376,27 @@ test("the button for the details is on the line of the title", async ({ page, de
     expect(more.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
     expect(more.height).toBeGreaterThanOrEqual(project.name === "phone" ? 44 : 28);
     expect(more.width).toBeGreaterThanOrEqual(project.name === "phone" ? 44 : 28);
+  }
+});
+
+test("a phone shows at least three books in a row", async ({ page, device }) => {
+  const phone = await device({ signedIn: true });
+  for (const title of ["呐喊", "边城", "The Adventures of Sherlock Holmes", "城南旧事：一本关于童年的很长的回忆录"]) {
+    await add(phone, title, "Arthur Conan Doyle");
+  }
+  for (const [width, columns] of [
+    [320, 3],
+    [360, 3],
+    [393, 3],
+    [430, 3],
+    [700, 5],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(phone.url);
+    await expect(books(page)).toHaveCount(4);
+    const grid = await page.locator(".library-grid").evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length);
+    expect(grid, `${width} px`).toBe(columns);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `${width} px`).toBe(width);
   }
 });
 
