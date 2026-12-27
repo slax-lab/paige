@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -37,7 +38,7 @@ const test = base.extend<{ online: Online }>({
       online.requests.push(path);
       const login = `Basic ${Buffer.from(`me:${online.password}`).toString("base64")}`;
       const pages: Record<string, () => string | Buffer> = {
-        "/ebooks/search.opds/?sort_order=downloads": () => atom(found(1342, "Pride and Prejudice", "Jane Austen")),
+        "/ebooks/search.opds/?query=pride": () => atom(found(1342, "Pride and Prejudice", "Jane Austen")),
         "/ebooks/search.opds/?query=alice": () =>
           atom(
             `${found(11, "Alice in Wonderland", "Lewis Carroll")}<link rel="next" href="/ebooks/search.opds/?query=alice&amp;start_index=26"/>`,
@@ -77,13 +78,18 @@ const test = base.extend<{ online: Online }>({
   },
 });
 
+async function searchFor(page: Page, words: string) {
+  await page.getByRole("searchbox").fill(words);
+  await page.getByRole("searchbox").press("Enter");
+}
+
 test("finds a book at Project Gutenberg and downloads it", async ({ page, device, online }) => {
   const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   expect(online.requests).toEqual([]);
   await page.getByRole("button", { name: "找一本书" }).click();
-  await expect(page.getByText("Pride and Prejudice").first()).toBeVisible();
   const search = page.getByRole("searchbox");
+  await expect(search).toBeVisible();
   await search.fill("alice");
   await search.press("Enter");
   const results = page.locator(".library-result");
@@ -128,13 +134,31 @@ test("the search results are there again after reading a book", async ({ page, d
   await expect(results).toHaveCount(2);
   expect(online.requests.slice(asked).filter((path) => path.includes("search.opds"))).toEqual([]);
   await page.getByRole("button", { name: "← 返回" }).click();
-  await expect(results.first()).toContainText("Pride and Prejudice");
+  // The start page shows no books, and it does not say that something is empty.
+  await expect(page.getByRole("button", { name: "← 返回" })).toHaveCount(0);
+  await expect(results).toHaveCount(0);
+  await expect(page.getByText("这里没有书。")).toHaveCount(0);
+});
+
+test("the start page asks no service for books", async ({ page, device, online }) => {
+  const { url, call } = await device({ testLibrary: true, online: online.url });
+  await call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "me", password: "secret" });
+  const asked = online.requests.length;
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(page.getByRole("button", { name: "家里的书" })).toBeVisible();
+  await expect(page.getByText("这里没有书。")).toHaveCount(0);
+  // The search is the first request, so the start page made none.
+  await searchFor(page, "alice");
+  await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
+  expect(online.requests.slice(asked).filter((path) => path.includes("search.opds"))).toEqual(["/ebooks/search.opds/?query=alice"]);
 });
 
 test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
   const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "找书" }).click();
+  await searchFor(page, "pride");
   const result = page.locator(".library-result", { hasText: "Pride and Prejudice" });
   await result.getByRole("button", { name: "下载", exact: true }).click();
   await expect(result.getByRole("status")).toContainText("正在下载");
@@ -182,7 +206,9 @@ test("the page loads nothing from an outside address", async ({ page, device, on
   // Each step waits for a real picture, so the test cannot pass without covers.
   const cover = page.locator("img.library-cover");
   await page.getByRole("button", { name: "找书" }).click();
+  await searchFor(page, "pride");
   await expect(cover).toHaveAttribute("src", /^data:image\/png/);
+  await page.getByRole("button", { name: "← 返回" }).click();
   await page.getByRole("button", { name: "家里的书" }).click();
   await page.getByRole("button", { name: "中国小说" }).click();
   await expect(page.locator(".library-result")).toContainText("边城");
@@ -212,6 +238,7 @@ test("cancels a running download", async ({ page, device, online }) => {
   const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "找书" }).click();
+  await searchFor(page, "pride");
   const result = page.locator(".library-result");
   await result.getByRole("button", { name: "下载", exact: true }).click();
   await expect(result.getByRole("status")).toContainText("正在下载");
