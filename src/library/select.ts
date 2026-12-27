@@ -1,11 +1,5 @@
 import type { Book, Bookmark, DeletedBook, Highlight } from "../commands";
 
-export type Sort = "recent" | "added" | "title" | "author";
-export const sorts: Sort[] = ["recent", "added", "title", "author"];
-
-/** A group ID, all books, or the books without a group. */
-export type Filter = "all" | "none" | (string & {});
-
 const collator = new Intl.Collator(["zh-CN", "en"], { numeric: true });
 
 function includes(query: string, ...texts: (string | undefined)[]): boolean {
@@ -17,21 +11,14 @@ function includes(query: string, ...texts: (string | undefined)[]): boolean {
     .every((word) => all.includes(word));
 }
 
-const compare: Record<Sort, (a: Book, b: Book) => number> = {
-  // A new book is as recent as a book that the user has just read.
-  recent: (a, b) => Math.max(b.openedAt ?? 0, b.addedAt) - Math.max(a.openedAt ?? 0, a.addedAt),
-  added: (a, b) => b.addedAt - a.addedAt,
-  title: (a, b) => collator.compare(a.title, b.title),
-  // Books without an author are last.
-  author: (a, b) => Number(!a.author) - Number(!b.author) || collator.compare(a.author, b.author),
-};
+/** A new book is as recent as a book that the user has just read. */
+const lastUse = (book: Book) => Math.max(book.openedAt ?? 0, book.addedAt);
 
-export function selectBooks(books: Book[], filter: Filter, query: string, sort: Sort): Book[] {
+export function selectBooks(books: Book[], query: string): Book[] {
   return books
-    .filter((book) => filter === "all" || (filter === "none" ? !book.groupId : book.groupId === filter))
     .filter((book) => includes(query, book.title, book.author))
-    // Pinned books are first in each order, the newest pin at the front.
-    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || compare[sort](a, b) || collator.compare(a.title, b.title));
+    // Pinned books are first, the newest pin at the front.
+    .sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || lastUse(b) - lastUse(a) || collator.compare(a.title, b.title));
 }
 
 export type Note = ({ kind: "highlight" } & Highlight) | ({ kind: "bookmark" } & Bookmark);

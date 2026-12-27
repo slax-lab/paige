@@ -39,6 +39,10 @@ pub enum Request {
         file: String,
         offset: u64,
     },
+    /// Asks for the cover in a book. An older app answers with the code `badMessage`.
+    Cover {
+        file: String,
+    },
     /// Asks if this computer can answer questions now.
     Status,
     Ask {
@@ -61,6 +65,10 @@ pub enum Reply {
     /// The bytes from the offset to `size` follow.
     Book {
         size: u64,
+    },
+    /// The image in Base64.
+    Cover {
+        data: String,
     },
     Status {
         answers: bool,

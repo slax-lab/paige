@@ -15,6 +15,7 @@
 - [ ] 11. 登录后自动启动：见[变更说明](../changes/start-at-login-v1/README.md)。检查：在 macOS、Windows 和 Linux 上各重启一次电脑，登录后从手机提问。
 - [ ] 12. Linux 的 server 模式：见[变更说明](../changes/host-mode-v1/README.md)。检查：重启一台真实的 Linux 电脑，不登录，从手机提问。
 - [ ] 13. 去掉账号，改用配对码：见[变更说明](../changes/pairing-code-v1/README.md)。它代替第 4 步的账号服务和第 5 步的试用额度。检查：`npm run check`，再用真实的手机和电脑在两个网络之间配对一次。
-- [x] 14. 插件：每本书单独打开，见[变更说明](../changes/book-plugins-v1/README.md)。检查：规格第 13 节的 12，以及 `npm run check`。
+- [ ] 14. 学习页：每天的话和提问框，去掉蜗牛壳。检查：`npm run check`，再在真实的电脑和手机上收到一天的话。见[变更说明](../changes/daily-message-v1/README.md)。
+- [x] 15. 插件：每本书单独打开，见[变更说明](../changes/book-plugins-v1/README.md)。检查：规格第 13 节的 12，以及 `npm run check`。
 
 第 2 到第 7 步同时进行。每一步只改自己的目录。共用文件 `src/commands.ts`、`src/styles.css` 和 `crates/core/src/app.rs` 有变化时，由负责整合的人合并。

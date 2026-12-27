@@ -6,16 +6,18 @@ import { Shelf } from "./Shelf";
 
 let send: (name: string, data: unknown) => void;
 let first: BookProgress;
+let books: ReturnType<typeof book>[];
 
-const book = (id: string) => ({ id, title: id, author: "", addedAt: 1, progress: 0, ready: false });
+const book = (id: string) => ({ id, title: id, author: "", addedAt: 1, progress: 0, ready: false, coming: true });
 const download = { bookId: "a", from: "Mac", done: 40, size: 100, speed: 5, active: true };
 
 beforeEach(() => {
   setLanguage("zh");
-  first = { total: 2, missing: 2 };
+  first = { missing: 2 };
+  books = [book("a"), book("b")];
   vi.stubGlobal("fetch", async (url: string) => {
     const name = url.split("/").at(-1);
-    return Response.json(name === "library.list" ? [book("a"), book("b")] : name === "library.groups" ? [] : first);
+    return Response.json(name === "library.list" ? books : first);
   });
   vi.stubGlobal(
     "EventSource",
@@ -45,8 +47,16 @@ test("each missing book shows what happens to it now", async () => {
   expect(states()).toEqual(["暂停在 40%，会自动继续", "等待另一台设备"]);
 });
 
+test("a book that stays on the other device does not look like a wait", async () => {
+  books = [{ ...book("a"), coming: false, progress: 0.4 }, book("b")];
+  render(<Shelf onOpen={() => {}} onFind={() => {}} />);
+  await screen.findAllByText("a");
+  act(() => send("sync.progress", { missing: 1, download: { ...download, bookId: "b" } }));
+  expect(states()).toEqual(["已读 40%", "正在下载 40%"]);
+});
+
 test("a shelf that opens during a download shows it at once", async () => {
-  first = { total: 2, missing: 2, download };
+  first = { missing: 2, download };
   render(<Shelf onOpen={() => {}} onFind={() => {}} />);
   expect(await screen.findByText("正在下载 40%")).toBeTruthy();
 });

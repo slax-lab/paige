@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use crate::devices::tests::{Device, World, until};
-use crate::library::file_path;
+use crate::library::{BookRecord, file_path};
 use crate::store::{Page, Record};
 
 async fn sync(device: &Device) -> Value {
@@ -390,7 +390,7 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
         if expected == 400_000 {
             // The device keeps the part, and the interface shows that the download stopped.
             let progress = a.call("sync.progress", json!({})).await.unwrap();
-            assert_eq!((&progress["missing"], &progress["total"]), (&json!(1), &json!(1)));
+            assert_eq!(progress["missing"], 1);
             let download = &progress["download"];
             assert_eq!(download["bookId"], file[..32]);
             assert_eq!(
@@ -424,6 +424,101 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
         "{log}"
     );
     assert!(log.contains("done: 1000000 of 1000000 bytes"), "{log}");
+}
+
+/// An EPUB file with a cover. The number makes each file different.
+fn epub_with_cover(number: usize) -> (Vec<u8>, Vec<u8>) {
+    use std::io::Write;
+    let cover = [&[0x89, b'P', b'N', b'G'][..], &[number as u8; 20]].concat();
+    let package = format!(
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Book {number}</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c" href="c.png" media-type="image/png" properties="cover-image"/><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#
+    );
+    let container = r#"<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="p.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
+    let page = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>A snail walks.</p></body></html>"#;
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let files: [(&str, &[u8]); 5] = [
+        ("mimetype", b"application/epub+zip"),
+        ("META-INF/container.xml", container.as_bytes()),
+        ("p.opf", package.as_bytes()),
+        ("a.xhtml", page.as_bytes()),
+        ("c.png", &cover),
+    ];
+    for (name, content) in files {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(content).unwrap();
+    }
+    (zip.finish().unwrap().into_inner(), cover)
+}
+
+#[tokio::test]
+async fn a_phone_gets_new_pinned_and_opened_books_and_only_the_covers_of_the_others() {
+    let world = World::new();
+    let a = world.device("a", true);
+    let mut ids = Vec::new();
+    let mut covers = Vec::new();
+    for number in 0..14 {
+        let (bytes, cover) = epub_with_cover(number);
+        let book = a.app.import("book.epub", bytes).await.unwrap();
+        ids.push(book["id"].as_str().unwrap().to_string());
+        covers.push(cover);
+        // Two books must not have the same time.
+        sleep(Duration::from_millis(3)).await;
+    }
+    a.call("library.update", json!({ "id": ids[1], "pinned": true }))
+        .await
+        .unwrap();
+
+    let (b, c) = (world.device("b", false), world.device("c", true));
+    world.join(&b, &a).await;
+    world.join(&c, &a).await;
+    let ready = |device: &Device| -> Vec<usize> {
+        let store = device.app.store().unwrap();
+        let has = |id: &String| {
+            let book = store.get::<BookRecord>("book", id).unwrap();
+            book.is_some_and(|book| content(device, &book.file).is_some())
+        };
+        (0..14).filter(|number| has(&ids[*number])).collect()
+    };
+    until("all books on the computer", || ready(&c).len() == 14).await;
+    until("the books of the phone", || {
+        ready(&b) == [1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+    })
+    .await;
+    until("the covers", || {
+        crate::library::missing_covers(&b.app).unwrap().is_empty()
+    })
+    .await;
+    sync(&b).await;
+    assert_eq!(ready(&b).len(), 11);
+    let progress = b.call("sync.progress", json!({})).await.unwrap();
+    assert_eq!(progress["missing"], 0);
+
+    let books = b.call("library.list", json!({})).await.unwrap();
+    let first = books
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|book| book["id"] == ids[0])
+        .unwrap();
+    assert_eq!((&first["ready"], &first["coming"]), (&json!(false), &json!(false)));
+    let path = first["cover"].as_str().unwrap();
+    assert_eq!(b.app.resource(&ids[0], path).await.unwrap().1, covers[0]);
+
+    // The user opens a book that is not here.
+    let error = b.call("book.open", json!({ "id": ids[0] })).await.unwrap_err();
+    assert_eq!(error.code, "notReady");
+    until("the opened book", || ready(&b).contains(&0)).await;
+    b.call("book.open", json!({ "id": ids[0] })).await.unwrap();
+    assert!(!ready(&b).contains(&2));
+
+    // Nothing of a deleted book stays, also not its cover.
+    a.call("library.delete", json!({ "ids": [ids[2]] })).await.unwrap();
+    sync(&a).await;
+    let entries = std::fs::read_dir(b.app.library_directory().unwrap().join("books")).unwrap();
+    let names: Vec<_> = entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(!names.iter().any(|name| name.starts_with(&ids[2])), "{names:?}");
 }
 
 #[tokio::test]

@@ -1,7 +1,7 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { call } from "../api";
-import type { Book, DeletedBook, Group } from "../commands";
-import { Dialog, ignoreComposition } from "../ui/Dialog";
+import type { Book, DeletedBook } from "../commands";
+import { Dialog } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import { errorText, texts } from "./text";
 
@@ -114,94 +114,5 @@ function RecordList() {
         <li key={item}>{item}</li>
       ))}
     </ul>
-  );
-}
-
-export function GroupDialog(props: { group?: Group; onClose: () => void; onDone?: (group: Group) => void }) {
-  const text = useText(texts);
-  const { group, onClose, onDone } = props;
-  const [name, setName] = useState(group?.name ?? "");
-  const { busy, error, run } = useAction();
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    void run(async () => {
-      onDone?.(await call("library.saveGroup", { id: group?.id, name }));
-      onClose();
-    });
-  };
-  return (
-    <Dialog title={group ? text.renameGroup : text.newGroup} onClose={onClose}>
-      <form onSubmit={save} onKeyDown={ignoreComposition}>
-        <label>
-          {text.groupName}
-          <input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
-        </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="library-actions">
-          <button type="button" onClick={onClose}>
-            {text.cancel}
-          </button>
-          <button type="submit" className="primary" disabled={busy || !name.trim()}>
-            {text.save}
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
-
-export function MoveBooks(props: { books: Book[]; groups: Group[]; onClose: () => void; onDone: () => void }) {
-  const text = useText(texts);
-  const { books, groups, onClose, onDone } = props;
-  const [name, setName] = useState("");
-  const { busy, error, run } = useAction();
-  const move = async (groupId: string | null) => {
-    for (const { id } of books) await call("library.update", { id, groupId });
-    onDone();
-  };
-  return (
-    <Dialog title={text.moveTitle(books.length)} onClose={onClose}>
-      <div className="library-choices">
-        {groups.map((group) => (
-          <button type="button" key={group.id} disabled={busy} onClick={() => run(() => move(group.id))}>
-            {group.name}
-          </button>
-        ))}
-        {groups.length > 0 && (
-          <button type="button" disabled={busy} onClick={() => run(() => move(null))}>
-            {text.ungrouped}
-          </button>
-        )}
-      </div>
-      <form
-        onKeyDown={ignoreComposition}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void run(async () => move((await call("library.saveGroup", { name })).id));
-        }}
-      >
-        <label>
-          {text.newGroup}
-          <input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} />
-        </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="library-actions">
-          <button type="button" onClick={onClose}>
-            {text.cancel}
-          </button>
-          <button type="submit" className="primary" disabled={busy || !name.trim()}>
-            {text.createAndMove}
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

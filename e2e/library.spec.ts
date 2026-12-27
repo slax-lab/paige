@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type { Book } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { makeEpub } from "./library-epub";
+import { openDetails } from "./shelf";
 
 const file = (title: string, author?: string) => ({
   name: `${title}.epub`,
@@ -186,43 +187,102 @@ test("files wait while the data does not open", async ({ page, device }) => {
   expect(imports).toBe(0);
 });
 
-test("searches, sorts and groups books", async ({ page, device }) => {
+test("searches and selects books, the last read one first", async ({ page, device }, { project }) => {
   const phone = await device({ testLibrary: true });
   for (const [title, author] of [["呐喊", "鲁迅"], ["Alice", "Lewis Carroll"], ["边城", "沈从文"]]) {
     await add(phone, title, author);
   }
   await page.goto(phone.url);
   await expect(books(page)).toHaveCount(3);
-  await page.getByLabel("排序").selectOption({ label: "书名" });
-  await expect(books(page)).toHaveText(["边城", "呐喊", "Alice"]);
-  await page.reload();
-  await expect(books(page)).toHaveText(["边城", "呐喊", "Alice"]);
+  await expect(books(page)).toHaveText(["边城", "Alice", "呐喊"]);
+  await card(page, "Alice").click();
+  await expect(page.locator(".reader")).toBeVisible();
+  await page.goto(phone.url);
+  await expect(books(page)).toHaveText(["Alice", "边城", "呐喊"]);
+  await expect(page.getByLabel("排序")).toHaveCount(0);
 
   const search = page.getByRole("searchbox");
+  if (project.name === "phone") {
+    await expect(search).toHaveCount(0);
+    const button = page.getByRole("button", { name: "搜索书名或作者" });
+    const { x, y, width } = (await button.boundingBox())!;
+    expect(x + width).toBeGreaterThan(page.viewportSize()!.width - 24);
+    const line = (await page.getByRole("button", { name: "我的书" }).boundingBox())!;
+    expect(Math.abs(y + 22 - (line.y + line.height / 2))).toBeLessThan(4);
+    await button.click();
+    await expect(search).toBeFocused();
+  }
   await search.fill("carroll");
   await expect(books(page)).toHaveText(["Alice"]);
   await search.fill("没有这本");
   await expect(page.getByText("没有找到这样的书。")).toBeVisible();
   await search.fill("");
+  if (project.name === "phone") {
+    await search.fill("carroll");
+    await page.getByRole("button", { name: "取消" }).click();
+    await expect(search).toHaveCount(0);
+    await expect(books(page)).toHaveCount(3);
+  }
 
   await page.getByRole("button", { name: "选择", exact: true }).click();
   await card(page, "呐喊").click();
   await card(page, "边城").click();
   await expect(page.getByText("已选 2 本")).toBeVisible();
-  await page.getByRole("button", { name: "移到分组" }).click();
-  await page.getByLabel("新分组").fill("小说");
-  await page.getByRole("button", { name: "新建并移入" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "小说", exact: true }).click();
-  await expect(books(page)).toHaveText(["边城", "呐喊"]);
-  await page.getByRole("button", { name: "未分组" }).click();
-  await expect(books(page)).toHaveText(["Alice"]);
+  const details = page.getByRole("button", { name: "书的信息" });
+  await expect(details).toBeDisabled();
+  await page.getByRole("button", { name: "置顶", exact: true }).click();
+  // The selection ends, and the pinned books keep their order.
+  await expect(page.getByText("已选 2 本")).toHaveCount(0);
+  await expect(books(page)).toHaveText(["边城", "呐喊", "Alice"]);
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  await card(page, "边城").click();
+  await page.getByRole("button", { name: "取消置顶" }).click();
+  await expect(books(page)).toHaveText(["呐喊", "Alice", "边城"]);
+  await expect(page.getByText("分组")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "全部" })).toHaveCount(0);
+});
 
-  await page.getByRole("button", { name: "小说", exact: true }).click();
-  await page.getByRole("button", { name: "删除分组" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "删除分组" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(books(page)).toHaveCount(3);
+test("a finger that stays on a cover selects the book", async ({ page, device }, { project }) => {
+  test.skip(project.name !== "phone", "A computer has buttons for this.");
+  const phone = await device({ testLibrary: true });
+  await add(phone, "呐喊");
+  await add(phone, "边城");
+  await page.goto(phone.url);
+  await expect(page.locator(".library-more")).toHaveCount(0);
+  const { x, y, width } = (await card(page, "呐喊").boundingBox())!;
+  await page.mouse.move(x + width / 2, y + 40);
+  await page.mouse.down();
+  await expect(page.getByText("已选 1 本")).toBeVisible();
+  await page.mouse.up();
+  // The end of the touch does not remove the selection and does not open the book.
+  await page.waitForTimeout(100);
+  await expect(page.getByText("已选 1 本")).toBeVisible();
+  await card(page, "边城").click();
+  await expect(page.getByText("已选 2 本")).toBeVisible();
+  // The actions cover the tabs of the app.
+  const tabs = (await page.locator(".frame > nav").boundingBox())!;
+  const actions = (await page.locator(".library-phone-actions").boundingBox())!;
+  expect(actions.y).toBeLessThanOrEqual(tabs.y);
+  // The back button of Android ends the selection.
+  await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  await expect(page.getByText("已选")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "设置" })).toBeVisible();
+});
+
+test("the user cannot pin more than five books at once", async ({ page, device }) => {
+  const here = await device({ testLibrary: true });
+  for (const title of ["1", "2", "3", "4", "5", "6"]) await add(here, `书${title}`);
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "选择", exact: true }).click();
+  await page.getByRole("button", { name: "全选" }).click();
+  await page.getByRole("button", { name: "置顶", exact: true }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toHaveText("最多置顶 5 本书。请先取消一些书的置顶。");
+  await page.getByRole("button", { name: "知道了" }).click();
+  await expect(page.getByRole("img", { name: "已置顶" })).toHaveCount(0);
+  await card(page, "书1").click();
+  await page.getByRole("button", { name: "置顶", exact: true }).click();
+  await expect(books(page)).toHaveText(["书6", "书5", "书4", "书3", "书2", "书1"]);
+  await expect(page.getByRole("img", { name: "已置顶" })).toHaveCount(5);
 });
 
 test("deletes books only after a confirmation, and the records stay", async ({ page, device }) => {
@@ -230,7 +290,7 @@ test("deletes books only after a confirmation, and the records stay", async ({ p
   await add(phone, "呐喊");
   await add(phone, "边城");
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "“呐喊”的详细信息" }).click();
+  await openDetails(page, "呐喊");
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   const dialog = page.getByRole("dialog", { name: "删除《呐喊》？" });
   for (const part of ["你的其他设备也会删除", "会留下", "阅读进度", "划线、批注和书签", "问过的问题和答案"]) {
@@ -292,7 +352,7 @@ test("the user can delete the records with the book, or later", async ({ page, d
     return list.bookmarks.map(({ bookId }) => bookId);
   };
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "“呐喊”的详细信息" }).click();
+  await openDetails(page, "呐喊");
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   await page.getByRole("dialog").getByRole("checkbox", { name: "同时删除这些记录" }).check();
   await expect(page.getByRole("dialog")).not.toContainText("会留下");
@@ -318,7 +378,7 @@ test("changes the information of a book", async ({ page, device }) => {
   const phone = await device({ testLibrary: true });
   await add(phone, "a_scan_01");
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "“a_scan_01”的详细信息" }).click();
+  await openDetails(page, "a_scan_01");
   await page.getByLabel("书名", { exact: true }).fill("朝花夕拾");
   await page.getByLabel("作者", { exact: true }).fill("鲁迅");
   await page.getByRole("button", { name: "保存" }).click();
@@ -332,11 +392,10 @@ test("pins at most five books to the front of the shelf", async ({ page, device 
   const phone = await device({ testLibrary: true });
   for (const title of ["1", "2", "3", "4", "5", "6"]) await add(phone, `书${title}`);
   await page.goto(phone.url);
-  await page.getByLabel("排序").selectOption({ label: "书名" });
-  await expect(books(page)).toHaveText(["书1", "书2", "书3", "书4", "书5", "书6"]);
+  await expect(books(page)).toHaveText(["书6", "书5", "书4", "书3", "书2", "书1"]);
   const dialog = page.getByRole("dialog");
   const change = async (title: string, button: string) => {
-    await page.getByRole("button", { name: `“${title}”的详细信息` }).click();
+    await openDetails(page, title);
     await dialog.getByLabel("置顶").click();
     await dialog.getByRole("button", { name: button }).click();
   };
@@ -358,26 +417,32 @@ test("pins at most five books to the front of the shelf", async ({ page, device 
   await expect(books(page)).toHaveText(["书2", "书3", "书4", "书5", "书6", "书1"]);
 
   await change("书2", "保存");
-  await expect(books(page)).toHaveText(["书3", "书4", "书5", "书6", "书1", "书2"]);
+  await expect(books(page)).toHaveText(["书3", "书4", "书5", "书6", "书2", "书1"]);
   await change("书1", "保存");
   await expect(books(page).first()).toHaveText("书1");
   await expect(marks).toHaveCount(5);
 });
 
-test("the button for the details is on the line of the title", async ({ page, device }, { project }) => {
-  const phone = await device({ testLibrary: true });
-  await add(phone, "短", "鲁迅");
-  await add(phone, "城南旧事：一本关于童年的很长很长的回忆录，书名有很多行", "林海音");
-  await page.goto(phone.url);
+test("the button for the details is on the line of the title, or of the author in a narrow window", async ({ page, device }, { project }) => {
+  test.skip(project.name === "phone", "A phone has no such button.");
+  const here = await device({ testLibrary: true });
+  await add(here, "短", "鲁迅");
+  await add(here, "城南旧事：一本关于童年的很长很长的回忆录，书名有很多行", "林海音");
+  await page.goto(here.url);
   await expect(books(page)).toHaveCount(2);
-  for (const item of await page.locator(".library-book").all()) {
-    const title = (await item.locator(".library-book-title").boundingBox())!;
-    const more = (await item.locator(".library-more").boundingBox())!;
-    const line = title.y + 10.5;
-    expect(Math.abs(more.y + more.height / 2 - line)).toBeLessThan(2);
-    expect(more.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
-    expect(more.height).toBeGreaterThanOrEqual(project.name === "phone" ? 44 : 28);
-    expect(more.width).toBeGreaterThanOrEqual(project.name === "phone" ? 44 : 28);
+  for (const width of [1280, 400]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const item of await page.locator(".library-book").all()) {
+      const title = (await item.locator(".library-book-title").boundingBox())!;
+      const author = (await item.locator(".library-book-author").boundingBox())!;
+      const more = (await item.locator(".library-more").boundingBox())!;
+      const line = width < 720 ? author.y + author.height / 2 : title.y + 10.5;
+      const text = width < 720 ? author : title;
+      expect(Math.abs(more.y + more.height / 2 - line)).toBeLessThan(2);
+      expect(more.x).toBeGreaterThanOrEqual(text.x + text.width - 1);
+      expect(more.height).toBeGreaterThanOrEqual(width < 720 ? 44 : 28);
+      expect(more.width).toBeGreaterThanOrEqual(width < 720 ? 44 : 28);
+    }
   }
 });
 
@@ -402,16 +467,28 @@ test("a phone shows at least three books in a row", async ({ page, device }) => 
   }
 });
 
-test("a book whose file is on another device explains the wait", async ({ page, device }) => {
+test("a phone marks the books that are on it, and a tap on another book gets it", async ({ page, device }, { project }) => {
   const phone = await device({ testLibrary: true });
   const book = await add(phone, "呐喊");
-  await page.route("**/core/call/library.list", (route) => route.fulfill({ json: [{ ...book, ready: false }] }));
   await page.goto(phone.url);
-  await expect(page.locator(".library-book-foot")).toContainText("等待另一台设备");
+  await expect(page.getByRole("img", { name: "已下载" })).toHaveCount(project.name === "phone" ? 1 : 0);
+
+  const away = { ...book, ready: false, coming: false };
+  await page.route("**/core/call/library.list", (route) => route.fulfill({ json: [away] }));
+  let there = false;
+  await page.route("**/core/call/book.open", (route) =>
+    there ? route.continue() : route.fulfill({ status: 400, json: { code: "notReady", message: "" } }),
+  );
+  await page.reload();
+  await expect(card(page, "呐喊")).toBeVisible();
+  await expect(page.getByRole("img", { name: "已下载" })).toHaveCount(0);
+  await expect(page.locator(".library-book-foot")).toHaveCount(0);
   await card(page, "呐喊").click();
-  await expect(page.getByRole("dialog")).toContainText("文件会自动传来");
-  await page.getByRole("button", { name: "知道了" }).click();
-  await expect(page.locator("nav")).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("书会自动下载并打开");
+  there = true;
+  // The same event comes with the file.
+  await phone.call("library.update", { id: book.id, author: "鲁迅" });
+  await expect(page.locator(".reader")).toBeVisible();
 });
 
 test("the notes of all books are in one place and open the book", async ({ page, device }) => {
@@ -452,7 +529,6 @@ test("nothing is wider than a small phone", async ({ page, device }) => {
   const phone = await device({ testLibrary: true });
   await add(phone, "一个非常非常非常非常非常非常非常非常长的书名AndAVeryLongWordWithoutAnySpaceInTheMiddle", "作者");
   await add(phone, "呐喊");
-  await phone.call("library.saveGroup", { name: "一个名字很长很长很长很长很长的分组" });
   await page.goto(phone.url);
   await expect(books(page)).toHaveCount(2);
   const overflow = () =>
@@ -462,12 +538,13 @@ test("nothing is wider than a small phone", async ({ page, device }) => {
       return Math.max(main.scrollWidth - main.clientWidth, dialog ? dialog.scrollWidth - dialog.clientWidth : 0);
     });
   expect(await overflow()).toBe(0);
-  await page.locator(".library-more").first().click();
+  await openDetails(page, "呐喊");
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await overflow()).toBe(0);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "选择", exact: true }).click();
   expect(await overflow()).toBe(0);
+  await page.getByRole("button", { name: "取消" }).click();
   await page.getByRole("button", { name: "设置" }).click();
   expect(await overflow()).toBe(0);
 });

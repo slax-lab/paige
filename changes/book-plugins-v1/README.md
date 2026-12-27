@@ -83,7 +83,7 @@
 
 ## 验证结果
 
-2026-12-27，在 macOS 上，合并 `main`（abcb11f）后：
+2026-12-27，在 macOS 上，合并 `main`（51ff739）后：
 
 - `cargo fmt --check`、`cargo clippy`、`cargo test --workspace` 通过。
 - `npm run check:docs`、`npm run build` 和单元测试通过。

@@ -31,6 +31,8 @@ export interface Book {
   progress: number;
   /** `false` while the file is still on another device. */
   ready: boolean;
+  /** The file is not here yet, and this device gets it by itself. */
+  coming: boolean;
 }
 
 export interface DeletedBook {
@@ -206,7 +208,9 @@ export interface ReadingPoint {
 }
 
 export interface Question {
+  /** The message of a day has the ID `daily/` with the date. Its question is empty. */
   id: string;
+  /** Empty for a conversation that is not about one book. */
   bookId: string;
   /** Not set for a question about the whole book. */
   place?: Place;
@@ -346,9 +350,6 @@ export interface BookLearning {
     read: boolean;
     exercises: number;
     answered: number;
-    ringDone: boolean;
-    /** The time when the ring was complete. */
-    ringAt?: number;
   }[];
   questions: number;
   correct: number;
@@ -391,8 +392,7 @@ export interface SyncState {
 
 /** The files of the books on this device. */
 export interface BookProgress {
-  total: number;
-  /** The number of books whose file is not here yet. */
+  /** The number of books that this device gets, but does not have yet. */
   missing: number;
   /** The current download, or the last one if it stopped before its end. */
   download?: {
@@ -506,12 +506,18 @@ export interface Commands {
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
   "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };
-  /** Returns immediately. The event `ai.answer` brings the text. */
-  "ai.ask": { args: { bookId: string; place?: Place; here?: ReadingPoint; question: string }; result: Question };
+  /** Returns immediately. The event `ai.answer` brings the text. Without `bookId`, the model gets the shelf, the notes and the conversation. */
+  "ai.ask": { args: { bookId?: string; place?: Place; here?: ReadingPoint; question: string }; result: Question };
   "ai.stop": { args: { id: string }; result: null };
   "ai.retry": { args: { id: string }; result: Question };
   "ai.questions": { args: { bookId?: string }; result: Question[] };
   "ai.deleteQuestion": { args: { id: string }; result: null };
+  /** `unread` is the number of messages after the last one that the user saw on any device. */
+  "ai.daily": { args: None; result: { on: boolean; unread: number } };
+  /** Starts the message of a day, on a computer with an AI source. `date` is the local date. `false`: call it again later. */
+  "ai.startDaily": { args: { date: string; language: string }; result: boolean };
+  "ai.setDaily": { args: { on: boolean }; result: null };
+  "ai.seeDaily": { args: { id: string }; result: null };
 
   /** Looks up one English word in the dictionary of the app, without a network. `null` if it has no such word. */
   "dictionary.lookup": { args: { word: string }; result: DictionaryEntry | null };
@@ -554,8 +560,7 @@ export interface Commands {
   "learn.due": { args: { bookId?: string; limit?: number }; result: Exercise[] };
   /** The exercises whose last answer was wrong, the latest mistake first. */
   "learn.weak": { args: { bookId?: string }; result: Exercise[] };
-  /** `ring` is true if this answer gave the shell a new ring. */
-  "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number; ring: boolean } };
+  "learn.answer": { args: { exerciseId: string; correct: boolean }; result: { nextAt: number } };
   /** Call this at the end of each unit. `chapterId` is the ID of a pack chapter or a unit. The core ignores the middle of a chapter. */
   "learn.readChapter": { args: { bookId: string; chapterId: string }; result: null };
   "learn.overview": { args: None; result: BookLearning[] };

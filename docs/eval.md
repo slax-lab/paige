@@ -21,8 +21,8 @@
 | 界面中文、英文 | 已测 | the settings change the language and the appearance |
 | 导入：文件、拖拽 | 已测 | imports many files；takes files from a drop and from the system |
 | 导入：系统分享、打开方式 | 已在模拟器测 | `e2e/native/android.mjs`、`e2e/native/ios.mjs` |
-| 书架：封面、最近阅读、进度 | 已测 | searches, sorts and groups books |
-| 分组、搜索、排序、删除 | 已测 | searches, sorts and groups books；deletes books only after a confirmation, and the records stay |
+| 书架：封面、最近阅读、进度 | 已测 | searches and selects books, the last read one first |
+| 搜索、排序、选择、删除 | 已测 | searches and selects books, the last read one first；deletes books only after a confirmation, and the records stay |
 | Project Gutenberg | 已测 | finds a book at Project Gutenberg；另用真实服务手工核对一次 |
 | 书籍信息 | 已测 | looks up a book and replaces only the selected parts |
 | OPDS 书源 | 已测 | adds a catalog with a password |
@@ -50,7 +50,7 @@
 | 问答有记录，关联原文 | 已测 | the notes of all books are in one place and open the book；换账号后看不到上一个用户没有发出的问题 |
 | 试用额度 | 已测 | 浏览器测试使用真实的账号服务和模型服务的替身 |
 | 官方内容包的前情提要 | 已测 | the recap waits before a chapter |
-| 出题和安排 | 已测 | exercises appear after a chapter, come back later；a new practice starts with its first exercise |
+| 出题和安排 | 已测 | the exercises of a chapter show the mistake, the correct answer and the result。界面不再显示复习安排，见[变更说明](../changes/daily-message-v1/README.md) |
 | 学习记录 | 已测 | the panel of a chapter shows the recap, the ideas and the exercises |
 
 表里的行数多于清单的 36 项，因为有的功能需要分开检查。
