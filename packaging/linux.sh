@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the .deb, the .rpm, the AppImage and paige-host for Linux x86_64 in Docker.
-# Usage: packaging/linux.sh. PAIGE_SERVER sets the address of the account server.
+# Usage: packaging/linux.sh.
 # The Docker volumes paige-linux-* keep the build cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ mkdir -p "$out"
 
 # The containers get a copy of the source files, so they do not touch node_modules and target of this computer.
 git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar --no-xattrs -cf - --null -T - |
-  docker run --rm -i -e PAIGE_SERVER -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
+  docker run --rm -i -e CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}" \
     -v paige-linux-work:/work -v paige-linux-cargo:/root/.cargo/registry paige-linux-compile bash -euc '
       find . -mindepth 1 -maxdepth 1 ! -name target ! -name node_modules -exec rm -rf {} +
       tar -xf -

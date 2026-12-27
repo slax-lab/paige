@@ -92,7 +92,7 @@ pub fn uninstall() -> Result<(), Error> {
         std::fs::remove_file(file)?;
         systemctl(&["daemon-reload"])?;
     }
-    println!("The service is removed. The data and the account stay on this computer.");
+    println!("The service is removed. The data stays on this computer.");
     Ok(())
 }
 

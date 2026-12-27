@@ -44,7 +44,7 @@ async function turn(page: Page, key: "ArrowRight" | "ArrowLeft") {
 }
 
 test("the screen refreshes once after a large picture, and not after text", async ({ page, device }) => {
-  await open(page, await device({ signedIn: true }));
+  await open(page, await device({ testLibrary: true }));
   await turn(page, "ArrowRight");
   await turn(page, "ArrowRight");
   await goTo(page, "大图");
@@ -63,7 +63,7 @@ test("the screen refreshes once after a large picture, and not after text", asyn
 });
 
 test("a new layout and the scroll mode do not refresh the screen", async ({ page, device }) => {
-  await open(page, await device({ signedIn: true }));
+  await open(page, await device({ testLibrary: true }));
   await goTo(page, "大图");
   await page.setViewportSize({ width: 440, height: 600 });
   await page.waitForTimeout(300);

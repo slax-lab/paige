@@ -1,6 +1,6 @@
 // Checks the Android app in an emulator or on a device.
 // Usage: node e2e/native/android.mjs <apk> [serial]. Build the APK with
-// `npx tauri android build --debug --apk --target aarch64 --features e2e`. It also needs `cargo build -p paige-server`.
+// `npx tauri android build --debug --apk --target aarch64 --features e2e`.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -9,8 +9,7 @@ import os from "node:os";
 import { buildProvider } from "./android-provider/build.mjs";
 import { connect, freePort, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
-import { checkPlace, checkTables, closeBook, read, signIn, waitForShared } from "./reading.mjs";
-import { startServer } from "./server.mjs";
+import { checkPlace, checkTables, closeBook, firstBook, read, waitForShared } from "./reading.mjs";
 import { checkShell, OPEN_LINK, receiveFiles, shareLog } from "./shell.mjs";
 
 const [apk, serial = "emulator-5590"] = process.argv.slice(2);
@@ -176,28 +175,23 @@ try {
     await closeBook(app, () => key("BACK"));
   }
 
-  // A new user with the real account server.
-  const server = await startServer(work);
-  adb("reverse", `tcp:${server.port}`, `tcp:${server.port}`);
-  shell(`pm clear ${id}; run-as ${id} touch no-test-account; am start -W -n ${activity}`);
-  await app.wait(`!!document.querySelector(".account-card")`);
-  await sleep(500);
-  screenshot("sign-in.png");
+  // A new user. The file selects the normal library, which has the books of the app.
+  shell(`pm clear ${id}; run-as ${id} touch no-test-library; am start -W -n ${activity}`);
+  await firstBook(app);
+  screenshot("first-book.png");
+  await closeBook(app, () => key("BACK"));
+  console.log("ok the back button closes the book");
   await shareLog(app);
   await until("the share sheet opens", () => /chooser|resolver/i.test(resumed()));
   await sleep(1000);
   screenshot("share-log.png");
   const [shared, ...others] = shell(`run-as ${id} ls cache/shared`).split("\n");
   assert.deepEqual([/^\d{8}-\d{6}-paige-log\.txt$/.test(shared), others], [true, []]);
-  assert.match(shell(`run-as ${id} cat cache/shared/${shared}`), /^Paige .* android .* phone\n[^]*INFO account\.state ok/);
+  assert.match(shell(`run-as ${id} cat cache/shared/${shared}`), /^Paige .* android .* phone\n[^]*INFO devices\.state ok/);
   key("BACK");
   await until("the app is in front again", front);
   await app.click("关闭", "Close");
   console.log("ok the share sheet opens with the log");
-  await signIn(app, server);
-  await closeBook(app, () => key("BACK"));
-  console.log("ok the back button closes the book");
-
   view(download("paige-sample.epub", books.sample));
   await waitForShared(app);
   await closeBook(app, () => key("BACK"));

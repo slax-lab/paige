@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { version } from "../../package.json";
-import { AccountSettings } from "../account";
 import { call } from "../api";
-import type { AccountState, Source } from "../commands";
+import type { AppState, Source } from "../commands";
+import { DeviceSettings } from "../devices";
 import { AiSettings } from "../learn";
 import { CatalogDialog } from "../library/CatalogDialog";
 import { ConfirmDialog } from "../library/dialogs";
@@ -16,10 +16,10 @@ import "./settings.css";
 import { texts } from "./text";
 import { Update } from "./Update";
 
-export function Settings({ account }: { account: AccountState }) {
+export function Settings({ state }: { state: AppState }) {
   return (
     <div className="settings">
-      <AccountSettings account={account} />
+      <DeviceSettings state={state} />
       <AiSettings />
       <Catalogs />
       <Appearance />

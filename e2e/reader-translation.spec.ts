@@ -126,7 +126,7 @@ async function translated(device: Device, bookId: string) {
 
 test("the user starts a translation and opens one paragraph, then all", async ({ page, device }, info) => {
   const claude = await translator();
-  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
   const bookId = await importBook(here, english());
   await open(page, here);
@@ -171,7 +171,7 @@ test("the user starts a translation and opens one paragraph, then all", async ({
 
 test("places and the page stay the same with a translation", async ({ page, device }) => {
   const claude = await translator();
-  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
   const bookId = await importBook(here, english());
   await translated(here, bookId);
@@ -220,7 +220,7 @@ test("places and the page stay the same with a translation", async ({ page, devi
 test("a translation that arrives does not move the page", async ({ page, device }, info) => {
   const claude = await translator();
   await claude.hold();
-  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
   const bookId = await importBook(here, english());
   await open(page, here);
@@ -258,7 +258,7 @@ test("a translation that arrives does not move the page", async ({ page, device 
 });
 
 test("a phone without a computer waits, and a Chinese book has no button", async ({ page, device }) => {
-  const phone = await device({ signedIn: true, phone: true });
+  const phone = await device({ testLibrary: true, phone: true });
   await importBook(phone, english());
   await open(page, phone);
   await openPanel(page);
@@ -281,7 +281,7 @@ test("a phone without a computer waits, and a Chinese book has no button", async
 test("the user leaves during the work and hears once that the book is ready", async ({ page, device }, info) => {
   const claude = await translator();
   await claude.hold();
-  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
   const bookId = await importBook(here, english());
   await open(page, here);

@@ -18,7 +18,7 @@ description: Verifies Paige changes with fresh evidence, and drives bug fixes fr
 
        npm run check
 
-3. 涉及发送、删除、同步或切换账号时，检查成功、取消、失败和重复操作。
+3. 涉及发送、删除、同步、配对或移除设备时，检查成功、取消、失败和重复操作。
 4. 界面改动附上截图。截图只含公版书或合成内容。
 5. 检查完整 diff，确认没有[不能公开的内容](../../../AGENTS.md#仓库是公开的)。
 

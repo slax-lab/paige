@@ -59,7 +59,7 @@ function visibleText(page: Page): Promise<string> {
 const plain = (text: string) => text.replace(/\s/g, "");
 
 test("the pages show the whole text without gaps", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openDiary(page, one);
   const seen: string[] = [];
@@ -81,7 +81,7 @@ test("the pages show the whole text without gaps", async ({ page, device }) => {
 });
 
 test("all ways to turn a page work", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openDiary(page, one);
   // The cover is page 1 of the book, so the first page of the diary is page 2.
@@ -134,7 +134,7 @@ test("all ways to turn a page work", async ({ page, device }) => {
 });
 
 test("the place stays when the window, the text size and the mode change", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openDiary(page, one);
   for (let count = 0; count < 3; count++) {
@@ -162,7 +162,7 @@ test("the place stays when the window, the text size and the mode change", async
 });
 
 test("the book opens at the last place", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const id = await importBook(one, sampleBook());
   await openDiary(page, one);
   await page.keyboard.press("ArrowRight");
@@ -181,7 +181,7 @@ test("the book opens at the last place", async ({ page, device }) => {
 });
 
 test("scroll mode continues over the chapters", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.addInitScript(() => localStorage.setItem("reader", JSON.stringify({ mode: "scroll" })));
   await openBook(page, one);
@@ -212,7 +212,7 @@ test("scroll mode continues over the chapters", async ({ page, device }) => {
 });
 
 test("highlights and notes are saved and visible in the text", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const id = await importBook(one, sampleBook());
   await openDiary(page, one);
 
@@ -268,7 +268,7 @@ test("highlights and notes are saved and visible in the text", async ({ page, de
 
 test("a selection by mouse opens the menu, and a click elsewhere only closes it", async ({ page, device }, info) => {
   test.skip(info.project.name === "phone", "phones select text with a long press");
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openDiary(page, one);
   const box = (await page.getByText("今天晚上，很好的月光。").first().boundingBox()) as { x: number; y: number; width: number; height: number };
@@ -284,7 +284,7 @@ test("a selection by mouse opens the menu, and a click elsewhere only closes it"
 
 test("a selection by mouse continues on the next page", async ({ page, device }, info) => {
   test.skip(info.project.name === "phone", "phones select text with a long press");
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const id = await importBook(one, sampleBook());
   await openDiary(page, one);
   await page.mouse.move(500, 560);
@@ -306,7 +306,7 @@ test("a selection by mouse continues on the next page", async ({ page, device },
 });
 
 test("pictures outside the directory of the package arrive", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const body = '<p>图</p><img src="../图 片/a b.png" alt="x"/>';
   await importBook(one, epub({ title: "Paths", chapters: { "a.xhtml": { title: "a", body } }, files: { "../图 片/a b.png": png(200, 100) } }));
   await openBook(page, one, "Paths");
@@ -319,7 +319,7 @@ test("pictures outside the directory of the package arrive", async ({ page, devi
 });
 
 test("footnotes open next to the text, and links ask before they leave the app", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openDiary(page, one);
   await page.locator("a[data-note]").first().click();
@@ -342,7 +342,7 @@ test("footnotes open next to the text, and links ask before they leave the app",
 });
 
 test("contents, search and bookmarks lead to the text", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openBook(page, one);
   await showBars(page);
@@ -374,7 +374,7 @@ test("contents, search and bookmarks lead to the text", async ({ page, device })
 });
 
 test("the progress bar moves through the book", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openBook(page, one);
   await showBars(page);
@@ -387,7 +387,7 @@ test("the progress bar moves through the book", async ({ page, device }) => {
 });
 
 test("a right-to-left book turns in the other direction", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   // A synthetic text of common Hebrew words.
   const text = "<p>שלום עולם זה ספר קצר לבדיקה של כיוון הקריאה</p>".repeat(60);
   await importBook(one, epub({ title: "RTL", language: "he", rtl: true, css: "body{direction:rtl}", chapters: { "a.xhtml": { title: "א", body: text }, "b.xhtml": { title: "ב", body: text } } }));
@@ -404,7 +404,7 @@ test("a right-to-left book turns in the other direction", async ({ page, device 
 });
 
 test("a hostile book cannot run code, use the network or cover the app", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const body = `<p>安全的文字</p><script>window.hacked=1</script><img src="x.png" onerror="window.hacked=1"/>
     <img src="https://evil.example/a.png"/><svg><script>window.hacked=1</script></svg><iframe src="https://evil.example"></iframe>
     <a href="javascript:window.hacked=1">点我</a><form action="https://evil.example"><input/></form>
@@ -423,7 +423,7 @@ test("a hostile book cannot run code, use the network or cover the app", async (
 });
 
 test("a book that cannot open explains why", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.route("**/core/call/book.open", (route) => route.fulfill({ status: 400, json: { code: "drm", message: "" } }));
   await page.goto(one.url);
@@ -434,7 +434,7 @@ test("a book that cannot open explains why", async ({ page, device }) => {
 });
 
 test("the end of a chapter goes to the learning module once", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   const chapters: string[] = [];
   await page.route("**/core/call/learn.readChapter", (route) => {
@@ -458,7 +458,7 @@ test("the end of a chapter goes to the learning module once", async ({ page, dev
 });
 
 test("nothing on a narrow page is wider than the page", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.setViewportSize({ width: 320, height: 600 });
   await openBook(page, one);
@@ -474,7 +474,7 @@ test("nothing on a narrow page is wider than the page", async ({ page, device })
 });
 
 test("a cover fills one page, also on a phone on its side", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.setViewportSize({ width: 740, height: 340 });
   await openBook(page, one);
@@ -486,7 +486,7 @@ test("a cover fills one page, also on a phone on its side", async ({ page, devic
 });
 
 test("quotation marks are wide in Chinese and narrow in English, in each font", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const chinese = "<p>患“迫害狂”之类。“好。”他说：“是‘我’的”。</p>";
   await importBook(one, epub({ title: "Quotes", language: "en", chapters: { "a.xhtml": { title: "a", body: chinese } } }));
   await importBook(one, epub({ title: "English", chapters: { "a.xhtml": { title: "a", body: "<p>He said “yes” to it.</p>" } } }));
@@ -552,7 +552,7 @@ test("quotation marks are wide in Chinese and narrow in English, in each font", 
 });
 
 test("a drawing in a book does not load an outside address", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const asked: string[] = [];
   await page.route("https://outside.invalid/**", (route) => {
     asked.push(route.request().url());
@@ -574,7 +574,7 @@ test("a drawing in a book does not load an outside address", async ({ page, devi
 });
 
 test("a book cannot hide the highlights of the user", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const css = "+ * { display: none } ~ * { display: none }";
   await importBook(one, epub({ title: "样式", css, chapters: { "a.xhtml": { title: "一", body: "<p>今天晚上，很好的月光。</p>" } } }));
   await openBook(page, one, "样式");
@@ -585,7 +585,7 @@ test("a book cannot hide the highlights of the user", async ({ page, device }) =
 });
 
 test("a book font does not change the letters of the app", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const names = ["PingFang SC", "Songti SC"].map((name) => `@font-face{font-family:"${name}";src:url(f.ttf)}`);
   const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
   await importBook(one, epub({ title: "字体", css: names.join(""), chapters, files: { "f.ttf": "x" } }));
@@ -598,7 +598,7 @@ test("a book font does not change the letters of the app", async ({ page, device
 });
 
 test("a book can use its own font under its private name", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const css = `@font-face{font-family:Mine;src:url(f.ttf)} @font-face{font-family:Other;src:url(g.ttf)} p{font-family:Mine,serif}`;
   const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
   await importBook(one, epub({ title: "字体", css, chapters, files: { "f.ttf": "x", "g.ttf": "y" } }));
@@ -626,7 +626,7 @@ async function writeNote(page: Page, device: Device) {
 }
 
 test("a click on the page does not lose the text of a note", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const field = await writeNote(page, one);
   const box = (await page.locator(".reader-host").boundingBox()) as { width: number; height: number };
   await page.mouse.click(box.width / 2, box.height - 40);
@@ -637,7 +637,7 @@ test("a click on the page does not lose the text of a note", async ({ page, devi
 });
 
 test("Escape that ends an input method does not close the note", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const field = await writeNote(page, one);
   // An input method sends this key to the page while the user cancels the characters.
   await field.dispatchEvent("keydown", { key: "Escape", keyCode: 229, isComposing: true, bubbles: true });
@@ -655,7 +655,7 @@ async function openScrolling(page: Page, device: Device, chapters: Record<string
 }
 
 test("the contents open a short chapter in scroll mode", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await openScrolling(page, one, {
     "a.xhtml": { title: "第一章", body: moon(200) },
     "b.xhtml": { title: "第二章", body: moon(2) },
@@ -669,7 +669,7 @@ test("the contents open a short chapter in scroll mode", async ({ page, device }
 });
 
 test("a jump to the end of a chapter in scroll mode is not reading", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const id = await openScrolling(page, one, {
     "a.xhtml": { title: "第一章", body: `<p><a href="b.xhtml#end">到第二章的末尾</a></p>${moon(200)}` },
     "b.xhtml": { title: "第二章", body: `${moon(200)}<p id="end">第二章的末尾</p>` },
@@ -684,7 +684,7 @@ test("a jump to the end of a chapter in scroll mode is not reading", async ({ pa
 });
 
 test("the reader tells the Android app that a book is open, and the back button closes the book", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openBook(page, one, /呐喊/);
   // MainActivity.kt sends the volume keys only while this is set. See src-tauri/src/shell.js.
@@ -695,7 +695,7 @@ test("the reader tells the Android app that a book is open, and the back button 
 });
 
 test("the back button closes a panel first, then the book", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await openBook(page, one);
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
@@ -711,7 +711,7 @@ test("the back button closes a panel first, then the book", async ({ page, devic
 });
 
 test("a note that was not saved comes back, and only Cancel discards it", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const field = await writeNote(page, one);
   await page.route("**/core/call/notes.saveHighlight", (route) => route.abort(), { times: 1 });
   await page.keyboard.press("Escape");
@@ -727,7 +727,7 @@ const longChapter = Array.from({ length: 200 }, (_, index) => `<p>第${index}段
 
 for (const mode of ["paged", "scroll"]) {
   test(`a look at a book does not replace the newer place of another device (${mode})`, async ({ page, device }) => {
-    const one = await device({ signedIn: true });
+    const one = await device({ testLibrary: true });
     const id = await importBook(one, epub({ title: "位置", chapters: { "a.xhtml": { title: "一", body: longChapter } } }));
     await page.addInitScript((mode) => localStorage.setItem("reader", JSON.stringify({ mode })), mode);
     // The reader has the old place. Then the newer place of another device arrives, before the first page appears.
@@ -748,7 +748,7 @@ for (const mode of ["paged", "scroll"]) {
 }
 
 test("a look at a book moves it to the front of the shelf", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
   await importBook(one, epub({ title: "先来的书", chapters }));
   await importBook(one, epub({ title: "后来的书", chapters }));
@@ -762,7 +762,7 @@ test("a look at a book moves it to the front of the shelf", async ({ page, devic
 });
 
 test("the way back stays for some pages in scroll mode", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.addInitScript(() => localStorage.setItem("reader", JSON.stringify({ mode: "scroll" })));
   await openBook(page, one);
@@ -787,7 +787,7 @@ test("the way back stays for some pages in scroll mode", async ({ page, device }
 
 test("the volume keys turn no page while something is open over the text", async ({ page, device }) => {
   await onePage(page);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const field = await writeNote(page, one);
   const volume = () => page.evaluate(() => window.dispatchEvent(new CustomEvent("paige:volume", { detail: "down" })));
   // Without this value, Android gives the keys back to the system, and they change the volume.
@@ -814,7 +814,7 @@ test("the volume keys turn no page while something is open over the text", async
 });
 
 test("a note comes back in the next opening when the book closed without a save", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const field = await writeNote(page, one);
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
   const notes = async () => (await one.call<{ highlights: { note: string }[] }>("notes.list", {})).highlights.map(({ note }) => note);
@@ -848,7 +848,7 @@ test("a note comes back in the next opening when the book closed without a save"
 });
 
 test("a note survives the end of the app, and Cancel discards it for good", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const field = await writeNote(page, one);
   const offer = page.getByRole("button", { name: "继续写批注" });
   await expect.poll(async () => (await one.call<unknown[]>("notes.drafts", { bookId: await bookId(one) })).length).toBe(1);
@@ -867,7 +867,7 @@ test("a note survives the end of the app, and Cancel discards it for good", asyn
 const bookId = async (device: Device) => (await device.call<{ id: string }[]>("library.list"))[0]?.id;
 
 test("the back button works while a book does not open", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.route("**/core/call/book.open", (route) => route.fulfill({ status: 400, json: { code: "badBook", message: "" } }));
   await page.goto(one.url);
@@ -890,7 +890,7 @@ test("each turned page counts, also when the browser draws late", async ({ page,
       for (const callback of held.splice(0)) draw(callback);
     });
   });
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const long = Array.from({ length: 60 }, (_, index) => `<p>第${index}段。${"春眠不觉晓，处处闻啼鸟。".repeat(6)}</p>`).join("");
   const chapters = { "a.xhtml": { title: "一", body: "<p>短。</p>" }, "b.xhtml": { title: "二", body: "<p>短。</p>" }, "c.xhtml": { title: "三", body: long } };
   await importBook(one, epub({ title: "慢", chapters }));

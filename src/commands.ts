@@ -187,12 +187,11 @@ export interface AiOffer {
   models: { claude: AiModel[]; codex: AiModel[] };
 }
 
-/** Who answers: this computer, another computer of the account, the trial quota, or nobody now. */
+/** Who answers: this computer, another computer of the user, or nobody now. */
 export interface AiRoute {
-  via: "local" | "computer" | "trial" | "none";
+  via: "local" | "computer" | "none";
   /** The name of the service or the computer. With `none`, a computer that is online but has no AI. */
   name?: string;
-  trialLeft?: number;
 }
 
 /** A point in a book. It has no text of the book. */
@@ -299,36 +298,33 @@ export interface BookLearning {
   weak: number;
 }
 
-// ---- Account ----
+// ---- Devices ----
 
-export type AccountState =
-  | { status: "signedOut" }
+export type AppState =
+  /** The data did not open, or the app ends. */
+  | { status: "closed" }
   | {
-      status: "signedIn";
-      accountId: string;
-      email: string;
+      status: "open";
+      libraryId: string;
+      /** The name of this device in its records. It is not the ID in the list of the devices. */
       deviceId: string;
-      /** A pending device can read, but it cannot sync or use the trial quota. */
-      approved: boolean;
-      trialLeft: number;
-      /** `true` directly after the first sign-in on this device. */
+      /** `true` during the first run on this device. */
       firstRun: boolean;
-      /** `true` when the last request to the account server failed. */
-      offline: boolean;
+      /** `true` after another device removed this one. */
+      removed: boolean;
     };
 
 export interface Device {
   id: string;
   name: string;
   computer: boolean;
-  approved: boolean;
   current: boolean;
   online: boolean;
   lastSeenAt?: number;
 }
 
 export interface SyncState {
-  status: "idle" | "syncing" | "offline" | "pending" | "failed";
+  status: "idle" | "syncing" | "offline" | "failed";
   lastSyncAt?: number;
   errorCode?: string;
 }
@@ -481,17 +477,18 @@ export interface Commands {
   /** What a new user reads first. `null` if the user already reads something. */
   "learn.start": { args: { language: string }; result: { bookId: string; place?: Place } | null };
 
-  "account.state": { args: None; result: AccountState };
-  "account.requestCode": { args: { email: string }; result: null };
-  "account.signIn": { args: { email: string; code: string }; result: AccountState };
-  "account.signOut": { args: None; result: null };
-  "account.delete": { args: { code: string }; result: null };
-  "account.devices": { args: None; result: Device[] };
-  "account.approve": { args: { deviceId: string }; result: null };
-  /** Rejects a pending device or removes an approved device. */
-  "account.removeDevice": { args: { deviceId: string }; result: null };
-  /** The address of the account server. For test builds. */
-  "account.server": { args: { url?: string }; result: { url: string } };
+  "devices.state": { args: None; result: AppState };
+  /** This device is the first one. */
+  "devices.list": { args: None; result: Device[] };
+  /** A code of 8 digits for another device. It is the same code until it ends. */
+  "devices.showCode": { args: None; result: { code: string; endsAt: number } };
+  /** Waits until another device used the code. Fails with `codeEnded` after 5 minutes or after `hideCode`. */
+  "devices.waitForDevice": { args: None; result: { name: string } };
+  "devices.hideCode": { args: None; result: null };
+  /** Connects to the device that shows this code. */
+  "devices.join": { args: { code: string }; result: { name: string } };
+  /** With the ID of this device, this device leaves the others. */
+  "devices.remove": { args: { deviceId: string }; result: null };
 
   "sync.state": { args: None; result: SyncState };
   "sync.now": { args: None; result: SyncState };
@@ -521,8 +518,8 @@ export interface Events {
   "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
   /** The AI source of this computer changed, here or from another device. */
   "ai.selected": null;
-  "account.changed": AccountState;
-  /** The list of `account.devices` changed. */
+  "app.changed": AppState;
+  /** The list of `devices.list` changed. */
   "devices.changed": null;
   "sync.changed": SyncState;
   /** During a download, this comes every 2 seconds. */

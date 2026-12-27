@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { type CallError, call, on } from "../api";
+import { type CallError, call } from "../api";
 import type { OnlineBook, Source } from "../commands";
 import { ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
@@ -33,18 +33,6 @@ interface Visit {
 /** The last page of each catalog. It lives here, so it stays when the user reads a book and comes back. */
 const visits = new Map<string, Visit>();
 let lastSource = gutenberg;
-let watching = false;
-
-function watch() {
-  if (watching) return;
-  watching = true;
-  // The next account must not see the searches of this one.
-  on("account.changed", ({ status }) => {
-    if (status !== "signedOut") return;
-    visits.clear();
-    lastSource = gutenberg;
-  });
-}
 
 export function Find({ onOpen }: { onOpen: OpenBook }) {
   const text = useText(texts);
@@ -56,7 +44,6 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
 
   // A download can end during a visit to another page. The shelf shows a new book, and this page shows a failure.
   useEffect(() => {
-    watch();
     forgetDownloads(({ book }) => !!book);
     return () => forgetDownloads(({ received }) => !received);
   }, []);

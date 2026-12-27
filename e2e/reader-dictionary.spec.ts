@@ -16,7 +16,7 @@ async function openWords(page: Page, device: Device) {
 }
 
 test("one selected word shows its Chinese and English meaning", async ({ page, device }) => {
-  await openWords(page, await device({ signedIn: true }));
+  await openWords(page, await device({ testLibrary: true }));
   await select(page, "doubtfully");
   await expect(meaning(page)).toContainText("怀疑地");
   await expect(meaning(page)).toContainText("in a doubtful manner");
@@ -37,7 +37,7 @@ test("one selected word shows its Chinese and English meaning", async ({ page, d
 });
 
 test("other selections show only the menu", async ({ page, device }) => {
-  await openWords(page, await device({ signedIn: true }));
+  await openWords(page, await device({ testLibrary: true }));
   for (const [text, lookups] of [["hjckrrh", 1], ["said doubtfully", 0], ["月光", 0]] as const) {
     let calls = 0;
     const answered = lookups ? page.waitForResponse(/dictionary\.lookup/) : undefined;
@@ -55,7 +55,7 @@ test("other selections show only the menu", async ({ page, device }) => {
 });
 
 test("the menu works when the dictionary fails", async ({ page, device }) => {
-  await openWords(page, await device({ signedIn: true }));
+  await openWords(page, await device({ testLibrary: true }));
   await page.route(/dictionary\.lookup/, (route) => route.fulfill({ status: 500, json: { code: "unknown", message: "" } }));
   await select(page, "doubtfully");
   await page.getByRole("button", { name: "划线 · 绿色" }).click();

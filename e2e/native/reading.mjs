@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { sleep } from "./app.mjs";
 
-const EMAIL = "reader@example.com";
 const text = (selector) => `document.querySelector(${JSON.stringify(selector)})?.textContent`;
 const foot = text(".reader-foot");
 const head = text(".reader-head");
@@ -11,28 +10,13 @@ const click = async (app, selector) => {
   await app.wait(`!!document.querySelector(${JSON.stringify(selector)})`);
   await app.evaluate(`(document.querySelector(${JSON.stringify(selector)}).click(), 1)`);
 };
-/** Types a text into a field of React. */
-const fill = (app, selector, value) =>
-  app.evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, ${JSON.stringify(value)});
-    field.dispatchEvent(new Event("input", { bubbles: true })); return 1 })()`);
 export const press = (app, key) =>
   app.evaluate(`(window.dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true })), 1)`);
 
-/** Signs in on the real page. A new user starts in the middle of a book. */
-export async function signIn(app, server, email = EMAIL) {
-  await app.wait(`!!document.querySelector(".account-server")`);
-  await app.evaluate(`(document.querySelector(".account-server").open = true, 1)`);
-  await app.wait(`!!document.querySelector(".account-server input").value`);
-  await fill(app, ".account-server input", server.url);
-  await click(app, ".account-server button[type=submit]");
-  await app.wait(`!!document.querySelector(".account-server [role=status]")`);
-  await fill(app, "input[type=email]", email);
-  await click(app, ".account-card form button[type=submit]");
-  await app.wait(`!document.querySelector("input[type=email]") && !!document.querySelector(".account-card form input")`);
-  await fill(app, ".account-card form input", await server.code(email));
-  await app.wait(`${foot}?.includes("%")`);
-  console.log("ok sign-in, and the first book opens in the middle");
+/** The first start opens a book in the middle, without a question. */
+export async function firstBook(app) {
+  await app.wait(`${foot}?.includes("%")`, 60);
+  console.log("ok the first start opens a book in the middle");
 }
 
 /** Goes back to the shelf. `back` is one press of the back button. */

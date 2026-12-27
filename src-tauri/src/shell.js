@@ -9,7 +9,7 @@
   const type = "paige:open-files";
   const { invoke, convertFileSrc } = window.__TAURI_INTERNALS__;
 
-  // Files wait until a page listens. The page can be absent: at the start, before the sign-in, or while a book is open.
+  // Files wait until a page listens. The page can be absent: at the start, or while a book is open.
   let waiting = [];
   const listeners = new Set();
   const { addEventListener, removeEventListener } = window;

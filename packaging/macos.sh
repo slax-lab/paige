@@ -1,7 +1,6 @@
 #!/bin/bash
 # Builds Paige for macOS: one app and one disk image for Apple silicon and Intel.
 # Usage: packaging/macos.sh [target]. A target such as aarch64-apple-darwin is faster for a local check.
-# PAIGE_SERVER sets the address of the account server.
 # APPLE_SIGNING_IDENTITY sets the certificate. The default is the first Developer ID certificate of this Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."

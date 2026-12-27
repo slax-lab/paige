@@ -1,4 +1,4 @@
-//! The messages between two devices of one account. Each request has its own stream.
+//! The messages between two devices of the user. Each request has its own stream.
 //! A message is a length of 4 bytes and then JSON. The content of a book follows its message as plain bytes.
 
 use std::time::Duration;
@@ -64,6 +64,9 @@ pub enum Reply {
     },
     Status {
         answers: bool,
+        /// The clock of the other device in milliseconds.
+        #[serde(default)]
+        time: Option<u64>,
     },
     Offer {
         offer: Offer,

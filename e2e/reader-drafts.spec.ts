@@ -32,7 +32,7 @@ async function start(page: Page, one: Device, saved: string, old = "旧的草稿
 }
 
 test("an old unsaved text does not replace a newer note", async ({ page, device }) => {
-  const { offer, field, openMenu, notes, drafts } = await start(page, await device({ signedIn: true }), "");
+  const { offer, field, openMenu, notes, drafts } = await start(page, await device({ testLibrary: true }), "");
   await openMenu();
   await page.getByRole("button", { name: "写批注" }).click();
   await field.fill("新的批注");
@@ -44,7 +44,7 @@ test("an old unsaved text does not replace a newer note", async ({ page, device 
 });
 
 test("the menu of a note continues the unsaved text", async ({ page, device }) => {
-  const { offer, field, openMenu, notes } = await start(page, await device({ signedIn: true }), "已保存");
+  const { offer, field, openMenu, notes } = await start(page, await device({ testLibrary: true }), "已保存");
   await openMenu();
   await page.getByRole("button", { name: "写批注" }).click();
   await expect(field).toHaveValue("旧的草稿");
@@ -54,7 +54,7 @@ test("the menu of a note continues the unsaved text", async ({ page, device }) =
 });
 
 test("the user sees both texts when the note changed after the unsaved text", async ({ page, device }) => {
-  const { offer, field, save, notes } = await start(page, await device({ signedIn: true }), "已保存");
+  const { offer, field, save, notes } = await start(page, await device({ testLibrary: true }), "已保存");
   // This arrives while the button is visible, as from another device.
   await save("另一台设备写的", "pink");
   await expect(page.locator('.reader-mark[data-style="pink"]').first()).toBeVisible();
@@ -65,13 +65,13 @@ test("the user sees both texts when the note changed after the unsaved text", as
 });
 
 test("the button goes away when the note has the same text", async ({ page, device }) => {
-  const { offer, save } = await start(page, await device({ signedIn: true }), "已保存");
+  const { offer, save } = await start(page, await device({ testLibrary: true }), "已保存");
   await save("旧的草稿", "green");
   await expect(offer).toHaveCount(0);
 });
 
 test("a deleted note does not offer its unsaved text, but the undo brings both back", async ({ page, device }) => {
-  const { offer, openMenu, notes } = await start(page, await device({ signedIn: true }), "已保存");
+  const { offer, openMenu, notes } = await start(page, await device({ testLibrary: true }), "已保存");
   await openMenu();
   await page.locator(".reader-popover").getByRole("button", { name: "删除" }).click();
   await expect(page.locator(".reader-mark")).toHaveCount(0);
@@ -82,7 +82,7 @@ test("a deleted note does not offer its unsaved text, but the undo brings both b
 });
 
 test("a text that was not saved is offered again at once, until the user saves or discards it", async ({ page, device }) => {
-  const { offer, field, notes } = await start(page, await device({ signedIn: true }), "已保存");
+  const { offer, field, notes } = await start(page, await device({ testLibrary: true }), "已保存");
   await page.route("**/core/call/notes.saveHighlight", (route) => route.abort());
   await offer.click();
   await field.fill("改过的草稿");

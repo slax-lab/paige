@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs paige-host from dist-packages/linux on a clean Ubuntu 24.04 with systemd in Docker, and restarts this computer.
-# It checks that the service starts without a login and after a crash. It needs no account server.
+# It checks that the service starts without a login and after a crash.
 # systemd does not work in an emulator, so a Mac with an Apple chip needs a program for Linux arm64 as the argument.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

@@ -11,25 +11,19 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::service;
 use crate::socket::{self, Core};
 
-/// The address of the account server for a new installation. The app uses the same variable.
-const SERVER: &str = match option_env!("PAIGE_SERVER") {
-    Some(address) => address,
-    None => "http://127.0.0.1:8787",
-};
-
 const HELP: &str = "Paige without a window, for a computer that is always on.
 
-  paige-host sign-in <email>           Sign in. The code comes by email.
-  paige-host status                    Show the account, the AI and the sync.
+  paige-host connect                   Show a code. Type it on your other device to connect the two.
+  paige-host connect <code>            Connect to the device that shows this code.
+  paige-host devices                   Show the connected devices.
+  paige-host remove <ID>               Remove a device. `paige-host devices` shows its ID.
+  paige-host leave                     Disconnect this computer. The books and notes stay here.
+  paige-host status                    Show the devices, the AI and the sync.
   paige-host ai claude                 Answer with the program `claude` of this computer.
   paige-host ai codex                  Answer with the program `codex` of this computer.
   paige-host ai anthropic <model>      Answer with the Claude API. Asks for the key.
   paige-host ai openai <url> <model>   Answer with a compatible service. Asks for the key.
   paige-host ai off                    Do not answer questions.
-  paige-host devices                   Show the devices of the account.
-  paige-host approve <check code>      Let a new device sync. Compare the code with the new device.
-  paige-host sign-out                  Sign out and delete the data of the account on this computer.
-  paige-host server [address]          Show or change the address of the account server.
 
   paige-host install                   Start with the computer (Linux with systemd).
   paige-host uninstall                 Do not start with the computer any more.
@@ -50,7 +44,7 @@ pub async fn run(args: &[&str]) -> Result<(), Error> {
         ["install"] => return service::install(&data()?),
         ["uninstall"] => return service::uninstall(),
         ["run"] => return serve(&data()?).await,
-        ["sign-in", _] | ["status" | "devices" | "sign-out" | "server"] | ["server" | "approve", _] => {}
+        ["connect" | "status" | "devices" | "leave"] | ["connect" | "remove", _] => {}
         ["ai", "claude" | "codex" | "off"] | ["ai", "anthropic", _] | ["ai", "openai", _, _] => {}
         _ => return Err(Error::new("usage", "wrong arguments")),
     }
@@ -66,48 +60,55 @@ pub async fn run(args: &[&str]) -> Result<(), Error> {
 
 async fn command(core: &Core, args: &[&str]) -> Result<(), Error> {
     match args {
-        ["sign-in", email] => sign_in(core, email).await,
+        ["connect"] => show_code(core).await,
+        ["connect", code] => join(core, code).await,
         ["status"] => status(core).await,
         ["ai", rest @ ..] => ai(core, rest).await,
         ["devices"] => devices(core).await,
-        ["approve", code] => approve(core, code).await,
-        ["sign-out"] => {
-            core.call("account.signOut", Value::Null).await?;
-            println!("Signed out.");
-            Ok(())
-        }
-        ["server", rest @ ..] => {
-            let reply = core.call("account.server", json!({ "url": rest.first() })).await?;
-            println!("{}", text(&reply, "url"));
-            Ok(())
-        }
+        ["remove", id] => remove(core, id).await,
+        ["leave"] => leave(core).await,
         _ => Err(Error::new("usage", "wrong arguments")),
     }
 }
 
-async fn sign_in(core: &Core, email: &str) -> Result<(), Error> {
-    core.call("account.requestCode", json!({ "email": email })).await?;
-    let code = ask("The code from the email: ")?;
-    core.call("account.signIn", json!({ "email": email, "code": code }))
-        .await?;
-    status(core).await
+async fn show_code(core: &Core) -> Result<(), Error> {
+    let shown = core.call("devices.showCode", Value::Null).await?;
+    let code = text(&shown, "code");
+    let (first, second) = code.split_at_checked(4).unwrap_or((code, ""));
+    println!(
+        "On your other device, open Paige, then Settings, then \"Connect a device\", and type:\n\n    {first} {second}\n"
+    );
+    println!(
+        "The code is good for 5 minutes and for one device. Connect only your own devices: they share all books and notes."
+    );
+    let device = tokio::select! {
+        device = core.call("devices.waitForDevice", Value::Null) => device?,
+        _ = tokio::signal::ctrl_c() => {
+            core.call("devices.hideCode", Value::Null).await?;
+            return Err(Error::new("codeEnded", "the user stopped"));
+        }
+    };
+    println!("Connected: {}", clean(text(&device, "name")));
+    Ok(())
+}
+
+async fn join(core: &Core, code: &str) -> Result<(), Error> {
+    let device = core.call("devices.join", json!({ "code": code })).await?;
+    println!("Connected: {}", clean(text(&device, "name")));
+    Ok(())
+}
+
+async fn list(core: &Core) -> Result<Vec<Value>, Error> {
+    let devices = core.call("devices.list", Value::Null).await?;
+    Ok(devices.as_array().cloned().unwrap_or_default())
 }
 
 async fn status(core: &Core) -> Result<(), Error> {
     let running = matches!(core, Core::Service(_));
     println!("Service: {}", if running { "running" } else { "not running" });
-    let account = core.call("account.state", Value::Null).await?;
-    if account["status"] != "signedIn" {
-        println!("Account: signed out");
-        return Ok(());
-    }
-    println!("Account: {}", text(&account, "email"));
-    if account["approved"] == false {
-        println!(
-            "This computer waits for approval. Its check code is {}.",
-            check_code(text(&account, "deviceId"))
-        );
-        println!("Approve it on a computer that is already in the account.");
+    match list(core).await?.len().saturating_sub(1) {
+        0 => println!("Devices: none. Run: paige-host connect"),
+        others => println!("Devices: {others} besides this computer"),
     }
     let sources = core.call("ai.sources", Value::Null).await?;
     println!("AI: {}", source_name(&sources));
@@ -154,37 +155,42 @@ async fn ai(core: &Core, args: &[&str]) -> Result<(), Error> {
 }
 
 async fn devices(core: &Core) -> Result<(), Error> {
-    let devices = core.call("account.devices", Value::Null).await?;
-    for device in devices.as_array().into_iter().flatten() {
-        let state = match (&device["current"], &device["approved"], &device["online"]) {
-            (Value::Bool(true), ..) => "this computer",
-            (_, Value::Bool(false), _) => "waits for approval",
-            (.., Value::Bool(true)) => "online",
+    for device in list(core).await? {
+        let state = match (&device["current"], &device["online"]) {
+            (Value::Bool(true), _) => "this computer",
+            (_, Value::Bool(true)) => "online",
             _ => "offline",
         };
         println!(
             "{}  {}  ({state})",
-            check_code(text(device, "id")),
-            clean(text(device, "name"))
+            short(text(&device, "id")),
+            clean(text(&device, "name"))
         );
     }
     Ok(())
 }
 
-async fn approve(core: &Core, code: &str) -> Result<(), Error> {
-    let devices = core.call("account.devices", Value::Null).await?;
-    let waiting: Vec<&Value> = devices
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|device| device["approved"] == false && same_code(text(device, "id"), code))
-        .collect();
-    let [device] = waiting[..] else {
-        return Err(Error::new("noDevice", "no waiting device has this check code"));
+async fn remove(core: &Core, id: &str) -> Result<(), Error> {
+    let devices = list(core).await?;
+    let mut found = devices
+        .iter()
+        .filter(|device| device["current"] == false && short(text(device, "id")) == id);
+    let (Some(device), None) = (found.next(), found.next()) else {
+        return Err(Error::new("notFound", "no device has this ID"));
     };
-    core.call("account.approve", json!({ "deviceId": device["id"] }))
-        .await?;
-    println!("Approved: {}", clean(text(device, "name")));
+    core.call("devices.remove", json!({ "deviceId": device["id"] })).await?;
+    println!("Removed: {}", clean(text(device, "name")));
+    Ok(())
+}
+
+async fn leave(core: &Core) -> Result<(), Error> {
+    let devices = list(core).await?;
+    let own = devices.iter().find(|device| device["current"] == true);
+    if devices.len() > 1 {
+        core.call("devices.remove", json!({ "deviceId": own.map(|own| &own["id"]) }))
+            .await?;
+    }
+    println!("This computer is not connected to other devices any more.");
     Ok(())
 }
 
@@ -195,10 +201,10 @@ async fn serve(data: &Path) -> Result<(), Error> {
     let mut stop = signal(SignalKind::terminate())?;
     socket::listen(app)?;
     // The first command starts the sync.
-    let account = app.call("account.state", Value::Null).await?;
+    let devices = app.call("devices.list", Value::Null).await?;
     println!("ready");
-    if account["status"] != "signedIn" {
-        println!("Nobody is signed in. Run: paige-host sign-in <email>");
+    if devices.as_array().is_none_or(|devices| devices.len() < 2) {
+        println!("No other device is connected. Run: paige-host connect");
     }
     tokio::select! {
         _ = stop.recv() => {}
@@ -215,13 +221,12 @@ pub struct Owner {
 }
 
 fn open(data: &Path) -> Result<Owner, Error> {
-    // The directory has the session and the keys, so only this user can open it.
+    // The directory has the keys, so only this user can open it.
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(data)?;
     std::fs::set_permissions(data, std::fs::Permissions::from_mode(0o700))?;
     let lock = paige_core::lock_data(data)?;
     let app = App::new(Config {
         data: data.into(),
-        server: SERVER.into(),
         device_name: gethostname::gethostname().to_string_lossy().into_owned(),
         computer: true,
         // The key store of the system opens only after a login on the desktop.
@@ -293,23 +298,9 @@ fn clean(name: &str) -> String {
     name.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// The same code as on the page of the other device, for example `1A2B 3C4D`.
-fn check_code(id: &str) -> String {
-    let code = id.get(..8).unwrap_or(id).to_uppercase();
-    match code.split_at_checked(4) {
-        Some((first, second)) => format!("{first} {second}"),
-        None => code,
-    }
-}
-
-fn same_code(id: &str, code: &str) -> bool {
-    let plain = |text: &str| {
-        text.chars()
-            .filter(|c| !matches!(c, ' ' | '-'))
-            .collect::<String>()
-            .to_uppercase()
-    };
-    plain(&check_code(id)) == plain(code)
+/// The start of an ID is enough to find a device in the list.
+fn short(id: &str) -> &str {
+    id.get(..8).unwrap_or(id)
 }
 
 /// A sentence for the user.
@@ -319,21 +310,15 @@ pub fn explain(error: &Error) -> String {
         "inUse" => {
             "Another Paige on this computer uses the same data. Close it, or set PAIGE_HOST_DATA to another directory."
         }
-        "badEmail" => "The email address is wrong.",
-        "wrongCode" => "The code is wrong. Run the command again.",
-        "codeExpired" => "The code is too old. Run the command again.",
-        "tooSoon" | "notYet" => "A code was sent a moment ago. Wait one minute and try again.",
-        "tooMany" => "There were too many attempts. Try again later.",
-        "tooManyDevices" => "The account has too many devices. Remove one on another device.",
-        "mailFailed" => "The email was not sent. Try again later.",
-        "network" => "The service does not answer. Check the network and the address.",
-        "badAddress" => {
-            "The address is wrong. It must start with https://. A server in the local network can use http://."
-        }
-        "signedOut" => "Nobody is signed in. Run: paige-host sign-in <email>",
-        "signedIn" => "An account is already open. Run first: paige-host sign-out",
-        "notApproved" => "This computer waits for approval, so it cannot approve another device.",
-        "noDevice" => "No waiting device has this check code. Run: paige-host devices",
+        "wrongCode" => "The code is wrong. It has 8 digits.",
+        "noDevice" => "No device shows this code now. Check the digits and the network. Then get a new code.",
+        "codeEnded" => "The code is not good any more. Run the command again to get a new one.",
+        "sameDevice" => "This computer shows this code. Type it on the other device.",
+        "otherRemoved" => "The other device was removed before. Disconnect it there, then connect it again.",
+        "deviceOffline" => "The connection ended too early. Get a new code and try again.",
+        "network" => "There is no connection. Check the network.",
+        "notFound" => "No other device has this ID. Run: paige-host devices",
+        "closed" => "The data did not open. Look into the file logs/paige.log in the data directory.",
         "noSystemd" => {
             "systemd did not accept the service. Use a login of this user with systemd, or start `paige-host run` in another way."
         }
@@ -346,17 +331,6 @@ pub fn explain(error: &Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_check_code_is_the_code_of_the_interface() {
-        assert_eq!(check_code("1a2b3c4d5e6f"), "1A2B 3C4D");
-        for good in ["1A2B 3C4D", "1a2b3c4d", "1a2b-3c4d"] {
-            assert!(same_code("1a2b3c4d5e6f", good));
-        }
-        for bad in ["", "1a2b", "1a2b3c4d5e6f"] {
-            assert!(!same_code("1a2b3c4d5e6f", bad));
-        }
-    }
 
     #[test]
     fn a_name_cannot_change_the_terminal() {
@@ -372,14 +346,7 @@ mod tests {
         assert!(Core::service(&data).await.is_none());
         socket::listen(&owner.app).unwrap();
         let core = Core::service(&data).await.unwrap();
-        assert_eq!(
-            core.call("account.state", Value::Null).await.unwrap()["status"],
-            "signedOut"
-        );
-        assert_eq!(
-            core.call("account.devices", Value::Null).await.unwrap_err().code,
-            "signedOut"
-        );
+        assert_eq!(list(&core).await.unwrap().len(), 1);
         assert_eq!(
             core.call("no.such", Value::Null).await.unwrap_err().code,
             "unknownCommand"

@@ -3,19 +3,19 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Question } from "../src/commands";
-import { deviceId, EMAIL, eventually, expect, signIn, test as base } from "./accounts";
+import { eventually, expect, test as base } from "./devices";
 import { importBook, sampleBook } from "./epub";
 
 /** `paige-host` with its own data. `run` ends with the exit code and the output. */
 interface Host {
-  run(args: string[], input?: (output: string) => Promise<string>): Promise<{ code: number | null; output: string }>;
+  run(args: string[], onOutput?: (output: string) => void): Promise<{ code: number | null; output: string }>;
   start(): Promise<void>;
   /** Without `signal`, the service ends in the same way as at the end of the computer. */
   stop(signal?: NodeJS.Signals): Promise<number | null>;
 }
 
 const test = base.extend<{ host: Host }>({
-  host: async ({ server, peers }, use) => {
+  host: async ({ peers }, use) => {
     const directory = await mkdtemp(path.join(tmpdir(), "paige-host-"));
     const answer = JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "因为它背着壳。" });
     await writeFile(path.join(directory, "claude"), `#!/bin/sh\ncat > /dev/null\nprintf '%s\\n' '${answer}'\n`);
@@ -26,15 +26,12 @@ const test = base.extend<{ host: Host }>({
       });
     let service: ReturnType<typeof launch> | undefined;
     const host: Host = {
-      async run(args, input) {
+      async run(args, onOutput) {
         const child = launch(args);
         let output = "";
-        let asked = false;
-        const add = async (data: Buffer) => {
+        const add = (data: Buffer) => {
           output += data;
-          if (!input || asked || !output.endsWith(": ")) return;
-          asked = true;
-          child.stdin.end(`${await input(output)}\n`);
+          onOutput?.(output);
         };
         child.stdout.on("data", add);
         child.stderr.on("data", add);
@@ -58,28 +55,26 @@ const test = base.extend<{ host: Host }>({
         return ended;
       },
     };
-    await host.run(["server", server.url]);
     await use(host);
     await host.stop();
     await rm(directory, { recursive: true, force: true });
   },
 });
 
-test("a computer without a window answers the phone, also after a crash", async ({ device, server, host }) => {
-  const before = await host.run(["sign-in", EMAIL], () => server.code(EMAIL));
-  expect(before).toMatchObject({ code: 0, output: expect.stringContaining(`Account: ${EMAIL}`) });
+test("a computer without a window answers the phone, also after a crash", async ({ device, host }) => {
   await host.start();
   // From here on, the commands go through the service.
   expect((await host.run(["ai", "claude"])).output).toContain("answers.");
 
   const phone = await device({ phone: true });
-  await signIn(phone, server);
-  const id = await deviceId(phone);
-  const code = id.slice(0, 8).toUpperCase();
-  expect((await host.run(["devices"])).output).toContain(`${code.slice(0, 4)} ${code.slice(4)}  Test phone  (waits for approval)`);
-  expect(await host.run(["approve", "0000 0000"])).toMatchObject({ code: 1, output: expect.stringContaining("check code") });
-  expect(await host.run(["approve", code])).toMatchObject({ code: 0 });
-  await eventually(async () => (await phone.call<{ approved: boolean }>("account.state")).approved).toBe(true);
+  let joined: Promise<unknown> | undefined;
+  const { output } = await host.run(["connect"], (output) => {
+    const code = output.match(/\d{4} \d{4}/)?.[0];
+    if (code) joined ??= phone.call("devices.join", { code });
+  });
+  await joined;
+  expect(output).toContain("Connected: Test phone");
+  await eventually(async () => (await host.run(["devices"])).output).toMatch(/\(this computer\)\n[0-9a-f]{8}  Test phone  \(online\)\n/);
 
   const bookId = await importBook(phone, sampleBook());
   const answers = async () => (await phone.call<Question[]>("ai.questions", { bookId })).map(({ answer }) => answer);
@@ -90,13 +85,28 @@ test("a computer without a window answers the phone, also after a crash", async 
   await host.start();
   await phone.call("ai.ask", { bookId, question: "它为什么还是慢？" });
   await eventually(answers).toEqual(["因为它背着壳。", "因为它背着壳。"]);
-  expect((await host.run(["status"])).output).toMatch(/Service: running\n.*\nAI: claude\n/);
+  expect((await host.run(["status"])).output).toMatch(/Service: running\nDevices: 1 besides this computer\nAI: claude\n/);
   expect(await host.stop()).toBe(0);
 });
 
 test("a second service does not open the same data", async ({ host }) => {
   await host.start();
   expect(await host.run(["run"])).toEqual({ code: 1, output: expect.stringContaining("Another Paige on this computer uses the same data") });
-  expect((await host.run(["status"])).output).toBe("Service: running\nAccount: signed out\n");
-  expect(await host.run(["devices"])).toEqual({ code: 1, output: expect.stringContaining("Nobody is signed in") });
+  expect((await host.run(["status"])).output).toMatch(/^Service: running\nDevices: none\. Run: paige-host connect\n/);
+});
+
+test("the terminal types the code of a phone, and removes and leaves", async ({ device, host }) => {
+  const phone = await device({ phone: true });
+  const { code } = await phone.call<{ code: string }>("devices.showCode");
+  expect(await host.run(["connect", "1234"])).toMatchObject({ code: 1, output: expect.stringContaining("8 digits") });
+  // The service does not run. The connection stays for its start.
+  expect(await host.run(["connect", code])).toMatchObject({ code: 0, output: "Connected: Test phone\n" });
+  await host.start();
+  const names = async () => (await phone.call<{ name: string }[]>("devices.list")).length;
+  expect(await names()).toBe(2);
+  const id = (await host.run(["devices"])).output.match(/([0-9a-f]{8})  Test phone/)?.[1] ?? "";
+  expect(await host.run(["remove", "00000000"])).toMatchObject({ code: 1, output: expect.stringContaining("paige-host devices") });
+  expect(await host.run(["remove", id])).toMatchObject({ code: 0, output: "Removed: Test phone\n" });
+  expect((await host.run(["status"])).output).toContain("Devices: none");
+  expect(await host.run(["leave"])).toMatchObject({ code: 0 });
 });

@@ -22,7 +22,7 @@ const pageOf = (page: Page, selector: string) =>
 
 test("a chapter title with a page break is on the first page", async ({ page, device }) => {
   await onePage(page);
-  await openPage(page, await device({ signedIn: true }), {
+  await openPage(page, await device({ testLibrary: true }), {
     css: "h2 { page-break-before: always } .cut { page-break-after: always }",
     body: '<div class="cut"><a id="x"></a></div><hr class="cut"/><section><h2>One</h2><p>Text</p><h2 class="next">Two</h2></section>',
   });
@@ -32,7 +32,7 @@ test("a chapter title with a page break is on the first page", async ({ page, de
 });
 
 test("an empty box that goes around a picture does not make the text narrow", async ({ page, device }) => {
-  await openPage(page, await device({ signedIn: true }), {
+  await openPage(page, await device({ testLibrary: true }), {
     css: ".right { float: right; clear: right; height: 15px } .note { float: right }",
     body: `<div><div class="right" style="width: 300px; height: 400px">\u00a0</div></div><p>${"Folk lore and legends. ".repeat(20)}</p><div class="note">Aside</div>`,
   });
@@ -46,7 +46,7 @@ test("an empty box that goes around a picture does not make the text narrow", as
 });
 
 test("a line feed between Chinese characters has no width", async ({ page, device }) => {
-  await openPage(page, await device({ signedIn: true }), {
+  await openPage(page, await device({ testLibrary: true }), {
     language: "zh",
     css: ".lines { white-space: pre-line }",
     body: '<p>眾人\n倒捧</p><p>眾人倒捧</p><p class="lines">眾人\n倒捧</p>',
@@ -65,7 +65,7 @@ test("a line feed between Chinese characters has no width", async ({ page, devic
 });
 
 test("the page color of a book does not make a box behind the text", async ({ page, device }) => {
-  await openPage(page, await device({ signedIn: true }), {
+  await openPage(page, await device({ testLibrary: true }), {
     css: "body { background: #fff; color: #000 }",
     body: "<p>Text</p>",
   });
@@ -92,7 +92,7 @@ test("the page color of a book does not make a box behind the text", async ({ pa
 
 test("a short word in a table cell does not break, and a wide table does not make the page wider", async ({ page, device }) => {
   const rows = ["xxv", "xxvii", "1"].map((number) => `<tr><td>${"The history of a very long chapter title. ".repeat(4)}</td><td class="page">${number}</td></tr>`);
-  await openPage(page, await device({ signedIn: true }), {
+  await openPage(page, await device({ testLibrary: true }), {
     css: "",
     body:
       `<table class="toc"><tr><th>CHAPTER</th><th class="page">PAGE</th></tr>${rows.join("")}</table>` +
@@ -115,7 +115,7 @@ test("a short word in a table cell does not break, and a wide table does not mak
 });
 
 test("a place before hidden text opens the page before it, and not the first page", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const lines = Array.from({ length: 200 }, (_, index) => `<p>Line ${index}. ${"Some words. ".repeat(12)}</p>`).join("");
   const hidden = `<div class="hidden">${"<p>Page list.</p>".repeat(100)}</div>`;
   const chapters = { "a.xhtml": { title: "a", body: lines + hidden } };

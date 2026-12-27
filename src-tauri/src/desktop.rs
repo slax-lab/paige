@@ -60,7 +60,7 @@ fn text() -> &'static Text {
     }
 }
 
-/// The setting "keep running after the window closes". It belongs to this computer, not to an account.
+/// The setting "keep running after the window closes". It belongs to this computer, not to the library.
 struct KeepRunning {
     on: AtomicBool,
     file: PathBuf,

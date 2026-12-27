@@ -7,8 +7,8 @@ use axum::response::{IntoResponse, Response};
 use tokio_stream::StreamExt;
 
 use super::*;
-use crate::account::open_for_test;
 use crate::book::tests::titled;
+use crate::devices::open_for_test;
 use crate::{Config, StandIns};
 
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1, 2, 3];
@@ -55,7 +55,6 @@ fn device(online: Option<&str>) -> Device {
     let dir = tempfile::tempdir().unwrap();
     let app = App::new(Config {
         data: dir.path().into(),
-        server: String::new(),
         device_name: "Test".into(),
         computer: true,
         key_store: false,

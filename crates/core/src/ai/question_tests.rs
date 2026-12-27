@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
-use crate::{AccountState, App, Config, StandIns, Store};
+use crate::{App, AppState, Config, StandIns, Store};
 
 /// A model that sends `half` at once and ` done` after `release`.
 #[derive(Clone)]
@@ -78,22 +78,18 @@ fn open(app: &App, directory: &std::path::Path) {
     app.open(state("test", name), Some(Arc::new(store)));
 }
 
-fn state(account_id: &str, device_id: &str) -> AccountState {
-    AccountState::SignedIn {
-        account_id: account_id.into(),
-        email: "test@example.com".into(),
+fn state(library_id: &str, device_id: &str) -> AppState {
+    AppState::Open {
+        library_id: library_id.into(),
         device_id: device_id.into(),
-        approved: true,
-        trial_left: 0,
         first_run: false,
-        offline: false,
+        removed: false,
     }
 }
 
 fn start(directory: &std::path::Path, name: &str) -> App {
     let app = App::new(Config {
         data: directory.join(name),
-        server: "http://127.0.0.1:9".into(),
         device_name: name.into(),
         computer: name != "phone",
         ..Default::default()
@@ -243,7 +239,7 @@ async fn a_restart_ends_an_open_question() {
     use_model(&app, &model).await;
     ask(&app).await;
     wait_text(&app).await;
-    app.open(AccountState::SignedOut, None);
+    app.open(AppState::Closed, None);
     model.stopped.acquire().await.unwrap().forget();
     open(&app, dir.path());
     let question = question(&app).await;
@@ -406,7 +402,7 @@ async fn a_computer_that_disappeared_does_not_keep_the_question() {
 }
 
 #[tokio::test]
-async fn another_account_does_not_get_the_answer() {
+async fn another_library_does_not_get_the_answer() {
     let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
     let app = start(dir.path(), "mac");
     use_model(&app, &model).await;

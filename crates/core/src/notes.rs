@@ -12,7 +12,7 @@ use crate::{App, Error, Place, Result, library};
 
 const MAX_NOTE: usize = 20_000;
 const MAX_TITLE: usize = 200;
-/// The local value with the texts of notes that are not saved yet. They stay in the database of the account,
+/// The local value with the texts of notes that are not saved yet. They stay in the database of the library,
 /// so the next user of the device cannot see them, and they do not sync.
 const DRAFTS: &str = "noteDrafts";
 
@@ -300,7 +300,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let app = App::new(Config {
             data: dir.path().into(),
-            server: "http://127.0.0.1:9".into(),
             device_name: "test".into(),
             computer: true,
             ..Default::default()

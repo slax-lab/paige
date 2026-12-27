@@ -1,7 +1,7 @@
 import { call } from "../api";
 import type { NoteDraft } from "../commands";
 
-/** Keeps the text of a note in the database of the account while the user writes. An old text never replaces a new one. */
+/** Keeps the text of a note in the database while the user writes. An old text never replaces a new one. */
 export class Drafts {
   private next?: NoteDraft;
   private running?: Promise<void>;

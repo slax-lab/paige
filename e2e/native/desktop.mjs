@@ -3,17 +3,17 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { sleep } from "./app.mjs";
-import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs";
+import { checkPlace, checkTables, closeBook, firstBook, read } from "./reading.mjs";
 import { checkShell } from "./shell.mjs";
 
 /**
  * `start(environment, files)` starts the app with files as arguments and returns the functions of webdriver.mjs or cdp.mjs.
  * `books` are the paths from books.mjs, and `work` is an empty directory.
  */
-export async function checkDesktop({ start, server, books, work, out }) {
+export async function checkDesktop({ start, books, work, out }) {
   const early = path.join(work, "early 书.epub");
   fs.writeFileSync(early, "early");
-  let app = await start({ PAIGE_DATA: path.join(work, "shell"), PAIGE_SIGNED_IN: "1" }, [early]);
+  let app = await start({ PAIGE_DATA: path.join(work, "shell"), PAIGE_TEST_LIBRARY: "1" }, [early]);
   const snapshot = (name) => app.snapshot(path.join(out, name));
   try {
     await checkShell(app);
@@ -34,12 +34,16 @@ export async function checkDesktop({ start, server, books, work, out }) {
     console.log("ok the setting to start at login");
     await app.quit();
 
-    const data = { PAIGE_DATA: path.join(work, "account") };
-    app = await start(data, [books.sample, books.tables]);
-    await app.wait(`!!document.querySelector(".account-card")`);
-    await snapshot("sign-in.png");
-    await signIn(app, server);
+    const data = { PAIGE_DATA: path.join(work, "data") };
+    app = await start(data, []);
+    await firstBook(app);
+    await snapshot("first-book.png");
     await closeBook(app);
+    await app.quit();
+
+    // Several files open no book.
+    app = await start(data, [books.sample, books.tables]);
+    await app.wait(`[...document.querySelectorAll(".library-book-open")].some((item) => item.textContent.includes("长表格"))`);
     const place = await read(app);
     await snapshot("reading.png");
     await app.quit();
