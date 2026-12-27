@@ -1076,3 +1076,114 @@ async fn a_silent_device_loses_its_connection_without_a_download() {
         .await
         .expect("the connection closes");
 }
+
+// ---- The network rests ----
+
+async fn screen(device: &Device, screen: &str) {
+    device.call("sync.screen", json!({ "screen": screen })).await.unwrap();
+}
+
+/// A new pair stays connected for some time. The hidden app ends that.
+async fn rest_on_paper(device: &Device) {
+    for name in ["hidden", "eink"] {
+        screen(device, name).await;
+        sleep(Duration::from_millis(500)).await;
+        until("the rest", || rests(device)).await;
+    }
+}
+
+/// The device has no connection, no open port and no work for the network.
+fn rests(device: &Device) -> bool {
+    engine(&device.app).is_none()
+}
+
+#[tokio::test]
+async fn a_hidden_phone_sends_its_last_place_and_then_closes_its_network() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    screen(&b, "hidden").await;
+    // The page saves the place at the same moment, so it can come after the command.
+    b.app.put("progress", "book", &json!(1)).unwrap();
+    until("the rest", || rests(&b)).await;
+    assert_eq!(a.app.store().unwrap().get("progress", "book").unwrap(), Some(json!(1)));
+    soon("the end of the connection", 5, || !connected(&a, &b)).await;
+
+    note(&a, "new", 1);
+    screen(&b, "normal").await;
+    sync(&b).await;
+    assert_eq!(b.notes(), ["new"]);
+    sleep(SHORT + Duration::from_secs(1)).await;
+    assert!(!rests(&b), "a normal screen keeps the connection");
+}
+
+#[tokio::test]
+async fn a_hidden_phone_wakes_up_to_send_what_is_new() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    rest_on_paper(&b).await;
+    b.app.put("progress", "book", &json!(1)).unwrap();
+    // The same thread runs the task that sees the write.
+    sleep(Duration::from_millis(100)).await;
+    screen(&b, "hidden").await;
+    let sent = || a.app.store().unwrap().get("progress", "book").unwrap() == Some(json!(1));
+    soon("the place", 5, sent).await;
+    until("the rest after it", || rests(&b)).await;
+    screen(&b, "eink").await;
+    until("the start", || !rests(&b)).await;
+    until("the next rest", || rests(&b)).await;
+    // Nothing is new, so the network stays closed.
+    screen(&b, "hidden").await;
+    sleep(Duration::from_millis(500)).await;
+    assert!(rests(&b));
+}
+
+#[tokio::test]
+async fn page_turns_on_electronic_paper_do_not_open_the_network() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    rest_on_paper(&b).await;
+    for page in 0..4 {
+        b.app.put("progress", "book", &json!(page)).unwrap();
+        b.app.put("highlight", "one", &json!(page)).unwrap();
+        sleep(Duration::from_millis(700)).await;
+        assert!(rests(&b));
+    }
+    // The user of the reader asks something, and a computer must see it now.
+    b.app.put("qa", "question", &json!(1)).unwrap();
+    let has = |kind: &str, id: &str| a.app.store().unwrap().is_known(kind, id).unwrap();
+    soon("the question and the place", 5, || {
+        has("qa", "question") && has("progress", "book")
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_question_on_electronic_paper_opens_the_network() {
+    let world = World::new();
+    let (_a, b) = pair(&world).await;
+    rest_on_paper(&b).await;
+    assert_eq!(computer_online(&b.app).await, Computer::NoSource("a".into()));
+}
+
+#[tokio::test]
+async fn a_download_ends_before_the_network_rests() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let (file, bytes) = add_book(&a, 30_000_000);
+    until("the record of the book", || {
+        b.app.store().unwrap().is_known("book", &file[..32]).unwrap()
+    })
+    .await;
+    screen(&b, "hidden").await;
+    until("the rest", || rests(&b)).await;
+    assert!(content(&b, &file) == Some(bytes), "the book is complete");
+}
+
+#[tokio::test]
+async fn a_computer_never_rests() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    screen(&a, "hidden").await;
+    sleep(SHORT + Duration::from_secs(1)).await;
+    assert!(!rests(&a) && connected(&a, &b));
+}

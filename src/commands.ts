@@ -596,6 +596,8 @@ export interface Commands {
   "sync.state": { args: None; result: SyncState };
   "sync.now": { args: None; result: SyncState };
   "sync.progress": { args: None; result: BookProgress };
+  /** What the user sees of the app. A phone closes its network while it is hidden, and electronic paper most of the time. */
+  "sync.screen": { args: { screen: "normal" | "eink" | "hidden" }; result: null };
 
   /** The log of this device, without user content. `agent` is the name of the browser engine. `about` comes before the lines in a shared file. */
   "log.read": { args: { agent: string }; result: { about: string; lines: string } };

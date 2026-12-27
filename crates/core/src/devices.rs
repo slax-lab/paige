@@ -62,6 +62,7 @@ pub struct Devices {
     session: Mutex<Option<Arc<Session>>>,
     started: AtomicBool,
     offer: Mutex<Option<pairing::Offer>>,
+    pub rest: sync::rest::Rest,
 }
 
 impl Devices {
@@ -156,6 +157,8 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         "state" => return reply(app.state()),
         "list" => {
             resume(&app).await?;
+            // The user wants to know who is online.
+            app.devices().rest.stay(sync::rest::LONG);
             return reply(list(&app)?);
         }
         "showCode" => return reply(pairing::show(&app).await?),
@@ -302,6 +305,7 @@ fn connect(app: &App, key: SecretKey) -> Result<Arc<Session>> {
     }
     let bound = app.bound();
     let own = own_info(app, &key);
+    app.devices().rest.stay(sync::rest::LONG);
     add(&bound, &own)?;
     let session = Arc::new(Session {
         devices: watch::channel(group(&*bound.store()?)?).0,
@@ -484,11 +488,8 @@ async fn remove(app: &App, id: &str) -> Result<()> {
     if id != session.key.public().to_string() {
         return refresh(&session);
     }
-    let engine = lock(&session.engine).clone();
-    if let Some(engine) = engine {
-        // A device that is off keeps this one in its list until the user removes it there.
-        let _ = tokio::time::timeout(LEAVE_LIMIT, engine.tell_all()).await;
-    }
+    // A device that is off keeps this one in its list until the user removes it there.
+    let _ = tokio::time::timeout(LEAVE_LIMIT, sync::tell_all(&session.app)).await;
     forget(app, false).await
 }
 
