@@ -3,31 +3,9 @@ import { call } from "../api";
 import type { Pack, Place } from "../commands";
 import type { Position } from "./engine";
 
-/** A longer time without a page turn is a break. */
-const MAX_PAUSE = 180;
-
 export const samePlace = (a: Place | undefined, b: Place) => a?.unit === b.unit && a.start === b.start;
 
-/** Counts the seconds between page turns while the window is visible. */
-export class ReadingTime {
-  private last = performance.now();
-  private seconds = 0;
-
-  tick(reading = true) {
-    const now = performance.now();
-    if (reading) this.seconds += Math.min(MAX_PAUSE, (now - this.last) / 1000);
-    this.last = now;
-  }
-
-  take(): number {
-    const whole = Math.floor(this.seconds);
-    this.seconds -= whole;
-    return whole;
-  }
-}
-
 interface Saver {
-  time: ReadingTime;
   /** Runs after each page turn. While it runs, the next turn belongs to the same quick series. */
   timer?: number;
   next?: { place: Place; progress: number };
@@ -44,7 +22,7 @@ interface Saver {
  */
 export function useSavePlace(bookId: string) {
   const state = useRef<Saver>(null);
-  state.current ??= { time: new ReadingTime(), sent: [] };
+  state.current ??= { sent: [] };
   const saver = state.current;
 
   const flush = () => {
@@ -52,7 +30,7 @@ export function useSavePlace(bookId: string) {
     if (!next) return;
     saver.next = undefined;
     saver.sent.push(next.place);
-    call("book.savePlace", { id: bookId, ...next, seconds: saver.time.take() }).then(
+    call("book.savePlace", { id: bookId, ...next }).then(
       () => saver.sent.splice(0, saver.sent.indexOf(next.place) - 1),
       // The next page turn saves again, so an error here needs no message.
       () => undefined,
@@ -61,7 +39,6 @@ export function useSavePlace(bookId: string) {
 
   useEffect(() => {
     const change = () => {
-      saver.time.tick(document.visibilityState === "hidden");
       if (document.visibilityState === "hidden") flush();
     };
     document.addEventListener("visibilitychange", change);
@@ -76,7 +53,6 @@ export function useSavePlace(bookId: string) {
   }, [bookId]);
 
   const save = (place: Place, progress: number) => {
-    saver.time.tick();
     saver.next = { place, progress };
     if (saver.timer === undefined) flush();
     clearTimeout(saver.timer);

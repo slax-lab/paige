@@ -6,6 +6,7 @@ import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
 import { Composer, findAnswering, isDaily, QuestionList } from "./Ask";
 import { Loaded } from "./parts";
+import { ReadingTime } from "./ReadingTime";
 import { texts } from "./text";
 
 const PAGE = 10;
@@ -28,6 +29,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
     ]);
     return { books: new Set(books.map(({ id }) => id)), titles, questions, daily };
   }, ["book", "deletedBook", "qa", "setting"], [text]);
+  const days = useData(() => call("reading.days"), ["readingDay"]);
   const history = useRef<HTMLElement>(null);
   const answering = findAnswering(page.data?.questions);
 
@@ -46,6 +48,9 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   return (
     <div className="learn">
       <h1 className="learn-hidden">{text.title}</h1>
+      {days.data && (
+        <ReadingTime days={days.data} titleOf={(bookId) => page.data?.titles.get(bookId) ?? text.deletedBook} />
+      )}
       <Loaded from={page}>
         {({ books, questions, daily }) => {
           const more = questions.length - limit;

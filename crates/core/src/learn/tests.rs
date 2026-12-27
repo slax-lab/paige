@@ -81,7 +81,7 @@ async fn the_first_start_opens_a_chapter_in_the_language_of_the_user() {
     assert_eq!(packs, ["test-boat", "test-snail"]);
     assert!(books[0]["ready"].as_bool().unwrap());
 
-    let place = json!({ "id": zh["bookId"], "place": zh["place"], "progress": 0.4, "seconds": 3 });
+    let place = json!({ "id": zh["bookId"], "place": zh["place"], "progress": 0.4 });
     app.call("book.savePlace", place).await.unwrap();
     assert_eq!(
         app.call("learn.start", json!({ "language": "zh" })).await.unwrap(),
@@ -96,7 +96,7 @@ async fn the_start_place_is_not_progress() {
     let start = app.call("learn.start", json!({ "language": "zh" })).await.unwrap();
     let id = start["bookId"].as_str().unwrap();
     let save = async |place: &Value| {
-        let args = json!({ "id": id, "place": place, "progress": 0.4, "seconds": 3 });
+        let args = json!({ "id": id, "place": place, "progress": 0.4 });
         app.call("book.savePlace", args).await.unwrap();
         let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
         (detail["place"]["start"].clone(), detail["book"]["progress"].clone())

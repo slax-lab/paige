@@ -232,7 +232,7 @@ async fn the_place_of_the_user_comes_first() {
     until("the first request", || model.asked() == 1).await;
     // The user goes to another chapter while the first part is in progress.
     let place = json!({ "unit": "3.xhtml", "start": 0, "end": 0, "quote": "" });
-    let args = json!({ "id": book, "place": place, "progress": 0.8, "seconds": 1 });
+    let args = json!({ "id": book, "place": place, "progress": 0.8 });
     call(&app, "book.savePlace", args).await;
     model.permits.add_permits(100);
     wait(&app, &book, "done").await;

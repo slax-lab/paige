@@ -16,7 +16,7 @@ test("the exercises of a chapter show the mistake, the correct answer and the re
   const here = await device({ testLibrary: true, packs });
   const { bookId, pack } = await start(here);
   const place = { unit: pack.chapters[0]?.units[0] ?? "", start: 0, end: 0, quote: "" };
-  await here.call("book.savePlace", { id: bookId, place, progress: 0, seconds: 1 });
+  await here.call("book.savePlace", { id: bookId, place, progress: 0 });
   await here.call("learn.readChapter", { bookId, chapterId: "text/c1-1.xhtml" });
   await page.goto(here.url);
   await page.getByText("蜗牛过桥").first().click();
@@ -127,7 +127,7 @@ test("the recap waits before a chapter, the ideas and the exercises wait after i
   const [chapter, after] = pack.chapters.slice(5, 7);
   if (!chapter || !after) throw new Error("the pack is too short");
   const place = { unit: chapter.units[0] ?? "", start: 0, end: 0, quote: "" };
-  await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
+  await here.call("book.savePlace", { id: bookId, place, progress: 0.1 });
   await page.goto(here.url);
   await page.getByText("呐喊").first().click();
   await expect(page.locator(".reader-head")).toHaveText(chapter.title);
@@ -190,7 +190,7 @@ for (const mode of ["paged", "scroll"]) {
     const chapter = pack.chapters[5];
     if (!chapter) throw new Error("the pack is too short");
     const place = { unit: chapter.units[0] ?? "", start: 500, end: 500, quote: "" };
-    await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
+    await here.call("book.savePlace", { id: bookId, place, progress: 0.1 });
     const now = Date.now();
     await page.clock.install({ time: now + 11 * HOUR });
     await page.addInitScript((value) => localStorage.setItem("reader", value), JSON.stringify({ mode }));
@@ -208,7 +208,7 @@ for (const mode of ["paged", "scroll"]) {
     await expect(line).toHaveCount(0);
 
     await page.clock.setSystemTime(now + 13 * HOUR);
-    await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 0 });
+    await here.call("book.savePlace", { id: bookId, place, progress: 0.1 });
     await open();
     await expect(line).toContainText(chapter.recap.slice(0, 8));
     await expect(page.locator(".learn-hint")).toHaveCount(0);
@@ -241,7 +241,7 @@ test("a book that stays open offers the recap after 12 hours, and the user can h
   const here = await device({ testLibrary: true, packs: "packs" });
   const { bookId, pack } = await start(here);
   const place = { unit: pack.chapters[5]?.units[0] ?? "", start: 500, end: 500, quote: "" };
-  await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
+  await here.call("book.savePlace", { id: bookId, place, progress: 0.1 });
   const now = Date.now();
   await page.clock.install({ time: now });
   await page.goto(here.url);
@@ -262,7 +262,7 @@ test("the exercises of a chapter with one page stay reachable on the next page",
   const [first, second] = pack.chapters;
   if (!first || !second) throw new Error("the pack is too short");
   const place = { unit: first.units[0] ?? "", start: 0, end: 0, quote: "" };
-  await here.call("book.savePlace", { id: bookId, place, progress: 0, seconds: 1 });
+  await here.call("book.savePlace", { id: bookId, place, progress: 0 });
   await page.goto(here.url);
   await page.getByText("蜗牛过桥").first().click();
   const foot = page.locator(".reader-foot");

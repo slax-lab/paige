@@ -777,7 +777,7 @@ for (const mode of ["paged", "scroll"]) {
     // The reader has the old place. Then the newer place of another device arrives, before the first page appears.
     const place = { unit: "a.xhtml", start: 700, end: 700, quote: "" };
     await page.route("**/core/call/book.unit", async (route) => {
-      await one.call("book.savePlace", { id, place, progress: 0.8, seconds: 1 });
+      await one.call("book.savePlace", { id, place, progress: 0.8 });
       await route.continue();
     });
     const saved = async () => (await one.call<{ place?: { start: number } }>("book.open", { id })).place?.start;

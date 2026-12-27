@@ -583,6 +583,162 @@ form.learn-form {
   }
 }
 
+/* ---- The reading time ---- */
+
+.learn-time {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--gap-3);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 672px;
+  margin-inline: auto;
+  text-align: start;
+}
+
+.learn-calendar {
+  display: flex;
+  gap: var(--gap-2);
+}
+
+.learn-weekdays,
+.learn-week {
+  display: grid;
+  flex: none;
+  grid-template-rows: 20px repeat(7, 16px);
+  gap: 4px;
+}
+
+/* The months are above the days. */
+.learn-weekdays {
+  grid-template-rows: repeat(7, 16px);
+  padding-top: 24px;
+}
+
+.learn-weekdays > span {
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.learn-weeks {
+  display: flex;
+  min-width: 0;
+  gap: 4px;
+  /* Space for the frame of the selected day. */
+  padding: 0 3px 6px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+
+.learn-week {
+  width: 16px;
+}
+
+/* A month is wider than its column. */
+.learn-month {
+  width: 0;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.learn-day {
+  --fill: 0%;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--moss) var(--fill), var(--sunken));
+}
+
+.learn-weeks .learn-day {
+  scroll-margin-inline: 4px;
+  cursor: pointer;
+}
+
+.learn-day[data-level="1"] {
+  --fill: 30%;
+}
+
+.learn-day[data-level="2"] {
+  --fill: 52%;
+}
+
+.learn-day[data-level="3"] {
+  --fill: 76%;
+}
+
+.learn-day[data-level="4"] {
+  --fill: 100%;
+}
+
+.learn-day[data-selected] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+/* Electronic paper has no colors, so the size of the black square shows the time. */
+:root[data-theme="eink"] .learn-day {
+  border: 1px solid var(--ink);
+  background: linear-gradient(var(--ink), var(--ink)) center / var(--fill) var(--fill) no-repeat;
+}
+
+.learn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-1) var(--gap-3);
+}
+
+.learn-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gap-1);
+}
+
+.learn-day-detail {
+  padding-top: var(--gap-3);
+  border-top: var(--border) solid var(--line);
+}
+
+.learn-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.learn-day-head > p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--gap-3);
+}
+
+/* The list keeps its place, so the dialog does not jump between two days. */
+.learn-day-detail > ul {
+  min-height: 52px;
+  margin: var(--gap-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.learn-day-detail li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-4);
+  padding: var(--gap-1) 0;
+}
+
+.learn-day-detail li > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.learn-day-detail li > :last-child {
+  flex: none;
+}
+
 /* ---- The AI settings ---- */
 
 .learn-ai form,

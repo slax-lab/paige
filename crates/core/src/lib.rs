@@ -13,6 +13,7 @@ mod log;
 mod notes;
 mod place;
 mod plugins;
+mod reading;
 mod secrets;
 mod sources;
 mod stand_ins;

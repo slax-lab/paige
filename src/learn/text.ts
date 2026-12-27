@@ -90,6 +90,24 @@ const zh = {
   more: (count: number) => `更早的 ${count} 条`,
   deletedBook: "已删除的书",
 
+  // The reading time
+  readingTime: "阅读时间",
+  timeToday: (time: string) => `今天 ${time}`,
+  timeWeek: (time: string) => `本周 ${time}`,
+  timeYear: (time: string) => `最近一年读了 ${time}`,
+  timeNone: "读书的时间会记在这里。只打开书、不翻页，不计时间。",
+  timeCalendar: "最近一年的阅读日历",
+  timeSteps: ["不到 15 分钟", "15–30 分钟", "30–60 分钟", "1 小时以上"],
+  dayBefore: "前一天",
+  dayAfter: "后一天",
+  closeCalendar: "关闭",
+  duration: (seconds: number) => {
+    const minutes = Math.floor(seconds / 60);
+    if (seconds > 0 && !minutes) return "不到 1 分钟";
+    const hours = Math.floor(minutes / 60);
+    return [hours && `${hours} 小时`, (minutes % 60 || !hours) && `${minutes % 60} 分钟`].filter(Boolean).join(" ");
+  },
+
   // The AI settings
   aiTitle: "AI",
   aiPhone: "手机的问题由你的电脑回答。请在电脑上打开小舒，并在那里选择 AI。",
@@ -246,6 +264,23 @@ const en: typeof zh = {
   close: "Stop here",
   more: (count) => `${count} earlier`,
   deletedBook: "Deleted book",
+
+  readingTime: "Reading time",
+  timeToday: (time) => `Today ${time}`,
+  timeWeek: (time) => `This week ${time}`,
+  timeYear: (time) => `${time} in the last year`,
+  timeNone: "Your reading time will show here. An open book without a page turn does not count.",
+  timeCalendar: "Reading calendar of the last year",
+  timeSteps: ["Under 15 min", "15–30 min", "30–60 min", "1 h or more"],
+  dayBefore: "Previous day",
+  dayAfter: "Next day",
+  closeCalendar: "Close",
+  duration: (seconds) => {
+    const minutes = Math.floor(seconds / 60);
+    if (seconds > 0 && !minutes) return "under 1 min";
+    const hours = Math.floor(minutes / 60);
+    return [hours && `${hours} h`, (minutes % 60 || !hours) && `${minutes % 60} min`].filter(Boolean).join(" ");
+  },
 
   aiTitle: "AI",
   aiPhone: "Your computer answers the questions from this phone. Open Paige on a computer and choose an AI there.",

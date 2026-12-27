@@ -342,6 +342,14 @@ export interface Pack {
   chapters: Chapter[];
 }
 
+export interface ReadingDay {
+  /** The local date of the user, such as `2026-01-31`. */
+  date: string;
+  seconds: number;
+  /** The longest time first. */
+  books: { bookId: string; seconds: number }[];
+}
+
 export interface BookLearning {
   bookId: string;
   chapters: {
@@ -465,8 +473,13 @@ export interface Commands {
   "book.open": { args: { id: string }; result: BookDetail };
   "book.unit": { args: { id: string; unit: string }; result: UnitContent };
   "book.search": { args: { id: string; query: string }; result: SearchHit[] };
-  /** `progress` is from 0 to 1. `seconds` is the reading time since the last call. */
-  "book.savePlace": { args: { id: string; place: Place; progress: number; seconds: number }; result: null };
+  /** `progress` is from 0 to 1. */
+  "book.savePlace": { args: { id: string; place: Place; progress: number }; result: null };
+
+  /** Adds reading time to a day of the user, such as `2026-01-31`. */
+  "reading.add": { args: { date: string; bookId: string; seconds: number }; result: null };
+  /** The days with reading time on all devices, the oldest first. */
+  "reading.days": { args: None; result: ReadingDay[] };
 
   "notes.list": { args: { bookId?: string }; result: { highlights: Highlight[]; bookmarks: Bookmark[] } };
   "notes.saveHighlight": { args: { id?: string; bookId: string; place: Place; color: HighlightColor; note: string }; result: Highlight };
