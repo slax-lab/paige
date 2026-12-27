@@ -235,6 +235,11 @@ test("searches and selects books, the last read one first", async ({ page, devic
   // The selection ends, and the pinned books keep their order.
   await expect(page.getByText("已选 2 本")).toHaveCount(0);
   await expect(books(page)).toHaveText(["边城", "呐喊", "Alice"]);
+  // A pinned book that the user reads moves to the front.
+  await card(page, "呐喊").click();
+  await expect(page.locator(".reader")).toBeVisible();
+  await page.goto(phone.url);
+  await expect(books(page)).toHaveText(["呐喊", "边城", "Alice"]);
   await page.getByRole("button", { name: "选择", exact: true }).click();
   await card(page, "边城").click();
   await page.getByRole("button", { name: "取消置顶" }).click();
@@ -406,22 +411,24 @@ test("pins at most five books to the front of the shelf", async ({ page, device 
   await change("书6", "取消");
   await expect(dialog).toHaveCount(0);
   await expect(marks).toHaveCount(0);
-  for (const title of ["书6", "书5", "书4", "书3", "书2"]) {
+  for (const [index, title] of ["书6", "书5", "书4", "书3", "书2"].entries()) {
     await change(title, "保存");
     await expect(dialog).toHaveCount(0);
-    await expect(books(page).first()).toHaveText(title);
+    await expect(marks).toHaveCount(index + 1);
+    // The newest pin is not first, because the other pinned books are more recent.
+    await expect(books(page).first()).toHaveText("书6");
   }
-  await expect(marks).toHaveCount(5);
 
   await change("书1", "保存");
   await expect(dialog.getByRole("alert")).toHaveText("已经置顶 5 本书。请先取消一本的置顶。");
   await dialog.getByRole("button", { name: "取消" }).click();
-  await expect(books(page)).toHaveText(["书2", "书3", "书4", "书5", "书6", "书1"]);
+  await expect(books(page)).toHaveText(["书6", "书5", "书4", "书3", "书2", "书1"]);
 
   await change("书2", "保存");
-  await expect(books(page)).toHaveText(["书3", "书4", "书5", "书6", "书2", "书1"]);
+  await expect(marks).toHaveCount(4);
+  await expect(books(page)).toHaveText(["书6", "书5", "书4", "书3", "书2", "书1"]);
   await change("书1", "保存");
-  await expect(books(page).first()).toHaveText("书1");
+  await expect(books(page)).toHaveText(["书6", "书5", "书4", "书3", "书1", "书2"]);
   await expect(marks).toHaveCount(5);
 });
 
