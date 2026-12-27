@@ -108,6 +108,8 @@ jobs:
       - run: cargo build -p paige-server
       - run: packaging/linux.sh
       - run: e2e/native/linux.sh deb
+      - run: e2e/native/host.sh
+        if: ${{ !cancelled() }}
       - run: e2e/native/linux.sh appimage
         # Also after a fault of the .deb, because a run is slow.
         if: ${{ !cancelled() }}

@@ -173,6 +173,9 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
         // Tests must not touch the key store of the user. Only the check of the key store sets the variable.
         key_store: test_data().is_none() || std::env::var_os("PAIGE_KEY_STORE").is_some(),
     };
+    // `paige-host` can use the same data directory if the user sets it.
+    #[cfg(desktop)]
+    handle.manage(paige_core::lock_data(&config.data)?);
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
     app.log().catch_panics();

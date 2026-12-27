@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the .deb, the .rpm and the AppImage for Linux x86_64 in Docker.
+# Builds the .deb, the .rpm, the AppImage and paige-host for Linux x86_64 in Docker.
 # Usage: packaging/linux.sh. PAIGE_SERVER sets the address of the account server.
 # The Docker volumes paige-linux-* keep the build cache.
 set -euo pipefail
@@ -19,6 +19,9 @@ git ls-files -z --cached --others --exclude-standard | COPYFILE_DISABLE=1 tar --
       tar -xf -
       npm ci --no-audit --no-fund
       npx tauri build --no-bundle --target "$1" </dev/null
+      cargo build --release -p paige-host --target "$1" </dev/null
+      # The program uses only parts that the app has too, so the list of the app covers it.
+      node -e "import(\"./scripts/licences.mjs\").then(({ collect }) => console.log(JSON.stringify(collect(), null, 2)))" >"target/$1/release/licences.json"
     ' _ $target
 
 docker run --rm -v paige-linux-work:/work -v paige-linux-tools:/root/.cache \
@@ -33,5 +36,7 @@ docker run --rm -v paige-linux-work:/work -v paige-linux-tools:/root/.cache \
       npx tauri bundle --bundles appimage --target "$1"
     }
     cp target/$1/release/bundle/deb/*.deb target/$1/release/bundle/rpm/*.rpm target/$1/release/bundle/appimage/*.AppImage /out/
+    version=$(node -p "require(\"./package.json\").version")
+    tar -czf "/out/paige-host_${version}_linux_x86_64.tar.gz" --owner=0 --group=0 -C "target/$1/release" paige-host licences.json
   ' _ $target
 ls -lh "$out"

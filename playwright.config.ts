@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// `npm run build` and `cargo build -p paige-dev -p paige-server` must run first.
+// `npm run build` and `cargo build -p paige-dev -p paige-host -p paige-server` must run first.
 export default defineConfig({
   testDir: "e2e",
   timeout: 30_000,

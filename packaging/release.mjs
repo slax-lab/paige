@@ -54,8 +54,8 @@ function release(from) {
       .map((entry) => [entry.name, path.join(entry.parentPath, entry.name)]),
   );
   const targets = packages(version);
-  // People use the disk image for the first installation on macOS.
-  const names = new Set([...Object.values(targets), `Paige_${version}_universal.dmg`]);
+  // People use the disk image for the first installation on macOS. They install and update paige-host themselves.
+  const names = new Set([...Object.values(targets), `Paige_${version}_universal.dmg`, `paige-host_${version}_linux_x86_64.tar.gz`]);
   const missing = [...names].filter((name) => !found.has(name));
   if (missing.length > 0) throw new Error(`These packages are missing: ${missing.join(", ")}`);
 

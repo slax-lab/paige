@@ -3996,6 +3996,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "paige-host"
+version = "0.1.0"
+dependencies = [
+ "gethostname",
+ "paige-core",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "paige-server"
 version = "0.1.0"
 dependencies = [

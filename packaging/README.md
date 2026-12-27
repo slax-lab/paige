@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | macOS | `packaging/macos.sh` | `.app` 和 `.dmg`，支持 Apple 芯片和 Intel | macOS 12 |
 | Windows | `packaging/windows.sh` | x64 安装程序 | Windows 10 |
-| Linux | `packaging/linux.sh` | x86_64 的 `.deb`、`.rpm` 和 AppImage | glibc 2.35，例如 Ubuntu 22.04 |
+| Linux | `packaging/linux.sh` | x86_64 的 `.deb`、`.rpm`、AppImage 和 `paige-host` | glibc 2.35，例如 Ubuntu 22.04 |
 | NixOS | `nix run .` | Nix flake | nixos-unstable |
 | 安卓 | `packaging/android.sh` | arm64 和 armv7 通用的 APK | 安卓 7，WebView 105 |
 | iOS | `packaging/ios.sh` | 模拟器用的 `.app` | iOS 16 |
@@ -51,6 +51,41 @@ macOS 按证书识别应用。使用同一个证书时，更新后的小舒可�
 窗口空白时，先用 `WEBKIT_DISABLE_DMABUF_RENDERER=1 paige` 启动。
 
 不要在 Fedora 上使用 AppImage。在容器里的 Fedora 45 上，它能启动，但两次都没有正常退出，原因没有找到。
+
+## Linux 的 server 模式
+
+`paige-host` 是没有窗口的小舒，适合一直开着的 Linux 电脑。电脑重启后，它不需要登录就会运行。它需要 systemd 和 glibc 2.35。
+
+1. 解压到当前用户的目录：
+
+       mkdir -p ~/.local/bin
+       tar -xzf paige-host_0.1.0_linux_x86_64.tar.gz -C ~/.local/bin paige-host
+
+2. 登录账号。验证码发到邮箱：
+
+       ~/.local/bin/paige-host sign-in you@example.com
+
+   账号里已有电脑时，终端显示核对码。在那台电脑上批准它。
+
+3. 选择 AI。使用 `claude` 或 `codex` 时，先用同一个用户安装并登录这个程序：
+
+       ~/.local/bin/paige-host ai claude
+
+4. 让它随电脑启动：
+
+       ~/.local/bin/paige-host install
+
+   终端提示运行 `sudo loginctl enable-linger "$USER"` 时，运行它。否则服务只在用户登录后启动。
+
+用 `paige-host status` 查看状态，用 `paige-host help` 查看全部命令。
+
+更新时，先下载新版本，再运行第 1 步的解压命令和 `paige-host install`。它不会自动更新。各设备的版本不同时，同步可能停止。
+
+- 磁盘加密并且开机要输入密码时，输入密码以后服务才会启动。
+- 电脑睡眠时，它不能回答问题。
+- 登录信息和 API 密钥存在 `~/.local/share/paige-host`，没有加密，只有当前用户能读取。备份时注意保护这个目录。
+
+`e2e/native/host.sh` 在带有 systemd 的容器里检查安装、崩溃和重启。
 
 ## NixOS
 
