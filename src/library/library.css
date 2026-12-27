@@ -875,8 +875,9 @@
 
 @media (max-width: 719px) {
   .library-grid {
-    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
-    gap: var(--gap-4);
+    /* At least three books in a row. A narrow phone makes the covers smaller, not the row shorter. */
+    grid-template-columns: repeat(auto-fill, minmax(min(116px, (100% - 2 * var(--gap-4)) / 3), 1fr));
+    gap: var(--gap-5) var(--gap-4);
   }
 
   .library-tools:has(select) input,
