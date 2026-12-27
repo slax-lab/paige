@@ -15,7 +15,6 @@ test("an open book goes to the newer place of another device until the user move
       id,
       place: { unit: "a.xhtml", start, end: start, quote: "" },
       progress: start / 3400,
-      seconds: 1,
     });
   const saved = async (on: typeof phone) => (await on.call<{ place?: { start: number } }>("book.open", { id })).place?.start;
 
@@ -61,7 +60,7 @@ async function readOnTwo(page: Page, device: (options?: { phone?: boolean }) => 
     head: page.locator(".reader-head"),
     offer: page.locator(".reader-elsewhere"),
     read: (unit: string, start: number, progress: number) =>
-      computer.call("book.savePlace", { id, place: { unit, start, end: start, quote: "" }, progress, seconds: 1 }),
+      computer.call("book.savePlace", { id, place: { unit, start, end: start, quote: "" }, progress }),
     saved: async (on: Device) => (await on.call<{ place?: { unit: string; start: number } }>("book.open", { id })).place,
   };
 }
@@ -147,7 +146,7 @@ test("reading another book on another device brings no offer", async ({ page, de
   await page.keyboard.press("PageDown");
   await expect.poll(() => stopped).toBe(2);
   const place = { unit: "1.xhtml", start: 500, end: 500, quote: "" };
-  await computer.call("book.savePlace", { id: other, place, progress: 0.4, seconds: 1 });
+  await computer.call("book.savePlace", { id: other, place, progress: 0.4 });
   type Shelf = { id: string; progress: number }[];
   await eventually(async () => (await phone.call<Shelf>("library.list")).find(({ id }) => id === other)?.progress).toBe(0.4);
   await page.waitForTimeout(500);

@@ -20,7 +20,7 @@ pub use import::{import, import_default};
 pub const ONLINE_COVER: &str = "paige-cover/";
 
 /// The records that belong to one book. `data.bookId` names the book.
-const PARTS: [&str; 7] = [
+const PARTS: [&str; 8] = [
     "highlight",
     "bookmark",
     "qa",
@@ -28,6 +28,7 @@ const PARTS: [&str; 7] = [
     "review",
     "chapter",
     "translationPart",
+    crate::reading::KIND,
 ];
 
 /// The records with the ID of the book.

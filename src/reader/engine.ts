@@ -559,6 +559,11 @@ export class Engine {
     return view?.map.place(view.unit, start, end);
   }
 
+  /** The text of the page on the screen. */
+  pageText({ start, end }: Pick<Position, "start" | "end">): string {
+    return this.views.get(this.index)?.map.text.slice(start, end) ?? "";
+  }
+
   /** The box of the first character of a place, if it is on the page. */
   boxOf(place: Place): DOMRect | undefined {
     const view = this.views.get(this.indexOf(place.unit));

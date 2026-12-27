@@ -11,8 +11,8 @@ use tokio::task::JoinHandle;
 use crate::devices::AppState;
 use crate::store::now_ms;
 use crate::{
-    Error, Log, Record, Result, StandIns, Store, ai, book, devices, dictionary, learn, library, log, notes, sources,
-    sync, translation,
+    Error, Log, Record, Result, StandIns, Store, ai, book, devices, dictionary, learn, library, log, notes, reading,
+    sources, sync, translation,
 };
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
@@ -139,6 +139,7 @@ impl App {
             "learn" => learn::call(app, action, args).await,
             "library" => library::call(app, action, args).await,
             "notes" => notes::call(app, action, args).await,
+            "reading" => reading::call(app, action, args).await,
             "sources" => sources::call(app, action, args).await,
             "sync" => sync::call(app, action, args).await,
             "translation" => translation::call(app, action, args).await,

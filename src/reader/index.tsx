@@ -26,6 +26,7 @@ import {
 } from "./panels";
 import { type Anchor, anchorAt, ExternalLink, Footnote, ImageZoom, NoteEditor, Popover, SelectionMenu, singleWord } from "./popups";
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
+import { useReadingTime } from "./time";
 import "./reader.css";
 import { changeSettings, useSettings } from "./settings";
 import { texts } from "./text";
@@ -180,6 +181,7 @@ function OpenBook(props: {
   /** The chapter panel shows this unit and not the current one. */
   const [reviewed, setReviewed] = useState<string>();
   const { save, isOwn } = useSavePlace(bookId);
+  const time = useReadingTime(bookId);
   /** The newer place of another device, and the pages that the user turned since it arrived. */
   const [elsewhere, setElsewhere] = useState<{ place: Place; progress: number; turns: number }>();
   const { returned, reading, close: closeReturn } = useReturn(detail.book.openedAt);
@@ -246,7 +248,11 @@ function OpenBook(props: {
     // In scroll mode, a jump also ends with a scroll event. The text did not move then, so it is no turn.
     const turnedPage = next.reason === "turn" && (next.index !== before?.index || next.page !== before.page);
     const turned = turnedPage || (next.reason === "turn" && next.start !== before?.start);
-    if (turned || next.reason === "jump") touched.current = true;
+    if (turned || next.reason === "jump") {
+      touched.current = true;
+      time.read();
+    }
+    time.show(engine.current?.pageText(next) ?? "");
     setPosition(next);
     if (next.reason !== "layout") {
       setUntranslated(false);
@@ -767,6 +773,9 @@ function OpenBook(props: {
 
   // The menu follows the selected text when the text scrolls or the window changes.
   const hasSelection = popup?.type === "selection";
+  useEffect(() => {
+    if (hasSelection) time.read();
+  }, [hasSelection]);
   useEffect(() => {
     const element = host.current;
     if (!element || !hasSelection) return;

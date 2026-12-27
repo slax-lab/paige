@@ -90,7 +90,7 @@ test("three devices share highlights, notes and the reading place", async ({ pag
   await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
 
   // The place that the user reached on the tablet opens on the phone.
-  await tablet.call("book.savePlace", { id, place: { unit: "text/two.xhtml", start: 0, end: 1, quote: "" }, progress: 0.5, seconds: 60 });
+  await tablet.call("book.savePlace", { id, place: { unit: "text/two.xhtml", start: 0, end: 1, quote: "" }, progress: 0.5 });
   await phonePage.goto(phone.url);
   await eventually(async () => (await list(phone))[0].progress).toBe(0.5);
   await phonePage.locator(".library-book-open").click();

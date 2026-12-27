@@ -121,7 +121,7 @@ test("a place before hidden text opens the page before it, and not the first pag
   const chapters = { "a.xhtml": { title: "a", body: lines + hidden } };
   const id = await importBook(one, epub({ title: "Real book", language: "en", css: ".hidden { display: none }", chapters }));
   const { length } = (await one.call<{ units: { length: number }[] }>("book.open", { id })).units[0] as { length: number };
-  await one.call("book.savePlace", { id, place: { unit: "a.xhtml", start: length - 5, end: length - 5, quote: "" }, progress: 0.99, seconds: 0 });
+  await one.call("book.savePlace", { id, place: { unit: "a.xhtml", start: length - 5, end: length - 5, quote: "" }, progress: 0.99 });
   await page.goto(one.url);
   await page.getByText("Real book").first().click();
   await expect(page.locator(".reader-foot")).toContainText(/第 (\d+) \/ \1 页/);

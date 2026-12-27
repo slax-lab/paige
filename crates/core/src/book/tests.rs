@@ -713,7 +713,8 @@ async fn saves_the_place_and_finds_it_again() {
     let (_dir, app) = app();
     let id = import(&app, normal()).await;
     let place = json!({ "unit": "text/c.xhtml", "start": 3, "end": 3, "quote": "second" });
-    let args = json!({ "id": id, "place": place, "progress": 1.5, "seconds": 20.7 });
+    app.put("progress", &id, &json!({ "seconds": 40 })).unwrap();
+    let args = json!({ "id": id, "place": place, "progress": 1.5 });
     app.call("book.savePlace", args.clone()).await.unwrap();
     app.call("book.savePlace", args).await.unwrap();
     let detail = app.call("book.open", json!({ "id": id })).await.unwrap();
@@ -723,7 +724,7 @@ async fn saves_the_place_and_finds_it_again() {
     );
     assert_eq!(detail["book"]["progress"], 1.0);
     let saved: Progress = app.store().unwrap().get("progress", &id).unwrap().unwrap();
-    assert_eq!(saved.seconds, 40);
+    assert_eq!(saved.seconds, 40, "the time of an older version stays");
 }
 
 #[tokio::test]

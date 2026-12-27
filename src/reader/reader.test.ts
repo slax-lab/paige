@@ -4,7 +4,7 @@ import type { Position } from "./engine";
 import { footnote, isNoteLink } from "./footnotes";
 import { currentEntry, flatten } from "./panels";
 import { singleWord } from "./popups";
-import { ChapterEnds, ReadingTime } from "./progress";
+import { ChapterEnds } from "./progress";
 import { readSettings } from "./settings";
 import { locate, TextMap } from "./textMap";
 import { nearLine, offsetAt, settled, wordAt } from "./touchSelection";
@@ -233,20 +233,6 @@ test("finds the entry of the contents for a position", () => {
   const title = (index: number, offset: number) =>
     entries[currentEntry(entries, { units } as Parameters<typeof currentEntry>[1], index, offset)]?.title;
   expect([title(0, 0), title(1, 49), title(1, 50), title(3, 9)]).toEqual([undefined, "One", "Two", "Three"]);
-});
-
-test("a long pause is not reading time", () => {
-  vi.useFakeTimers({ toFake: ["performance"] });
-  const time = new ReadingTime();
-  vi.advanceTimersByTime(20_500);
-  time.tick();
-  vi.advanceTimersByTime(3_600_000);
-  time.tick();
-  expect(time.take()).toBe(200);
-  vi.advanceTimersByTime(60_000);
-  time.tick(false);
-  expect(time.take()).toBe(0);
-  vi.useRealTimers();
 });
 
 const requests: string[] = [];

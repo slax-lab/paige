@@ -12,6 +12,7 @@ mod lock;
 mod log;
 mod notes;
 mod place;
+mod reading;
 mod secrets;
 mod sources;
 mod stand_ins;

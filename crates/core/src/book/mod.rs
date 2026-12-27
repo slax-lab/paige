@@ -59,7 +59,7 @@ pub struct Progress {
     pub place: Option<Place>,
     /// From 0 to 1.
     pub progress: f64,
-    /// The reading time.
+    /// The reading time that older versions counted. It has no dates, so the new time goes to `readingDay`.
     pub seconds: u64,
     /// The time of the last reading.
     pub opened_at: u64,
@@ -119,7 +119,6 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         id: String,
         place: Place,
         progress: f64,
-        seconds: f64,
     }
 
     match action {
@@ -158,9 +157,8 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
                 id,
                 mut place,
                 progress,
-                seconds,
             } = args(value)?;
-            if !progress.is_finite() || !seconds.is_finite() {
+            if !progress.is_finite() {
                 return Err(Error::new("badRequest", "progress is not a number"));
             }
             place.quote = place.quote.chars().take(MAX_QUOTE).collect();
@@ -173,7 +171,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let new = Progress {
                 place: Some(place),
                 progress: if unread { 0.0 } else { progress.clamp(0.0, 1.0) },
-                seconds: old.seconds + seconds.clamp(0.0, 3600.0) as u64,
+                seconds: old.seconds,
                 opened_at: now_ms(),
             };
             app.put("progress", &id, &new)?;
