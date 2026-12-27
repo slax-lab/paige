@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReadingDay } from "../commands";
+import { call } from "../api";
+import type { Question, ReadingDay } from "../commands";
 import { Dialog } from "../ui/Dialog";
 import { useLanguage, useText } from "../ui/text";
+import type { OpenBook } from "../ui/types";
+import { useData } from "../ui/useData";
+import { isDaily, QuestionList } from "./Ask";
 import { dayOf } from "./daily";
+import { byDay, isNoted } from "./dayLog";
+import { Loaded } from "./parts";
 import { texts } from "./text";
 
 const WEEKS = 53;
@@ -31,8 +37,18 @@ export function level(seconds: number): number {
   return seconds > 0 ? STEPS.filter((minutes) => seconds >= minutes * 60).length : 0;
 }
 
+interface Records {
+  days: ReadingDay[];
+  questions: Question[];
+  titleOf: (bookId: string) => string;
+  /** `false` if the book is deleted. */
+  canOpen: (bookId: string) => boolean;
+  onOpen: OpenBook;
+}
+
 /** The time of today and of this week in one line. It opens the calendar. */
-export function ReadingTime({ days, titleOf }: { days: ReadingDay[]; titleOf: (bookId: string) => string }) {
+export function ReadingTime(props: Records) {
+  const { days } = props;
   const text = useText(texts);
   const [open, setOpen] = useState(false);
   const today = dayOf(Date.now());
@@ -50,17 +66,19 @@ export function ReadingTime({ days, titleOf }: { days: ReadingDay[]; titleOf: (b
             .join(" · ")}
         </span>
       </button>
-      {open && <Calendar days={days} today={today} titleOf={titleOf} onClose={() => setOpen(false)} />}
+      {open && <Calendar {...props} today={today} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function Calendar(props: { days: ReadingDay[]; today: string; titleOf: (bookId: string) => string; onClose: () => void }) {
-  const { days, today } = props;
+function Calendar(props: Records & { today: string; onClose: () => void }) {
+  const { days, today, questions } = props;
   const text = useText(texts);
   const locale = useLanguage() === "zh" ? "zh-CN" : "en";
   const [selected, setSelected] = useState(today);
   const scroller = useRef<HTMLDivElement>(null);
+  const notes = useData(() => call("notes.list", {}), ["highlight"]);
+  const records = useMemo(() => byDay(notes.data?.highlights ?? [], questions), [notes.data, questions]);
   const byDate = useMemo(() => new Map(days.map((day) => [day.date, day])), [days]);
   const weeks = useMemo(() => {
     const first = moveDay(weekStart(today), -7 * (WEEKS - 1));
@@ -72,6 +90,7 @@ function Calendar(props: { days: ReadingDay[]; today: string; titleOf: (bookId: 
   const first = weeks[0]?.[0] ?? today;
   const year = days.reduce((sum, { date, seconds }) => (date >= first && date <= today ? sum + seconds : sum), 0);
   const day = byDate.get(selected);
+  const record = records.get(selected);
 
   // The newest week is at the right end, and the arrows can select a day that is not visible.
   // This is no layout effect, because the dialog opens in an effect of its own. Before that, nothing can scroll.
@@ -79,6 +98,8 @@ function Calendar(props: { days: ReadingDay[]; today: string; titleOf: (bookId: 
     scroller.current?.querySelector("[data-selected]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [selected]);
 
+  const time = (createdAt: number) =>
+    new Date(createdAt).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
   const month = (date: string) => noon(date).toLocaleDateString(locale, { month: "short" });
   return (
     <Dialog title={text.readingTime} onClose={props.onClose}>
@@ -115,6 +136,7 @@ function Calendar(props: { days: ReadingDay[]; today: string; titleOf: (bookId: 
                       className="learn-day"
                       data-date={date}
                       data-level={level(byDate.get(date)?.seconds ?? 0)}
+                      data-noted={(!byDate.get(date)?.seconds && isNoted(records.get(date))) || undefined}
                       data-selected={date === selected || undefined}
                     />
                   ) : (
@@ -133,6 +155,10 @@ function Calendar(props: { days: ReadingDay[]; today: string; titleOf: (bookId: 
             {text.timeSteps[index]}
           </span>
         ))}
+        <span>
+          <span className="learn-day" data-noted />
+          {text.dayNoted}
+        </span>
       </p>
       <section className="learn-day-detail">
         <div className="learn-day-head">
@@ -167,10 +193,59 @@ function Calendar(props: { days: ReadingDay[]; today: string; titleOf: (bookId: 
             </li>
           ))}
         </ul>
+        <Loaded from={notes}>
+          {() =>
+            record?.highlights.length ? (
+              <section aria-label={text.dayNotes}>
+                <h3>{text.dayNotes}</h3>
+                <ul className="learn-day-notes">
+                  {record.highlights.map(({ id, bookId, place, note, createdAt }) => (
+                    <li key={id}>
+                      <p className="small muted">
+                        {time(createdAt)} · {props.titleOf(bookId)}
+                      </p>
+                      {props.canOpen(bookId) ? (
+                        <button
+                          type="button"
+                          className="learn-quote"
+                          title={text.goTo}
+                          onClick={() => props.onOpen(bookId, place)}
+                        >
+                          {place.quote}
+                        </button>
+                      ) : (
+                        <blockquote className="learn-quote">{place.quote}</blockquote>
+                      )}
+                      {note && <p className="learn-day-note">{note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null
+          }
+        </Loaded>
+        {record && record.questions.length > 0 && (
+          <section aria-label={text.dayTalk}>
+            <h3>{text.dayTalk}</h3>
+            <QuestionList
+              questions={record.questions}
+              // The message of a day can have a time on another day.
+              heading={(question) =>
+                isDaily(question)
+                  ? undefined
+                  : [time(question.createdAt), question.bookId && props.titleOf(question.bookId)].filter(Boolean).join(" · ")
+              }
+              canGoTo={(question) => props.canOpen(question.bookId)}
+              onGoTo={(question) => props.onOpen(question.bookId, question.place)}
+            />
+          </section>
+        )}
       </section>
-      <button type="button" onClick={props.onClose}>
-        {text.closeCalendar}
-      </button>
+      <div className="learn-calendar-foot">
+        <button type="button" onClick={props.onClose}>
+          {text.closeCalendar}
+        </button>
+      </div>
     </Dialog>
   );
 }

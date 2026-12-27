@@ -48,8 +48,14 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   return (
     <div className="learn">
       <h1 className="learn-hidden">{text.title}</h1>
-      {days.data && (
-        <ReadingTime days={days.data} titleOf={(bookId) => page.data?.titles.get(bookId) ?? text.deletedBook} />
+      {days.data && page.data && (
+        <ReadingTime
+          days={days.data}
+          questions={page.data.questions}
+          titleOf={(bookId) => page.data?.titles.get(bookId) ?? text.deletedBook}
+          canOpen={(bookId) => page.data?.books.has(bookId) ?? false}
+          onOpen={onOpen}
+        />
       )}
       <Loaded from={page}>
         {({ books, questions, daily }) => {
