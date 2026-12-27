@@ -41,7 +41,7 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
   const catalogs = sources.data ?? [];
   const search = step && "query" in step ? step.query : undefined;
   const lists: { title: string; request: Request }[] = !step
-    ? [{ title: text.popular, request: { sourceId: gutenberg } }]
+    ? []
     : "request" in step
       ? [step]
       : [
@@ -109,7 +109,7 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
           onFolder={(item) => openFolder(item.title, request.sourceId, item.catalogUrl)}
         />
       ))}
-      {shown.every(isEmpty) && <p className="library-wait muted">{search === undefined ? text.catalogEmpty : text.findEmpty}</p>}
+      {step && shown.every(isEmpty) && <p className="library-wait muted">{search === undefined ? text.catalogEmpty : text.findEmpty}</p>}
     </>
   );
 }
