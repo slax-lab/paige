@@ -1,5 +1,7 @@
 //! The app shell: windows, files, links and the connection between the interface and the core.
 
+#[cfg(target_os = "ios")]
+mod background;
 #[cfg(desktop)]
 mod desktop;
 #[cfg(feature = "e2e")]
@@ -187,6 +189,10 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
         }
     }
     handle.manage(app.clone());
+    #[cfg(target_os = "android")]
+    let _ = ANDROID_APP.set(app.clone());
+    #[cfg(target_os = "ios")]
+    background::watch(handle, &app);
     handle
         .state::<files::Opened>()
         .set_inbox(handle.path().app_cache_dir()?.join("opened"));
@@ -235,6 +241,28 @@ extern "system" fn Java_com_slax_paige_MainActivity_startTls<'local>(
 ) {
     env.with_env(|env| rustls_platform_verifier::android::init_with_env(env, context))
         .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+/// The calls of the activity have no handle of Tauri.
+#[cfg(target_os = "android")]
+static ANDROID_APP: std::sync::OnceLock<App> = std::sync::OnceLock::new();
+
+/// `MainActivity` calls this in `onStart` and `onStop`. Tauri reports only `onPause`, which also comes while the app is
+/// still visible, for example next to another app. The first `onStart` can come before the core, which starts in the
+/// foreground.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_slax_paige_MainActivity_setForeground<'local>(
+    _env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+    foreground: jni::sys::jboolean,
+) {
+    if let Some(app) = ANDROID_APP.get() {
+        // The activity calls this on its own thread, and the last exchange needs the runtime.
+        let runtime = tauri::async_runtime::handle();
+        let _runtime = runtime.inner().enter();
+        app.set_foreground(foreground);
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

@@ -248,6 +248,20 @@ impl App {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(stand_ins);
     }
 
+    /// The shell of a phone calls this in the runtime. The sync closes its network in the background. See `sync::rest`.
+    pub fn set_foreground(&self, is_foreground: bool) {
+        let place = if is_foreground { "foreground" } else { "background" };
+        self.log().info(&format!("app in the {place}"));
+        sync::set_background(self, !is_foreground);
+    }
+
+    /// Waits until the network is closed or the app is in the foreground again. The shell keeps an iOS app awake until then.
+    pub async fn background_work(&self) {
+        if devices::session_of(self).is_some() {
+            self.devices().rest.until_closed().await;
+        }
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.inner.events.subscribe()
     }

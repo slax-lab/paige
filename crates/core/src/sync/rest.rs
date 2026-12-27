@@ -32,7 +32,12 @@ pub enum Screen {
 
 #[derive(Default)]
 struct State {
+    /// `Hidden` while the app is in the background. Otherwise the same as `shown`.
     screen: Screen,
+    /// The last report of the interface.
+    shown: Screen,
+    /// The last report of the system. The interface can report the same change later.
+    is_background: bool,
     /// The network stays open until this time.
     until: Option<Instant>,
     /// The work that needs the network now.
@@ -42,6 +47,8 @@ struct State {
     /// The next regular exchange of electronic paper.
     next: Option<Instant>,
     is_open: bool,
+    /// `true` from the start of the network until its connections are closed.
+    is_running: bool,
 }
 
 impl State {
@@ -75,13 +82,39 @@ impl Drop for Hold {
     }
 }
 
+/// The network runs until this drops, also when the end of the session stops its task.
+pub struct Running(Rest);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.0.send_modify(|state| state.is_running = false);
+    }
+}
+
 impl Rest {
     /// Returns `true` if this device has something to send before it rests.
     pub fn show(&self, screen: Screen) -> bool {
+        self.change(|state| state.shown = screen)
+    }
+
+    /// The same result as `show`.
+    pub fn set_background(&self, is_background: bool) -> bool {
+        self.change(|state| state.is_background = is_background)
+    }
+
+    fn change(&self, change: impl FnOnce(&mut State)) -> bool {
         let mut last = false;
         self.0.send_if_modified(|state| {
+            let was_background = state.is_background;
+            change(state);
+            let screen = if state.is_background {
+                Screen::Hidden
+            } else {
+                state.shown
+            };
             if state.screen == screen {
-                return false;
+                // `until_closed` waits for the return of the app.
+                return state.is_background != was_background;
             }
             let was_awake = state.is_awake();
             state.screen = screen;
@@ -96,6 +129,10 @@ impl Rest {
             true
         });
         last
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.0.borrow().screen == Screen::Hidden
     }
 
     pub fn is_normal(&self) -> bool {
@@ -139,6 +176,29 @@ impl Rest {
                 state.next = Some(Instant::now() + PERIOD);
             }
         });
+    }
+
+    pub fn run(&self) -> Running {
+        self.0.send_modify(|state| state.is_running = true);
+        Running(self.clone())
+    }
+
+    /// Waits until the network in the background is closed and has nothing more to send, or the app is there again.
+    pub async fn until_closed(&self) {
+        let mut state = self.0.subscribe();
+        loop {
+            let until = {
+                let state = state.borrow_and_update();
+                if !state.is_background || !(state.is_running || state.is_awake()) {
+                    return;
+                }
+                state.until.filter(|until| *until > Instant::now())
+            };
+            tokio::select! {
+                _ = state.changed() => {}
+                () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {}
+            }
+        }
     }
 
     /// Waits until the network is open, but not for ever.

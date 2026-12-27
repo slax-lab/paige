@@ -146,13 +146,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     match action {
         "screen" => {
             let Show { screen } = args(value)?;
-            // The other devices need the computer when nobody looks at it.
-            if !app.config().computer
-                && app.devices().rest.show(screen)
-                && let Some(engine) = engine(app)
-            {
-                engine.start_exchange(false);
-            }
+            send_last(app, |rest| rest.show(screen));
             reply(())
         }
         "state" => reply(state(app)),
@@ -169,6 +163,22 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             reply(state(app))
         }
         _ => Err(unknown(action)),
+    }
+}
+
+/// The system tells the shell of a phone when the app leaves the screen. The interface can hear about it later.
+pub fn set_background(app: &App, is_background: bool) {
+    send_last(app, |rest| rest.set_background(is_background));
+}
+
+/// Changes what the user sees, and sends the last changes if the app is hidden now.
+fn send_last(app: &App, change: impl FnOnce(&Rest) -> bool) {
+    // The other devices need the computer when nobody looks at it.
+    if !app.config().computer
+        && change(&app.devices().rest)
+        && let Some(engine) = engine(app)
+    {
+        engine.start_exchange(false);
     }
 }
 
@@ -320,6 +330,7 @@ pub async fn run(session: &Arc<Session>) {
     let work = async {
         loop {
             rest.until_awake().await;
+            let _running = rest.run();
             let engine = open(session).await;
             *lock(&session.engine) = Some(engine.clone());
             rest.set_open(true);
@@ -333,6 +344,9 @@ pub async fn run(session: &Arc<Session>) {
             *lock(&session.engine) = None;
             rest.set_open(false);
             engine.close(true).await;
+            if rest.is_hidden() {
+                session.app.log().info("sync paused");
+            }
         }
     };
     tokio::join!(writes, work);

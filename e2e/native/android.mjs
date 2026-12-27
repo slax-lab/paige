@@ -230,7 +230,12 @@ try {
   console.log("ok the volume keys turn pages only in the reader");
   key("BACK");
   await until("the app is in the background", () => !front());
+  // The core hears about it from the activity, and pauses the sync.
+  const places = () => shell(`run-as ${id} sh -c 'cat logs/*'`).match(/app in the (fore|back)ground/g) ?? [];
+  await until("the core knows about the background", () => places().at(-1) === "app in the background");
   await comeBack();
+  await until("the core knows about the return", () => places().at(-1) === "app in the foreground");
+  console.log("ok the core knows when the app is in the background");
   screenshot("shelf.png");
 
   const start = Date.now();
