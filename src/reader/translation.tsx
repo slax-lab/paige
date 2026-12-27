@@ -10,7 +10,7 @@ import { changeSettings, useSettings } from "./settings";
 import { texts } from "./text";
 
 /** The elements that can hold one paragraph. The same list as `PARAGRAPHS` in crates/core/src/book/html.rs. */
-const PARAGRAPHS =
+export const PARAGRAPHS =
   "address, article, aside, blockquote, center, dd, div, dt, figcaption, footer, h1, h2, h3, h4, h5, h6, header, li, nav, p, section";
 
 /** Puts a sign and the hidden translation at the end of the paragraph that contains the node. */

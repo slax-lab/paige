@@ -10,10 +10,6 @@
   --cloth-ink: #fbf8f0;
   --cloth-label: #f3ead6;
   --cloth-label-ink: #2a251c;
-  --note-yellow: #e3b93c;
-  --note-green: #74ad6c;
-  --note-blue: #6a9fd0;
-  --note-pink: #d98aa5;
 }
 
 .library {
@@ -665,19 +661,10 @@
   white-space: pre-wrap;
 }
 
-.library-note[data-color="yellow"] {
-  border-color: var(--note-yellow);
+.library-note[data-kind="highlight"] {
+  border-color: var(--mark);
 }
-.library-note[data-color="green"] {
-  border-color: var(--note-green);
-}
-.library-note[data-color="blue"] {
-  border-color: var(--note-blue);
-}
-.library-note[data-color="pink"] {
-  border-color: var(--note-pink);
-}
-.library-note[data-color="bookmark"] {
+.library-note[data-kind="bookmark"] {
   border-color: var(--muted);
 }
 

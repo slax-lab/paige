@@ -8,6 +8,10 @@ declare global {
       shareText(name: string, text: string): void;
       /** Removes the ghost of the last page from a BOOX screen. Other devices do nothing. */
       refreshScreen(): void;
+      /** A short vibration for selected text. `press` is the stronger one of a long press. */
+      feel?(press: boolean): void;
+      /** The back gesture of the system does not start near these heights of the page, in CSS pixels. */
+      keepEdges?(first: number, second: number): void;
     };
   }
 }

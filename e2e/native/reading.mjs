@@ -70,7 +70,7 @@ export async function read(app, turn) {
       return 1;
     }
     return 0 })()`);
-  await click(app, ".reader-colors button");
+  await app.click("划线", "Highlight");
   await app.wait(`!!document.querySelector(".reader-mark")`);
   const place = await app.evaluate(foot);
   console.log(`ok pages turn and a highlight stays (${place})`);

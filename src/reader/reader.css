@@ -1,9 +1,7 @@
 /* The reading page. The text is the main thing, so the rest stays quiet. */
 .reader {
-  --mark-yellow: #ffd84d;
-  --mark-green: #7fd69a;
-  --mark-blue: #86c1f5;
-  --mark-pink: #f7a3c0;
+  --menu: #3b403c;
+  --on-menu: #f4f6f3;
   position: fixed;
   inset: 0;
   display: grid;
@@ -12,7 +10,7 @@
   color: var(--ink);
 }
 
-:root:not([data-theme]) .reader[data-paper="sepia"] {
+:root[data-paper="sepia"]:not([data-theme]) {
   --paper: #f5ecd9;
   --panel: #fbf5e8;
   --sunken: #ebdfc6;
@@ -23,10 +21,12 @@
 }
 
 :root[data-theme="dark"] .reader {
-  --mark-yellow: #a88a1e;
-  --mark-green: #3f8a5a;
-  --mark-blue: #3b74a8;
-  --mark-pink: #a3516f;
+  --menu: #39423b;
+}
+
+:root[data-theme="eink"] .reader {
+  --menu: #fff;
+  --on-menu: #000;
 }
 
 .reader-message {
@@ -395,7 +395,7 @@
   filter: brightness(0.85);
 }
 
-.reader[data-paper="sepia"] .book-text *:not(svg, svg *, pre) {
+:root[data-paper="sepia"] .book-text *:not(svg, svg *, pre) {
   background-color: transparent !important;
 }
 
@@ -439,28 +439,20 @@
   mix-blend-mode: multiply;
 }
 
-.reader-mark[data-style="yellow"],
-.reader-colors [data-style="yellow"] {
-  --mark: var(--mark-yellow);
+/* A wavy line below the text. The mask gives the line the color of the theme. */
+.reader-mark[data-style="line"]::before {
+  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='5'%3E%3Cpath d='M-1 2.5Q1.5-.3 4 2.5T9 2.5 14 2.5' fill='none' stroke='%23000' stroke-width='1.4'/%3E%3C/svg%3E");
+  content: "";
+  position: absolute;
+  inset: auto 0 -3px;
+  height: 5px;
+  background: var(--mark);
+  -webkit-mask: var(--wave) repeat-x 0 0 / 10px 5px;
+  mask: var(--wave) repeat-x 0 0 / 10px 5px;
 }
 
-.reader-mark[data-style="green"],
-.reader-colors [data-style="green"] {
-  --mark: var(--mark-green);
-}
-
-.reader-mark[data-style="blue"],
-.reader-colors [data-style="blue"] {
-  --mark: var(--mark-blue);
-}
-
-.reader-mark[data-style="pink"],
-.reader-colors [data-style="pink"] {
-  --mark: var(--mark-pink);
-}
-
-.reader-mark:is([data-style="yellow"], [data-style="green"], [data-style="blue"], [data-style="pink"]) {
-  background: color-mix(in srgb, var(--mark) 55%, transparent);
+.reader-mark[data-style="line"] {
+  mix-blend-mode: normal;
 }
 
 :root[data-theme="dark"] .reader-mark {
@@ -484,7 +476,7 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: var(--mark, var(--moss));
+  background: var(--mark);
   box-shadow: 0 0 0 1px var(--ink);
 }
 
@@ -500,27 +492,10 @@
   text-align: center;
 }
 
-/* Without colors, each highlight has a different line. */
 :root[data-theme="eink"] .reader-mark {
   border-radius: 0;
   background: none;
   mix-blend-mode: normal;
-}
-
-:root[data-theme="eink"] .reader-mark[data-style="yellow"] {
-  border-bottom: 2px solid #000;
-}
-
-:root[data-theme="eink"] .reader-mark[data-style="green"] {
-  border-bottom: 2px dashed #000;
-}
-
-:root[data-theme="eink"] .reader-mark[data-style="blue"] {
-  border-bottom: 4px double #000;
-}
-
-:root[data-theme="eink"] .reader-mark[data-style="pink"] {
-  border-bottom: 4px solid #000;
 }
 
 :root[data-theme="eink"] .reader-mark:is([data-style="found"], [data-style="chosen"]) {
@@ -529,6 +504,104 @@
 
 :root[data-theme="eink"] .reader-mark[data-sign]::after {
   background: #000;
+}
+
+/* ---- The selection of a finger ---- */
+
+/* The rules of a book must not bring the selection of the system back. */
+.reader-host[data-touch] .book-text,
+.reader-host[data-touch] .book-text * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none;
+}
+
+.reader-selection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.reader-selected {
+  position: absolute;
+  background: color-mix(in srgb, var(--moss) 28%, transparent);
+  mix-blend-mode: multiply;
+}
+
+:root[data-theme="dark"] .reader-selected {
+  mix-blend-mode: screen;
+}
+
+:root[data-theme="eink"] .reader-selected {
+  background: rgb(0 0 0 / 20%);
+}
+
+.reader-handle {
+  position: absolute;
+  width: 2px;
+  margin-inline-start: -1px;
+  background: var(--moss);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+/* The ball is outside of the text, so the finger does not cover the words. */
+.reader-handle::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: inherit;
+  transform: translateX(-50%);
+}
+
+.reader-handle[data-end="start"]::before {
+  bottom: 100%;
+}
+
+.reader-handle[data-end="end"]::before {
+  top: 100%;
+}
+
+/* The text around the end that a finger moves. */
+.reader-magnifier {
+  position: fixed;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2px minmax(0, 1fr);
+  align-items: center;
+  width: min(260px, calc(100vw - 16px));
+  height: 52px;
+  overflow: hidden;
+  border: var(--border) solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: calc(var(--book-size) * 1.35);
+  line-height: 1.5;
+  white-space: pre;
+  pointer-events: none;
+}
+
+.reader-magnifier > span {
+  display: flex;
+  overflow: hidden;
+}
+
+.reader-magnifier > span:first-child {
+  justify-content: flex-end;
+}
+
+.reader-magnifier i {
+  height: 34px;
+  background: var(--moss);
+}
+
+.reader-magnifier mark {
+  background: color-mix(in srgb, var(--moss) 28%, transparent);
+  color: inherit;
 }
 
 /* ---- Lines at the top and the bottom of the page ---- */
@@ -826,53 +899,74 @@
   box-shadow: var(--shadow);
 }
 
-.reader-colors {
+/* The menu for selected text: one dark bar with an arrow to the text. */
+.reader-menu {
+  padding: var(--gap-2);
+  border-color: transparent;
+  border-radius: 14px;
+  background: var(--menu);
+  color: var(--on-menu);
+}
+
+.reader-menu[data-side]::after {
+  content: "";
+  position: absolute;
+  left: var(--arrow);
+  width: 12px;
+  height: 12px;
+  background: var(--menu);
+  transform: translateX(-50%) rotate(45deg);
+  z-index: -1;
+}
+
+.reader-menu[data-side="above"]::after {
+  bottom: -5px;
+}
+
+.reader-menu[data-side="below"]::after {
+  top: -5px;
+}
+
+:root[data-theme="eink"] .reader-menu {
+  border-color: #000;
+}
+
+:root[data-theme="eink"] .reader-menu::after {
+  display: none;
+}
+
+.reader-menu-items {
   display: flex;
   justify-content: center;
-  gap: var(--gap-1);
 }
 
-.reader-colors button {
+.reader-menu-items button {
   display: grid;
-  place-content: center;
-  width: var(--touch);
-  height: var(--touch);
-  padding: 0;
-  border: 0;
-  background: none;
+  justify-items: center;
+  align-content: center;
+  gap: var(--gap-1);
+  min-width: 68px;
+  min-height: 56px;
+  padding: 0 var(--gap-2);
+  color: inherit;
+  font-size: var(--text-small);
+  line-height: 1.3;
+  white-space: nowrap;
 }
 
-.reader-colors button::before {
-  content: "";
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--mark);
+.reader-menu-items button:hover {
+  background: color-mix(in srgb, var(--on-menu) 12%, transparent);
 }
 
-.reader-colors button[aria-pressed="true"]::before {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+.reader-menu .reader-meaning {
+  max-width: 300px;
+  margin-inline: auto;
+  border-color: color-mix(in srgb, var(--on-menu) 20%, transparent);
 }
 
-/* The same lines as in the text. */
-:root[data-theme="eink"] .reader-colors button::before {
-  height: 12px;
-  border-radius: 0;
-  background: none;
-  border-bottom: 2px solid #000;
-}
-
-:root[data-theme="eink"] .reader-colors [data-style="green"]::before {
-  border-bottom-style: dashed;
-}
-
-:root[data-theme="eink"] .reader-colors [data-style="blue"]::before {
-  border-bottom: 4px double #000;
-}
-
-:root[data-theme="eink"] .reader-colors [data-style="pink"]::before {
-  border-bottom-width: 5px;
+.reader-menu .reader-meaning [lang="en"]:not(strong) {
+  color: inherit;
+  opacity: 0.75;
 }
 
 .reader-actions {
@@ -905,11 +999,6 @@
   font-size: var(--text-small);
   line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-/* The meaning can be wider than the buttons. */
-.reader-actions:has(+ .reader-meaning) {
-  justify-content: center;
 }
 
 .reader-meaning p {
@@ -1157,30 +1246,10 @@
   display: -webkit-box;
   overflow: hidden;
   padding-inline-start: var(--gap-3);
-  border-inline-start: 4px solid var(--line);
+  border-inline-start: 4px solid var(--mark);
   font-family: var(--serif);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
-}
-
-.reader-quote[data-style="yellow"] {
-  border-color: var(--mark-yellow);
-}
-
-.reader-quote[data-style="green"] {
-  border-color: var(--mark-green);
-}
-
-.reader-quote[data-style="blue"] {
-  border-color: var(--mark-blue);
-}
-
-.reader-quote[data-style="pink"] {
-  border-color: var(--mark-pink);
-}
-
-:root[data-theme="eink"] .reader-quote {
-  border-color: #000;
 }
 
 .reader-note-body {

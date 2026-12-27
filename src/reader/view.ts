@@ -2,10 +2,11 @@ import { resourceUrl } from "../api";
 import type { Place, TranslatedParagraph, UnitContent } from "../commands";
 import { addLetters } from "./fonts";
 import { locate, TextMap } from "./textMap";
-import { addTranslation, removeTranslations } from "./translation";
+import type { Letter } from "./touchSelection";
+import { addTranslation, PARAGRAPHS, removeTranslations } from "./translation";
 import { isHanText, needsSpace, tune, typeset } from "./typeset";
 
-export type MarkStyle = "yellow" | "green" | "blue" | "pink" | "question" | "found" | "chosen";
+export type MarkStyle = "line" | "question" | "found" | "chosen";
 
 /** Something at a place in the text: a highlight, a question, a search result or the text of an open panel. */
 export interface Mark {
@@ -16,7 +17,7 @@ export interface Mark {
   sign?: "note" | "question";
 }
 
-interface Box {
+export interface Box {
   left: number;
   top: number;
   right: number;
@@ -78,6 +79,9 @@ export class UnitView {
   /** The marks of this chapter, with their positions in the text of this book file. */
   private marks: { mark: Mark; start: number; end: number }[] = [];
   private boxes = new Map<string, Box[]>();
+  /** The text that the user selected with a finger. The selection of the system belongs to the mouse. */
+  private selected?: { start: number; end: number };
+  private readonly selection = document.createElement("div");
   /** The starts of the paragraphs that have their translation. */
   private readonly translated = new Set<number>();
 
@@ -97,7 +101,8 @@ export class UnitView {
     this.content.dataset.sheet = String(sheet);
     this.content.lang = own ?? language;
     this.layer.className = "reader-marks";
-    this.element.append(this.content, this.layer);
+    this.selection.className = "reader-selection";
+    this.element.append(this.content, this.layer, this.selection);
     host.append(this.element);
     const space = needsSpace(this.content);
     this.content.innerHTML = html;
@@ -341,6 +346,83 @@ export class UnitView {
       }
     }
     this.layer.replaceChildren(...parts);
+    this.paintSelection();
+  }
+
+  /** Shows the selection of a finger with its two handles, or removes it. */
+  select(selected?: { start: number; end: number }) {
+    if (!selected && !this.selected) return;
+    this.selected = selected;
+    this.paintSelection();
+  }
+
+  private paintSelection() {
+    const boxes = this.selected ? this.boxesOf(this.selected.start, this.selected.end) : [];
+    const [first, last] = [boxes[0], boxes[boxes.length - 1]];
+    if (!first || !last) return this.selection.replaceChildren();
+    for (const old of this.selection.querySelectorAll(".reader-selected")) old.remove();
+    const add = (className: string, left: number, { top, bottom }: Box) => {
+      const part = document.createElement("div");
+      part.className = className;
+      part.style.cssText = `left:${left}px;top:${top}px;height:${bottom - top}px`;
+      this.selection.append(part);
+      return part;
+    };
+    for (const box of boxes) add("reader-selected", box.left, box).style.width = `${box.right - box.left}px`;
+    for (const [end, box, left] of [["start", first, first.left], ["end", last, last.right]] as const) {
+      // The handle under the finger must stay in the document, because it gets the events of the finger.
+      const old = this.selection.querySelector<HTMLElement>(`[data-end="${end}"]`);
+      if (old) old.style.cssText = `left:${left}px;top:${box.top}px;height:${box.bottom - box.top}px`;
+      else add("reader-handle", left, box).dataset.end = end;
+    }
+  }
+
+  /** The characters in a part of the text, with their boxes in the window. */
+  letters(start: number, end: number): Letter[] {
+    const letters: Letter[] = [];
+    const { nodes } = this.map;
+    const range = document.createRange();
+    for (let index = this.map.indexAt(start); index < nodes.length && this.map.startOf(index) < end; index++) {
+      const node = nodes[index] as Text;
+      const from = this.map.startOf(index);
+      let at = Math.max(0, start - from);
+      for (const character of node.data.slice(at, end - from)) {
+        range.setStart(node, at);
+        range.setEnd(node, at + character.length);
+        const next = at + character.length;
+        // WebKit gives the first character of a line another box, without a width, at the end of the line before.
+        const rect = [...range.getClientRects()].findLast((item) => item.width > 0.5);
+        const last = letters[letters.length - 1];
+        if (rect) {
+          const { left, right, top, bottom } = rect;
+          letters.push({ start: from + at, end: from + next, left, right, top, bottom });
+        } else if (last?.end === from + at && /\p{M}|\u200d|\ufe0f/u.test(character)) last.end = from + next;
+        at = next;
+      }
+    }
+    return letters;
+  }
+
+  /** The text between two offsets, as a copy. Each paragraph has its own line. */
+  textOf(start: number, end: number): string {
+    let copy = "";
+    let block: Element | null | undefined;
+    for (let index = this.map.indexAt(start); index < this.map.nodes.length && this.map.startOf(index) < end; index++) {
+      const node = this.map.nodes[index] as Text;
+      const from = this.map.startOf(index);
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      if (!node.data.trim() || !range.getClientRects().length) {
+        if (/\S$/.test(copy) && node.data) copy += " ";
+        continue;
+      }
+      const own = node.parentElement?.closest(PARAGRAPHS);
+      if (block !== undefined && own !== block) copy = `${copy.trimEnd()}\n`;
+      block = own;
+      const part = node.data.slice(Math.max(0, start - from), end - from);
+      copy += node.parentElement?.closest("pre") ? part : part.replace(/[ \t\r\n]+/g, " ");
+    }
+    return copy.replaceAll("\u00ad", "").trim();
   }
 
   /** Returns the marks under a point of the window, the shortest first. */

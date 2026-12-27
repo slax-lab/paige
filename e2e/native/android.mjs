@@ -54,13 +54,18 @@ const key = (name) => shell(`input keyevent KEYCODE_${name}`);
 /** The files that the page got after `receiveFiles`: the name and the content. */
 const files = () => app.evaluate("window.__files.map(([, name, text]) => [name, text])");
 
-/** Presses a point of the page for a long time. The numbers are CSS pixels. */
-async function longPress({ x, y }) {
+/** A point of the page as `input` needs it. The numbers are CSS pixels. */
+async function pointOf({ x, y }) {
   const ratio = await app.evaluate("devicePixelRatio");
   const top = Number(shell("dumpsys window").match(/type=statusBars frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
-  const point = `${Math.round(x * ratio)} ${Math.round(y * ratio) + top}`;
+  return `${Math.round(x * ratio)} ${Math.round(y * ratio) + top}`;
+}
+/** Presses a point of the page for a long time. */
+async function longPress(place) {
+  const point = await pointOf(place);
   shell(`input swipe ${point} ${point} 900`);
 }
+const drag = async (action, place) => shell(`input motionevent ${action} ${await pointOf(place)}`);
 /** Is the menu of the system for selected text on the screen? */
 function systemMenu() {
   shell("uiautomator dump --windows /data/local/tmp/windows.xml");
@@ -68,17 +73,29 @@ function systemMenu() {
 }
 /** Selected text of the book has only the menu of the reader. A field keeps the menu of the system, because it has "Paste". */
 async function checkMenus() {
-  const selected = `document.getSelection().toString()`;
+  const selected = `document.querySelectorAll(".reader-selected").length`;
+  const menu = `!!document.querySelector(".reader-menu")`;
   await longPress({ x: 200, y: 300 });
-  await app.wait(`!!${selected} && !!document.querySelector(".reader-popover .reader-actions")`);
+  await app.wait(`!!${selected} && ${menu}`);
   // The menu of the system opens a moment after the selection.
   await sleep(1500);
   screenshot("selection.png");
   assert.equal(systemMenu(), false, "the menu of the system covers the book");
-  assert.ok(await app.evaluate(`${selected} && !!document.querySelector(".reader-popover .reader-actions")`), "the selection stays");
+  assert.ok(await app.evaluate(`!!${selected} && ${menu}`), "the selection stays");
+  // The handle under a real finger follows it, and the menu waits.
+  const end = `(({ left, right, top, bottom }) => [(left + right) / 2, top, bottom])(document.querySelector('.reader-handle[data-end="end"]').getBoundingClientRect())`;
+  const [x, , bottom] = await app.evaluate(end);
+  await drag("DOWN", { x, y: bottom + 7 });
+  for (const step of [30, 60]) await drag("MOVE", { x, y: bottom + 7 + step });
+  await app.wait(`${end}[2] > ${bottom + 20} && !${menu}`);
+  await app.wait(`!!document.querySelector(".reader-magnifier")`);
+  await drag("UP", { x, y: bottom + 67 });
+  await app.wait(menu);
+  assert.equal(systemMenu(), false, "the menu of the system covers the book after a drag");
+  screenshot("selection-drag.png");
   key("BACK");
-  await app.wait(`!document.querySelector(".reader-popover")`);
-  await app.evaluate(`(() => { document.getSelection().removeAllRanges(); const field = document.createElement("input"); field.id = "probe"; field.value = "word"; field.style = "position:fixed;top:200px;left:40px;width:200px;font-size:30px;z-index:99"; document.body.append(field); return 1 })()`);
+  await app.wait(`!${menu} && !${selected}`);
+  await app.evaluate(`(() => { const field = document.createElement("input"); field.id = "probe"; field.value = "word"; field.style = "position:fixed;top:200px;left:40px;width:200px;font-size:30px;z-index:99"; document.body.append(field); return 1 })()`);
   await longPress({ x: 70, y: 220 });
   await until("the menu of the system opens in a field", systemMenu);
   screenshot("field-menu.png");
