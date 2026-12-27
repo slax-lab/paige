@@ -6,9 +6,9 @@ import type { Page } from "@playwright/test";
 import type { Highlight, TranslatedParagraph, TranslationState } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
-import { onePage, select } from "./select";
+import { clickTool, onePage, select } from "./select";
 
-/** Translates each paragraph into "译文" with its number. It waits while the file `hold` exists. */
+/** Translates each paragraph into "译文" with its number. It waits while the file `hold` exists and the request contains its text. */
 async function translator() {
   const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
   const program = `#!${process.execPath}
@@ -16,7 +16,8 @@ const fs = require("node:fs");
 const [directory, input] = [${JSON.stringify(directory)}, fs.readFileSync(0, "utf8")];
 fs.writeFileSync(directory + "/prompt-" + Date.now(), process.argv.slice(2).join(" ") + "\\n" + process.env.MAX_THINKING_TOKENS + "\\n" + input);
 const answer = () => {
-  if (fs.existsSync(directory + "/hold")) return setTimeout(answer, 20);
+  const hold = directory + "/hold";
+  if (fs.existsSync(hold) && input.includes(fs.readFileSync(hold, "utf8"))) return setTimeout(answer, 20);
   const parts = input.split("@@SEG ").slice(1).map((part) => {
     const [number, text] = part.split("@@");
     const words = text.trim().split(/\\s+/).length;
@@ -31,7 +32,7 @@ answer();
   await chmod(path.join(directory, "claude"), 0o755);
   return {
     directory,
-    hold: () => writeFile(path.join(directory, "hold"), ""),
+    hold: (text = "") => writeFile(path.join(directory, "hold"), text),
     prompts: async () => {
       const names = (await readdir(directory)).filter((name) => name.startsWith("prompt-")).sort();
       return Promise.all(names.map((name) => readFile(path.join(directory, name), "utf8")));
@@ -70,7 +71,7 @@ async function showBars(page: Page) {
 
 async function openPanel(page: Page) {
   await showBars(page);
-  await page.locator(".reader-tools").getByRole("button", { name: "译文" }).click();
+  await clickTool(page, "翻译");
 }
 
 /** The first word with a number on the page. */
@@ -130,6 +131,9 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   await here.call("ai.select", { source: { type: "claude" } });
   const bookId = await importBook(here, english());
   await open(page, here);
+  // Without a translation, the bar at the top has no button for it.
+  await showBars(page);
+  await expect(page.locator(".reader-top").getByRole("button", { name: "显示译文" })).toHaveCount(0);
   // Nothing goes to the model before the user starts it.
   await openPanel(page);
   await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。开始后，书的正文会分段发给你选的 AI。");
@@ -157,16 +161,54 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   await expect(one).toBeHidden();
 
   await showBars(page);
-  const toggle = page.locator(".reader-top").getByRole("button", { name: "显示译文" });
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(page.locator(".reader-host")).toHaveAttribute("data-translated", "true");
   await expect(one).toBeVisible();
   await expect(sign).toBeHidden();
   await page.keyboard.press("Escape");
   await page.screenshot({ path: info.outputPath("all.png") });
   await showBars(page);
-  await toggle.click();
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
   await expect(one).toBeHidden();
+});
+
+test("the button says when the page has no translation yet", async ({ page, device }, info) => {
+  const claude = await translator();
+  await claude.hold("Paragraph n3");
+  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const bookId = await importBook(here, english());
+  await here.call("translation.start", { bookId });
+  await expect.poll(async () => (await here.call<TranslatedParagraph[]>("translation.unit", { bookId, unit: "b.xhtml" })).length).toBe(21);
+  await open(page, here);
+  await page.setViewportSize({ width: 320, height: 700 });
+  const notice = page.getByText("这一页还没有译文。");
+
+  // This page has its translation.
+  await showBars(page);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(page.locator("x-translation:visible").first()).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(page.locator(".reader-host")).toHaveAttribute("data-translated", "false");
+
+  await page.locator(".reader-progress").click();
+  await page.locator(".reader-panel").getByRole("button", { name: "Three" }).click();
+  await expect.poll(() => firstNumber(page)).toBe("Paragraph n300");
+  await showBars(page);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(page.locator(".reader-host")).toHaveAttribute("data-translated", "true");
+  await expect(notice).toBeVisible();
+  await page.screenshot({ path: info.outputPath("untranslated.png") });
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(notice).toHaveCount(0);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(notice).toBeVisible();
+
+  // The notice leaves when the translation arrives.
+  await rm(path.join(claude.directory, "hold"));
+  await expect(page.locator("x-translation", { hasText: "译文n300" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test("places and the page stay the same with a translation", async ({ page, device }) => {
@@ -245,10 +287,12 @@ test("a translation that arrives does not move the page", async ({ page, device 
   await expect(page.locator("p", { hasText: "Paragraph n100" }).locator(".reader-translate")).toHaveCount(1);
 
   // The notice leaves the bar free, and the panel takes its place.
-  const notice = page.getByRole("status", { name: "译文" });
+  const notice = page.getByRole("status", { name: "翻译" });
   await expect(notice).toContainText("已经译好。");
   await showBars(page);
   await page.screenshot({ path: info.outputPath("notice.png") });
+  const [bar, above] = await Promise.all([page.locator(".reader-bottom").boundingBox(), notice.boundingBox()]);
+  expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual(bar?.y ?? 0);
   await openPanel(page);
   await expect(notice).toHaveCount(0);
   await page.getByRole("button", { name: "删除译文" }).click();
@@ -275,7 +319,8 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   await expect(page.locator(".reader-foot")).toContainText("%");
   await showBars(page);
   await expect(page.locator(".reader-tools").getByRole("button", { name: "提问" })).toBeVisible();
-  await expect(page.locator(".reader-tools").getByRole("button", { name: "译文" })).toHaveCount(0);
+  await page.getByRole("button", { name: "更多", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "更多" }).getByRole("button")).toHaveText(["搜索", "排版"]);
 });
 
 test("the user leaves during the work and hears once that the book is ready", async ({ page, device }, info) => {
@@ -298,7 +343,7 @@ test("the user leaves during the work and hears once that the book is ready", as
   expect(first).not.toContain("Paragraph n110");
 
   await page.goto(here.url);
-  const notice = page.getByRole("status", { name: "译文" });
+  const notice = page.getByRole("status", { name: "翻译" });
   await expect(page.getByText("Quiet Words").first()).toBeVisible();
   await expect(notice).toHaveCount(0);
   await rm(path.join(claude.directory, "hold"));

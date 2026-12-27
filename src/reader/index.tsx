@@ -1,6 +1,6 @@
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { BookDetail, Highlight, HighlightColor, NoteDraft, Place, TocItem, UnitContent } from "../commands";
+import type { BookDetail, Highlight, HighlightColor, NoteDraft, Place, UnitContent } from "../commands";
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
 import { reportError } from "../log/report";
 import { closeTopDialog } from "../ui/Dialog";
@@ -23,7 +23,7 @@ import {
   type SearchState,
   UNDO_TIME,
 } from "./panels";
-import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu, singleWord } from "./popups";
+import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, Popover, SelectionMenu, singleWord } from "./popups";
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import "./reader.css";
 import { changeSettings, useSettings } from "./settings";
@@ -34,6 +34,7 @@ import type { Mark } from "./view";
 type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout" | "translation";
 
 type Popup =
+  | { type: "tools"; anchor: Anchor }
   | { type: "selection"; place: Place; anchor: Anchor }
   | { type: "highlight"; id: string; anchor: Anchor }
   | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; color?: HighlightColor; failed?: boolean }
@@ -130,6 +131,8 @@ function OpenBook(props: {
   const [found, setFound] = useState<Place>();
   const [search, setSearch] = useState<SearchState>({ query: "" });
   const [message, setMessage] = useState<string>();
+  /** The user just turned on the translations, but this page has none. */
+  const [untranslated, setUntranslated] = useState(false);
   /** The places before each jump. */
   const [history, setHistory] = useState<Place[]>([]);
   const [turnsAfterJump, setTurnsAfterJump] = useState(0);
@@ -170,7 +173,9 @@ function OpenBook(props: {
   useEffect(
     () =>
       on("records.changed", ({ kinds }) => {
-        if (kinds.includes("translationPart")) void engine.current?.refreshTranslation();
+        const reader = engine.current;
+        if (!reader || !kinds.includes("translationPart")) return;
+        void reader.refreshTranslation().then(() => setUntranslated((old) => old && !reader.hasTranslation()));
       }),
     [],
   );
@@ -206,6 +211,7 @@ function OpenBook(props: {
     if (turned || next.reason === "jump") touched.current = true;
     setPosition(next);
     if (next.reason !== "layout") {
+      setUntranslated(false);
       reading();
       const short = turned && before?.pages === 1 && before.atEnd && next.index === before.index + 1;
       if (short) setPassed(detail.units[before.index]?.unit);
@@ -229,6 +235,15 @@ function OpenBook(props: {
   useEffect(() => {
     if (panel !== "chapter") setReviewed(undefined);
   }, [panel]);
+
+  useEffect(() => {
+    if (!bars || !settings.translation) setUntranslated(false);
+  }, [bars, settings.translation]);
+
+  // The menu belongs to the bar at the top, so it closes with the bar or when a panel opens.
+  useEffect(() => {
+    setPopup((old) => (old?.type === "tools" ? undefined : old));
+  }, [bars, panel]);
 
   /** The engine has its first place. */
   const started = useRef(false);
@@ -806,16 +821,10 @@ function OpenBook(props: {
       <span>{text[name]}</span>
     </button>
   );
-  const iconTool = (name: PanelName) => (
-    <button
-      type="button"
-      className="plain reader-icon"
-      aria-label={text[name]}
-      title={text[name]}
-      aria-expanded={panel === name}
-      onClick={() => togglePanel(name)}
-    >
+  const menuItem = (name: "search" | "translation" | "layout") => (
+    <button type="button" className="plain" onClick={() => togglePanel(name)}>
       <Icon name={name} />
+      {text[name]}
     </button>
   );
 
@@ -874,7 +883,6 @@ function OpenBook(props: {
                 <Icon name="back" />
               </button>
               <h1>{title}</h1>
-              {iconTool("search")}
               {translation.data?.hasText && (
                 <button
                   type="button"
@@ -882,9 +890,14 @@ function OpenBook(props: {
                   aria-label={text.showTranslation}
                   title={text.showTranslation}
                   aria-pressed={settings.translation}
-                  onClick={() => changeSettings({ translation: !settings.translation })}
+                  onClick={() => {
+                    setUntranslated(!settings.translation && engine.current?.hasTranslation() === false);
+                    changeSettings({ translation: !settings.translation });
+                  }}
                 >
-                  <Icon name="translation" />
+                  <span className="reader-translate-icon" aria-hidden="true">
+                    译
+                  </span>
                 </button>
               )}
               <button
@@ -897,22 +910,32 @@ function OpenBook(props: {
               >
                 <Icon name="bookmark" filled={pageBookmarks.length > 0} />
               </button>
-              {iconTool("layout")}
+              <button
+                type="button"
+                className="plain reader-icon"
+                aria-label={text.tools}
+                title={text.tools}
+                aria-haspopup="dialog"
+                aria-expanded={popup?.type === "tools"}
+                onClick={(event) => setPopup({ type: "tools", anchor: event.currentTarget.getBoundingClientRect() })}
+              >
+                <Icon name="tools" />
+              </button>
             </header>
             <footer className="reader-bar reader-bottom">
-              <ProgressBar
-                detail={detail}
-                toc={detail.toc}
-                titleOf={titleOf}
-                value={position?.progress ?? 0}
-                onSelect={(progress) => {
-                  remember();
-                  void engine.current?.goToProgress(progress);
-                }}
-              />
+              <button
+                type="button"
+                className="plain reader-progress"
+                dir={detail.direction}
+                title={text.contents}
+                aria-expanded={panel === "contents"}
+                onClick={() => togglePanel("contents")}
+              >
+                <span>{chapterTitle}</span>
+                <span>{percent}</span>
+              </button>
               <div className="reader-tools">
                 {(["contents", "notes", "chapter", "ask"] as const).map(tool)}
-                {translation.data?.available && tool("translation")}
               </div>
             </footer>
           </>
@@ -964,12 +987,29 @@ function OpenBook(props: {
             {message}
           </button>
         )}
-        {undo && !message && (
+        {untranslated && !message && (
+          <button type="button" className="reader-toast reader-untranslated" onClick={() => setUntranslated(false)}>
+            <span role="status">{text.untranslated}</span>
+          </button>
+        )}
+        {undo && !message && !untranslated && (
           <button type="button" className="reader-toast reader-undo" onClick={() => void restore(undo.item)}>
             <span role="status">{undo.failed ? text.failed : text.removed}</span> <strong>{text.undo}</strong>
           </button>
         )}
 
+        {popup?.type === "tools" && (
+          <>
+            <div className="reader-tools-cover" onClick={() => setPopup(undefined)} aria-hidden="true" />
+            <Popover anchor={popup.anchor} label={text.tools}>
+              <div className="reader-tools-menu">
+                {menuItem("search")}
+                {translation.data?.available && menuItem("translation")}
+                {menuItem("layout")}
+              </div>
+            </Popover>
+          </>
+        )}
         {popup?.type === "selection" && (
           <SelectionMenu
             anchor={popup.anchor}
@@ -1099,76 +1139,6 @@ function OpenBook(props: {
           </aside>
         </>
       )}
-    </div>
-  );
-}
-
-function ProgressBar(props: {
-  detail: BookDetail;
-  toc: TocItem[];
-  value: number;
-  titleOf: (place: Place) => string;
-  onSelect: (progress: number) => void;
-}) {
-  const text = useText(texts);
-  const { detail, toc, titleOf, value, onSelect } = props;
-  const [dragged, setDragged] = useState<number>();
-  const { starts, total } = useMemo(() => {
-    const starts = new Map<string, number>();
-    let total = 0;
-    for (const unit of detail.units) {
-      starts.set(unit.unit, total);
-      total += unit.length;
-    }
-    return { starts, total: Math.max(1, total) };
-  }, [detail]);
-  const marks = useMemo(() => {
-    // Books with one part have their chapters one level lower.
-    const chapters = toc.length === 1 && toc[0]?.children.length ? toc[0].children : toc;
-    const all = chapters.map((item) => ((starts.get(item.unit) ?? 0) + item.start) / total);
-    // Marks closer than half a percent look like a gray line.
-    return all.filter((mark, index) => mark > 0 && mark - (all[index - 1] ?? 0) > 0.005);
-  }, [toc, starts, total]);
-  const shown = dragged ?? value;
-
-  const titleAt = (progress: number) => {
-    // A part of 1 is not exact, so without rounding the start of a chapter can belong to the chapter before it.
-    const target = Math.min(total - 1, Math.round(progress * total));
-    let found = detail.units[0];
-    for (const unit of detail.units) if ((starts.get(unit.unit) ?? 0) <= target) found = unit;
-    if (!found) return "";
-    return titleOf({ unit: found.unit, start: target - (starts.get(found.unit) ?? 0), end: 0, quote: "" });
-  };
-  const select = () => {
-    if (dragged === undefined) return;
-    onSelect(dragged);
-    setDragged(undefined);
-  };
-
-  return (
-    <div className="reader-progress" dir={detail.direction}>
-      <div className="reader-progress-title small">
-        <span>{titleAt(shown)}</span>
-        <span>{Math.round(shown * 100)}%</span>
-      </div>
-      <div className="reader-progress-line" style={{ ["--value" as string]: shown }}>
-        {marks.map((mark) => (
-          <i key={mark} style={{ insetInlineStart: `${mark * 100}%` }} />
-        ))}
-        <input
-          type="range"
-          min={0}
-          max={1}
-          step={0.001}
-          value={shown}
-          aria-label={text.progress}
-          aria-valuetext={`${titleAt(shown)} ${Math.round(shown * 100)}%`}
-          onChange={(event) => setDragged(Number(event.target.value))}
-          onPointerUp={select}
-          onKeyUp={select}
-          onBlur={select}
-        />
-      </div>
     </div>
   );
 }

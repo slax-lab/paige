@@ -653,81 +653,40 @@
   line-height: 1.3;
 }
 
-.reader-progress-title {
+.reader-progress {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--gap-4);
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0;
   color: var(--muted);
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
 
-.reader-progress-title span:first-child {
+.reader-progress span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.reader-progress-line {
-  position: relative;
-  height: 32px;
+/* The same sign as after a paragraph with a translation. */
+.reader-translate-icon {
+  display: grid;
+  place-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1.7px solid currentColor;
+  border-radius: 5px;
+  font: 600 13px / 1 var(--sans);
 }
 
-.reader-progress-line::before,
-.reader-progress-line::after {
-  content: "";
-  position: absolute;
-  top: 14px;
-  inset-inline-start: 0;
-  width: 100%;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.reader-progress-line::after {
-  width: calc(var(--value) * 100%);
-  background: var(--shell);
-}
-
-.reader-progress-line i {
-  position: absolute;
-  top: 11px;
-  z-index: 1;
-  width: 2px;
-  height: 10px;
-  background: var(--muted);
-  opacity: 0.6;
-}
-
-.reader-progress-line input {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  appearance: none;
-  cursor: pointer;
-}
-
-.reader-progress-line input::-webkit-slider-runnable-track {
-  height: 100%;
-  background: none;
-}
-
-.reader-progress-line input::-webkit-slider-thumb {
-  width: 18px;
-  height: 18px;
-  margin-top: 7px;
-  border: 2px solid var(--panel);
-  border-radius: 50%;
-  background: var(--shell);
-  box-shadow: 0 0 0 1px var(--shell);
-  appearance: none;
+[aria-pressed="true"] > .reader-translate-icon {
+  border-color: var(--moss);
+  background: var(--moss);
+  color: var(--on-moss);
 }
 
 /* Between the page number and the percentage, so it covers no text. */
@@ -808,7 +767,8 @@
   bottom: calc(190px + env(safe-area-inset-bottom));
 }
 
-.reader-undo {
+.reader-undo,
+.reader-untranslated {
   color: inherit;
 }
 
@@ -824,6 +784,27 @@
   border-radius: calc(var(--radius) + 4px);
   background: var(--panel);
   box-shadow: var(--shadow);
+}
+
+/* A click outside the menu only closes it, also on the bars. */
+.reader-tools-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+
+.reader-tools-menu {
+  display: grid;
+}
+
+.reader-tools-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+  min-height: var(--touch);
+  padding: 0 var(--gap-4) 0 var(--gap-3);
+  text-align: start;
+  white-space: nowrap;
 }
 
 .reader-colors {
@@ -1377,5 +1358,5 @@
 
 /* Above the bar of the reader, so its buttons stay free. */
 .account-notice.reader-ready {
-  bottom: calc(var(--touch) + var(--gap-6) + env(safe-area-inset-bottom));
+  bottom: calc(2 * var(--touch) + var(--gap-6) + env(safe-area-inset-bottom));
 }
