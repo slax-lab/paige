@@ -2,6 +2,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { Book } from "../src/commands";
 import { type Device, expect, test } from "./device";
+import { epub, importBook, png } from "./epub";
 import { makeEpub } from "./library-epub";
 import { openDetails } from "./shelf";
 
@@ -547,4 +548,14 @@ test("nothing is wider than a small phone", async ({ page, device }) => {
   await page.getByRole("button", { name: "取消" }).click();
   await page.getByRole("button", { name: "设置" }).click();
   expect(await overflow()).toBe(0);
+});
+
+test("the shelf shows a small cover, and the information shows the full one", async ({ page, device }) => {
+  const one = await device({ testLibrary: true });
+  const chapters = { "text/one.xhtml": { title: "一", body: '<p>正文</p><img src="../images/cover.png"/>' } };
+  await importBook(one, epub({ title: "大封面", chapters, cover: "images/cover.png", files: { "images/cover.png": png(1000, 1500) } }));
+  await page.goto(one.url);
+  await expect(page.locator(".library-book img.library-cover")).toHaveJSProperty("naturalWidth", 400);
+  await openDetails(page, "大封面");
+  await expect(page.locator("dialog img.library-cover")).toHaveJSProperty("naturalWidth", 1000);
 });
