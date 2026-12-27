@@ -161,7 +161,7 @@ export function TranslationPanel(props: {
   );
 }
 
-/** Tells the user on every page that a whole book is ready. It has the look of the account notices. It takes no focus, because the user can read now. */
+/** Tells the user on every page that a whole book is ready. It has the look of a notice. It takes no focus, because the user can read now. */
 export function TranslationNotice({ onOpen }: { onOpen?: (bookId: string) => void }) {
   const text = useText(texts);
   const { data } = useData(() => call("translation.finished"), ["translation", "translationSeen", "translationPart", "book"]);
@@ -169,9 +169,9 @@ export function TranslationNotice({ onOpen }: { onOpen?: (bookId: string) => voi
   if (!book) return null;
   const seen = () => void call("translation.seen", { bookId: book.bookId }).catch(reportError);
   return (
-    <aside className={onOpen ? "account-notice" : "account-notice reader-ready"} role="status" aria-label={text.translation}>
+    <aside className={onOpen ? "devices-notice" : "devices-notice reader-ready"} role="status" aria-label={text.translation}>
       <p>{text.translate.finished(book.title)}</p>
-      <div className="account-actions">
+      <div className="devices-actions">
         <button type="button" onClick={seen}>
           {text.translate.gotIt}
         </button>

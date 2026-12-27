@@ -41,6 +41,8 @@ const zh = {
   background: "后台运行",
   keepRunning: "关闭窗口后继续运行",
   keepRunningNote: "小舒留在托盘或菜单栏里，继续同步，并回答你从手机提出的问题。",
+  startAtLogin: "登录电脑后自动启动",
+  startAtLoginNote: "小舒启动时不打开窗口。电脑重启后，你登录一次，手机就能继续同步和提问。",
   notSaved: "没有保存，请再试一次。",
   quit: "退出小舒",
   about: "关于",
@@ -104,6 +106,9 @@ const en: typeof zh = {
   background: "In the background",
   keepRunning: "Keep running after the window closes",
   keepRunningNote: "Paige stays in the tray or the menu bar. It continues to sync and answers the questions from your phone.",
+  startAtLogin: "Start when you log in to this computer",
+  startAtLoginNote:
+    "Paige starts without a window. After a restart of the computer, log in once, and your phone can sync and ask questions again.",
   notSaved: "The change was not saved. Try again.",
   quit: "Quit Paige",
   about: "About",

@@ -9,13 +9,13 @@ import { reportError } from "./report";
 import { shareLog } from "./share";
 import { texts } from "./text";
 
-/** Opens the log. This also works without an account. */
-export function LogButton({ plain }: { plain?: boolean }) {
+/** Opens the log. This also works when the data does not open. */
+export function LogButton() {
   const text = useText(texts);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={plain ? "plain" : undefined} onClick={() => setOpen(true)}>
+      <button type="button" onClick={() => setOpen(true)}>
         {text.open}
       </button>
       {open && <LogDialog onClose={() => setOpen(false)} />}

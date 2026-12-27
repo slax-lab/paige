@@ -50,7 +50,7 @@ pub fn missing(app: &App) -> Result<Vec<String>> {
             files.push(book.file);
         }
     }
-    if let Ok(entries) = std::fs::read_dir(app.account_directory()?.join("books")) {
+    if let Ok(entries) = std::fs::read_dir(app.library_directory()?.join("books")) {
         for path in entries.flatten().map(|entry| entry.path()) {
             let is_part = path.extension().is_some_and(|extension| extension == PART);
             let name = path.file_stem().and_then(|name| name.to_str());

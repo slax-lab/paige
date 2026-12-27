@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /**
  * Selects the first visible copy of a text. On a computer, the browser reports it in the same way as a selection by hand.
@@ -49,4 +49,12 @@ export async function select(page: Page, text: string) {
 /** Makes the window of a computer a little narrower, so it shows one page and not two next to each other. */
 export async function onePage(page: Page) {
   if (page.viewportSize()?.width === 1280) await page.setViewportSize({ width: 1200, height: 720 });
+}
+
+/** Opens the menu at the right of the top bar and clicks one of its items. The bars must be visible. */
+export async function clickTool(page: Page, name: string) {
+  await page.getByRole("button", { name: "更多", exact: true }).click();
+  const menu = page.getByRole("dialog", { name: "更多" });
+  await menu.getByRole("button", { name, exact: true }).click();
+  await expect(menu).toHaveCount(0);
 }

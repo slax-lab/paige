@@ -48,7 +48,7 @@ async function turnPages(page: Page) {
 }
 
 test("a large book opens and turns quickly", async ({ page, device }, info) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const started = performance.now();
   await importBook(one, await readFile(path));
   const imported = performance.now() - started;
@@ -84,7 +84,7 @@ test("a large book opens and turns quickly", async ({ page, device }, info) => {
 });
 
 test("a chapter with a long table turns quickly", async ({ page, device }, info) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const rows = Array.from({ length: 600 }, (_, index) => `<tr><td>${index}</td><td>今天晚上，很好的月光。</td><td>赵家的狗</td></tr>`);
   const body = `<p>开头。</p><table border="1">${rows.join("")}</table><p>结尾。</p>`;
   await importBook(one, epub({ title: "长表格", chapters: { "a.xhtml": { title: "一", body } } }));

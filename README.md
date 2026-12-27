@@ -21,7 +21,7 @@
     npm install
     npm run check
 
-在浏览器里开发，用真实内核和一个本机测试账号：
+在浏览器里开发，用真实内核和一份本机测试资料：
 
     cargo run -p paige-dev -- /tmp/paige-data 4100 http://127.0.0.1:8787 signed-in
     npm run dev

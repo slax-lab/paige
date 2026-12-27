@@ -23,5 +23,6 @@
   { "about": "the same display twice", "change": { "show": ["list", "list"] }, "field": "show" },
   { "about": "an unknown display", "change": { "show": ["popup"] }, "field": "show" },
   { "about": "an empty prompt", "change": { "prompt": "" }, "field": "prompt" },
-  { "about": "a field that does not exist", "change": { "script": "alert(1)" }, "field": "unknown" }
+  { "about": "a field that does not exist", "change": { "script": "alert(1)" }, "field": "unknown" },
+  { "about": "a whole number with a point", "change": { "version": 1.0 } }
 ]

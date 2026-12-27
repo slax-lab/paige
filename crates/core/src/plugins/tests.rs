@@ -231,6 +231,22 @@ async fn another_task_sends_nothing_before_a_new_start() {
 }
 
 #[tokio::test]
+async fn an_older_version_that_returns_does_not_start_again() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), model().await);
+    model.permits.forget_permits(2000);
+    let app = device(dir.path(), "mac");
+    use_model(&app, &model).await;
+    let book = import(&app, &book(1)).await;
+    let id = "me.words";
+    call(&app, "plugins.install", json!({ "text": plugin(id, "One") })).await;
+    act(&app, "start", &book, id).await;
+    until("the first request", || model.asked() == 1).await;
+    call(&app, "plugins.install", json!({ "text": plugin(id, "Two") })).await;
+    call(&app, "plugins.install", json!({ "text": plugin(id, "One") })).await;
+    assert_eq!(state(&app, &book, id).await["status"], "off");
+}
+
+#[tokio::test]
 async fn removing_a_plugin_or_a_book_removes_the_results() {
     let (dir, model) = (tempfile::tempdir().unwrap(), model().await);
     let app = device(dir.path(), "mac");

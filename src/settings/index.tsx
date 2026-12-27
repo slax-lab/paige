@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { version } from "../../package.json";
-import { AccountSettings } from "../account";
 import { call } from "../api";
-import type { AccountState, Source } from "../commands";
+import type { AppState, Source } from "../commands";
+import { DeviceSettings } from "../devices";
 import { AiSettings } from "../learn";
 import { CatalogDialog } from "../library/CatalogDialog";
 import { ConfirmDialog } from "../library/dialogs";
@@ -17,10 +17,10 @@ import { Plugins } from "./Plugins";
 import { texts } from "./text";
 import { Update } from "./Update";
 
-export function Settings({ account }: { account: AccountState }) {
+export function Settings({ state }: { state: AppState }) {
   return (
     <div className="settings">
-      <AccountSettings account={account} />
+      <DeviceSettings state={state} />
       <AiSettings />
       <Catalogs />
       <Plugins />
@@ -71,29 +71,36 @@ function Appearance() {
 }
 
 /** Only the app on a computer has this. In a browser and on a phone the command is unknown. */
-function Background() {
+export function Background() {
   const text = useText(texts);
   const { data, reload } = useData(() => call("shell.state"), []);
   const [failed, setFailed] = useState(false);
   if (!data) return null;
-  const change = (on: boolean) =>
-    call("shell.setKeepRunning", { on }).then(
-      () => setFailed(false),
-      () => setFailed(true),
-    );
+  const change = (name: "shell.setKeepRunning" | "shell.setStartAtLogin", on: boolean) =>
+    call(name, { on })
+      .then(
+        () => setFailed(false),
+        () => setFailed(true),
+      )
+      .then(reload);
   return (
     <section>
       <h2>{text.background}</h2>
       {data.canKeepRunning && (
         <>
           <label className="settings-check">
-            <input type="checkbox" checked={data.keepRunning} onChange={(event) => void change(event.target.checked).then(reload)} />
+            <input type="checkbox" checked={data.keepRunning} onChange={(event) => void change("shell.setKeepRunning", event.target.checked)} />
             {text.keepRunning}
           </label>
           <p className="small muted">{text.keepRunningNote}</p>
-          {failed && <p role="alert">{text.notSaved}</p>}
         </>
       )}
+      <label className="settings-check">
+        <input type="checkbox" checked={data.startAtLogin} onChange={(event) => void change("shell.setStartAtLogin", event.target.checked)} />
+        {text.startAtLogin}
+      </label>
+      <p className="small muted">{text.startAtLoginNote}</p>
+      {failed && <p role="alert">{text.notSaved}</p>}
       <button type="button" onClick={() => void call("shell.quit")}>
         {text.quit}
       </button>

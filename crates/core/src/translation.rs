@@ -24,7 +24,7 @@ use crate::ai::answer_in_background;
 use crate::app::{Event, args, reply, unknown};
 use crate::book::{self, Chapter, Paragraph, Progress};
 use crate::store::now_ms;
-use crate::{AccountState, App, Error, Place, Result, Store, ai, library, plugins};
+use crate::{App, Error, Place, Result, Store, ai, library, plugins};
 
 #[cfg(test)]
 pub mod tests;
@@ -423,7 +423,7 @@ fn page<'a>(paragraphs: &[&'a Paragraph], start: u32) -> Vec<&'a Paragraph> {
 
 // ---- The work of a computer ----
 
-/// Runs while an account is open. It makes one part at a time, so questions of the user do not wait.
+/// Runs while the library is open. It makes one part at a time, so questions of the user do not wait.
 pub async fn watch(app: App) {
     let Ok(store) = app.store() else { return };
     if !app.config().computer {
@@ -471,19 +471,12 @@ pub async fn record(events: &mut Receiver<Event>, kinds: &[&str]) {
     }
 }
 
-pub fn device(app: &App) -> Result<String> {
-    match app.account() {
-        AccountState::SignedIn { device_id, .. } => Ok(device_id),
-        AccountState::SignedOut => Err(Error::new("signedOut", "no account is open")),
-    }
-}
-
 /// Makes the next part. Returns `false` if there is nothing to do now.
 async fn step(app: &App, store: &Arc<Store>) -> Result<bool> {
     if !ai::has_source(app) {
         return Ok(false);
     }
-    let device = device(app)?;
+    let device = app.device_id()?;
     let mut jobs = Vec::new();
     for (book_id, job) in store.list::<Job>(JOB)? {
         if job.active {

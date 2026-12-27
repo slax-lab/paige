@@ -153,11 +153,11 @@ pub fn passages<'a>(units: impl Iterator<Item = (String, &'a Unit)>, declared: &
         .next()
         .unwrap_or_default()
         .to_ascii_lowercase();
-    // The language in the file is often wrong, so the letters decide first.
+    // The language in the file is often wrong, so the letters decide between Chinese and the other languages.
     let language = match (han * 5 > latin, declared.as_str()) {
         (true, "ja") => "ja",
         (true, _) => "zh",
-        (false, "" | "zh" | "ja" | "und") => "en",
+        (false, "" | "zh" | "ja" | "und" | "eng" | "english") => "en",
         (false, other) => other,
     };
     Passages {
@@ -296,6 +296,8 @@ mod tests {
         for (text, declared, language) in [
             ("A fine moon tonight.", "zh-CN", "en"),
             ("Une belle lune.", "fr-FR", "fr"),
+            ("A fine moon tonight.", "eng", "en"),
+            ("A fine moon tonight.", "English", "en"),
             ("今夜の月", "ja", "ja"),
         ] {
             let unit = unit(&format!("<p>{text}</p>"));

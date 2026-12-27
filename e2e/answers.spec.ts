@@ -4,8 +4,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import type { AccountState, AiRoute, Question } from "../src/commands";
-import { test as base, eventually, expect, pair, signIn } from "./accounts";
+import type { AiRoute } from "../src/commands";
+import { test as base, eventually, expect, pair } from "./devices";
 import type { Device } from "./device";
 import { epub, importBook } from "./epub";
 
@@ -15,7 +15,6 @@ interface Model {
   prompts: string[];
   /** The number of answers that the other side ended early. */
   cancelled: number;
-  broken: boolean;
   finish(): void;
 }
 
@@ -25,11 +24,10 @@ const test = base.extend<{ model: Model }>({
     const finished = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const model: Model = { url: "", prompts: [], cancelled: 0, broken: false, finish };
+    const model: Model = { url: "", prompts: [], cancelled: 0, finish };
     const server = createServer(async (request, response) => {
       let body = "";
       for await (const part of request) body += part;
-      if (model.broken) return response.writeHead(500).end();
       model.prompts.push(body);
       const send = (content: string) => response.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
       let done = false;
@@ -79,8 +77,8 @@ const useModel = (computer: Device, model: Model) =>
   computer.call("ai.select", { source: { type: "openai", baseUrl: model.url, model: "m" } });
 const route = async (device: Device) => (await device.call<AiRoute>("ai.route")).via;
 
-test("a stop on the phone ends the work of the computer", async ({ page, device, server, model }) => {
-  const { computer, phone } = await pair(device, server);
+test("a stop on the phone ends the work of the computer", async ({ page, device, model }) => {
+  const { computer, phone } = await pair(device);
   await useModel(computer, model);
   await importBook(phone, book);
   await eventually(() => route(phone)).toBe("computer");
@@ -97,7 +95,7 @@ test("a stop on the phone ends the work of the computer", async ({ page, device,
   await expect.poll(() => model.cancelled).toBe(1);
 });
 
-test("the user chooses the model of the computer on the phone", async ({ page, device, server }) => {
+test("the user chooses the model of the computer on the phone", async ({ page, device }) => {
   const programs = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
   const efforts = ["low", "medium", "high", "xhigh", "max"];
   const models = [
@@ -117,7 +115,7 @@ esac
 `,
     { mode: 0o755 },
   );
-  const { computer, phone } = await pair((options) => device({ ...options, programs }), server);
+  const { computer, phone } = await pair((options) => device({ ...options, programs }));
   await computer.call("ai.select", { source: { type: "claude" } });
   await importBook(phone, book);
   await eventually(() => route(phone)).toBe("computer");
@@ -144,9 +142,9 @@ esac
   expect(await readFile(path.join(programs, "arguments"), "utf8")).toContain("--model haiku --effort low");
 });
 
-test("a question waits until the computer comes back", async ({ page, device, server, model }) => {
+test("a question waits until the computer comes back", async ({ page, device, model }) => {
   test.setTimeout(90_000);
-  const { computer, phone } = await pair(device, server);
+  const { computer, phone } = await pair(device);
   await useModel(computer, model);
   model.finish();
   await importBook(phone, book);
@@ -175,57 +173,8 @@ test("a question waits until the computer comes back", async ({ page, device, se
   expect(model.prompts[0]).toContain("Read up to: 一 (");
 });
 
-test.describe("with a trial", () => {
-  test.use({ trialModel: async ({ model }, use) => use(model.url) });
-
-  test("a new user without a computer asks with the trial", async ({ page, device, server, model }) => {
-    const phone = await device({ phone: true });
-    await signIn(phone, server);
-    await importBook(phone, book);
-    const left = async () => {
-      const state = await phone.call<AccountState>("account.state");
-      return state.status === "signedIn" && state.trialLeft;
-    };
-    await page.goto(phone.url);
-    await openBook(page);
-    const panel = await openQuestions(page);
-    await expect(panel).toContainText("问题发给小舒的试用服务，还可以问 20 次");
-
-    await send(page, "它为什么慢？");
-    const answer = panel.locator(".learn-question");
-    await expect(answer).toContainText("因为它");
-    model.finish();
-    await expect(answer).toContainText("因为它很小心。");
-    await expect(answer).toContainText("Test model");
-    await expect(panel).toContainText("还可以问 19 次");
-    expect(model.prompts[0]).toContain("它为什么慢？");
-
-    // A problem of the model service costs no question.
-    model.broken = true;
-    await send(page, "第二个问题？");
-    await expect(answer.first()).toHaveAttribute("data-status", "failed");
-    await eventually(left).toBe(19);
-    model.broken = false;
-    await answer.first().getByRole("button", { name: "再问一次" }).click();
-    await expect(answer.first()).toContainText("因为它很小心。");
-    await eventually(left).toBe(18);
-  });
-
-  test("the computer of the user comes before the trial", async ({ device, server, model }) => {
-    const { computer, phone } = await pair(device, server);
-    expect(await route(phone)).toBe("trial");
-    await useModel(computer, model);
-    model.finish();
-    const bookId = await importBook(phone, book);
-    await eventually(() => route(phone)).toBe("computer");
-    await phone.call("ai.ask", { bookId, question: "它为什么慢？" });
-    const answers = () => phone.call<Question[]>("ai.questions", { bookId });
-    await eventually(async () => (await answers())[0]?.answeredBy).toBe("Test computer · 127.0.0.1");
-  });
-});
-
 test("the draft of a question stays when the user closes the panel", async ({ page, device }) => {
-  const here = await device({ signedIn: true });
+  const here = await device({ testLibrary: true });
   await importBook(here, book);
   await page.goto(here.url);
   await openBook(page);

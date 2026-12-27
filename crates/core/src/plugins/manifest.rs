@@ -101,10 +101,11 @@ pub fn parse(value: &Value, official: bool) -> Result<Plugin> {
     let id = id
         .filter(|id| id.starts_with(OFFICIAL) == official)
         .ok_or_else(|| bad("id"))?;
-    let version = get("version").and_then(Value::as_u64);
-    let version = version
-        .filter(|version| (1..=1_000_000).contains(version))
-        .ok_or_else(|| bad("version"))?;
+    // JSON has one type for numbers, so 1.0 is a whole number too.
+    let version = get("version")
+        .and_then(Value::as_f64)
+        .filter(|version| version.fract() == 0.0 && (1.0..=1_000_000.0).contains(version))
+        .ok_or_else(|| bad("version"))? as u64;
     let name = get("name")
         .and_then(|value| local(value, 30))
         .ok_or_else(|| bad("name"))?;

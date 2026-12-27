@@ -12,6 +12,9 @@
 - [x] 8. 合并、独立评审、全平台验收。检查：[验收](eval.md)逐条有证据。
 - [x] 9. 全书翻译：见[变更说明](../changes/book-translation-v1/README.md)。检查：规格第 13 节的 11，以及 `npm run check`。
 - [ ] 10. 自动升级：从 GitHub 升级电脑上的应用。检查：用两个真实的 GitHub 版本，在 macOS、Windows 和 Linux 上各升级一次。见[变更说明](../changes/auto-update-v1/README.md)。
-- [x] 11. 插件：每本书单独打开，见[变更说明](../changes/book-plugins-v1/README.md)。检查：规格第 13 节的 12，以及 `npm run check`。
+- [ ] 11. 登录后自动启动：见[变更说明](../changes/start-at-login-v1/README.md)。检查：在 macOS、Windows 和 Linux 上各重启一次电脑，登录后从手机提问。
+- [ ] 12. Linux 的 server 模式：见[变更说明](../changes/host-mode-v1/README.md)。检查：重启一台真实的 Linux 电脑，不登录，从手机提问。
+- [ ] 13. 去掉账号，改用配对码：见[变更说明](../changes/pairing-code-v1/README.md)。它代替第 4 步的账号服务和第 5 步的试用额度。检查：`npm run check`，再用真实的手机和电脑在两个网络之间配对一次。
+- [x] 14. 插件：每本书单独打开，见[变更说明](../changes/book-plugins-v1/README.md)。检查：规格第 13 节的 12，以及 `npm run check`。
 
 第 2 到第 7 步同时进行。每一步只改自己的目录。共用文件 `src/commands.ts`、`src/styles.css` 和 `crates/core/src/app.rs` 有变化时，由负责整合的人合并。

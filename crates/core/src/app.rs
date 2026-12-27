@@ -8,10 +8,10 @@ use serde_json::Value;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
-use crate::account::AccountState;
+use crate::devices::AppState;
 use crate::store::now_ms;
 use crate::{
-    Error, Log, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, log, notes, plugins,
+    Error, Log, Record, Result, StandIns, Store, ai, book, devices, dictionary, learn, library, log, notes, plugins,
     sources, sync, translation,
 };
 
@@ -26,11 +26,9 @@ pub const USER_AGENT: &str = concat!(
 pub struct Config {
     /// The private data directory of the app.
     pub data: PathBuf,
-    /// The address of the account server.
-    pub server: String,
     /// A name for the device list, for example "MacBook Pro".
     pub device_name: String,
-    /// `true` for a computer. A computer can run AI programs and approve devices.
+    /// `true` for a computer. A computer can run AI programs.
     pub computer: bool,
     /// `true` keeps secrets in the key store of the system. Tests use `false`, which keeps them in a file.
     pub key_store: bool,
@@ -44,20 +42,20 @@ pub struct Event {
 
 /// The core of one running app. Clones share the same state.
 ///
-/// Each command gets a handle that is bound to the open account. After the account closes, this handle cannot read,
-/// write or send events. So a late result of one account never reaches another account.
+/// Each command gets a handle that is bound to the open library. After the library closes, this handle cannot read,
+/// write or send events. So a late result of one library never reaches another library.
 #[derive(Clone)]
 pub struct App {
     inner: Arc<Inner>,
-    /// The number of the opening that this handle belongs to. `None` follows the current account.
+    /// The number of the opening that this handle belongs to. `None` follows the current library.
     opening: Option<u64>,
 }
 
-/// The account that is open now. One lock holds all parts, so they always belong together.
+/// The library that is open now. One lock holds all parts, so they always belong together.
 #[derive(Default)]
 struct Opening {
     number: u64,
-    state: AccountState,
+    state: AppState,
     store: Option<Arc<Store>>,
     /// `true` after the start of the background work.
     working: bool,
@@ -69,9 +67,9 @@ struct Inner {
     http: reqwest::Client,
     events: broadcast::Sender<Event>,
     opening: RwLock<Opening>,
-    /// The number of `opening`, for tasks that wait for the end of an account.
+    /// The number of `opening`, for tasks that wait for the end of an library.
     openings: watch::Sender<u64>,
-    accounts: account::Accounts,
+    devices: devices::Devices,
     ai: ai::State,
     learn: learn::State,
     sources: sources::State,
@@ -103,7 +101,7 @@ impl App {
                 events: broadcast::channel(256).0,
                 opening: RwLock::default(),
                 openings: watch::channel(0).0,
-                accounts: account::Accounts::default(),
+                devices: devices::Devices::default(),
                 ai: ai::State::default(),
                 learn: learn::State::default(),
                 sources: sources::State::default(),
@@ -114,7 +112,7 @@ impl App {
             }),
             opening: None,
         };
-        account::restore(&app)?;
+        devices::restore(&app);
         Ok(app)
     }
 
@@ -131,9 +129,9 @@ impl App {
 
     async fn run(&self, name: &str, args: Value) -> Result<Value> {
         let (module, action) = name.split_once('.').unwrap_or((name, ""));
-        account::start(self);
-        if module == "account" {
-            return account::call(self, action, args).await;
+        devices::start(self);
+        if module == "devices" {
+            return devices::call(self, action, args).await;
         }
         let app = &self.bound();
         match module {
@@ -190,8 +188,8 @@ impl App {
         &self.inner.ai
     }
 
-    pub(crate) fn accounts(&self) -> &account::Accounts {
-        &self.inner.accounts
+    pub(crate) fn devices(&self) -> &devices::Devices {
+        &self.inner.devices
     }
 
     pub(crate) fn learn(&self) -> &learn::State {
@@ -245,7 +243,7 @@ impl App {
 
     pub fn emit(&self, name: &str, data: impl Serialize) {
         let data = serde_json::to_value(data).unwrap_or(Value::Null);
-        // The lock stays during the send, so no event of an account can follow the end of this account.
+        // The lock stays during the send, so no event of an library can follow the end of this library.
         let opening = self.opening();
         if self.owns(&opening) {
             // An error only means that no interface listens.
@@ -274,7 +272,7 @@ impl App {
         self.opening.is_none_or(|number| number == opening.number)
     }
 
-    /// A handle for the account that is open now. A handle that is already bound stays the same.
+    /// A handle for the library that is open now. A handle that is already bound stays the same.
     pub fn bound(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -282,7 +280,7 @@ impl App {
         }
     }
 
-    /// A handle that follows the current account. Only the account module needs it.
+    /// A handle that follows the current library. Only the devices module needs it.
     pub(crate) fn unbound(&self) -> Self {
         Self {
             inner: self.inner.clone(),
@@ -290,7 +288,7 @@ impl App {
         }
     }
 
-    /// Runs a long task of the current account. The task stops when the account closes.
+    /// Runs a long task of the current library. The task stops when the library closes.
     pub fn spawn<T: Send + 'static>(&self, task: impl Future<Output = T> + Send + 'static) -> JoinHandle<Option<T>> {
         let app = self.bound();
         tokio::spawn(async move {
@@ -301,7 +299,7 @@ impl App {
         })
     }
 
-    /// Waits until the account of this handle closes.
+    /// Waits until the library of this handle closes.
     pub async fn closed(&self) {
         let mut openings = self.inner.openings.subscribe();
         let number = self.bound().opening;
@@ -309,25 +307,25 @@ impl App {
         let _ = openings.wait_for(|current| Some(*current) != number).await;
     }
 
-    /// Returns the database of the current account.
+    /// Returns the database of the current library.
     pub fn store(&self) -> Result<Arc<Store>> {
         let opening = self.opening();
         let store = opening.store.clone().filter(|_| self.owns(&opening));
-        store.ok_or_else(|| Error::new("signedOut", "no account is open"))
+        store.ok_or_else(|| Error::new("closed", "the library is not open"))
     }
 
-    /// Replaces the open account and closes the old one. Returns a handle that is bound to the new account.
-    /// All work of the old account stops, and the work of the new account starts.
-    pub(crate) fn open(&self, state: AccountState, store: Option<Arc<Store>>) -> Self {
-        if let (AccountState::SignedIn { device_id, .. }, Some(store)) = (&state, &store) {
-            // No command can reach this account yet. A storage problem shows again at the next command.
+    /// Replaces the open library and closes the old one. Returns a handle that is bound to the new library.
+    /// All work of the old library stops, and the work of the new library starts.
+    pub(crate) fn open(&self, state: AppState, store: Option<Arc<Store>>) -> Self {
+        if let (AppState::Open { device_id, .. }, Some(store)) = (&state, &store) {
+            // No command can reach this library yet. A storage problem shows again at the next command.
             if let Err(error) = ai::recover(store, device_id) {
                 self.log().failure("questions of the last run", &error);
             }
         }
         self.log().info(match &state {
-            AccountState::SignedIn { .. } => "account opened",
-            AccountState::SignedOut => "account closed",
+            AppState::Open { .. } => "library opened",
+            AppState::Closed => "library closed",
         });
         let mut opening = self.opening_mut();
         let number = opening.number + 1;
@@ -340,7 +338,7 @@ impl App {
                 working: false,
             },
         );
-        // The lock stays until here, so this cannot stop a question of the new account.
+        // The lock stays until here, so this cannot stop a question of the new library.
         self.ai().stop_all();
         drop(opening);
         if let Some(store) = old.store {
@@ -351,14 +349,14 @@ impl App {
             inner: self.inner.clone(),
             opening: Some(number),
         };
-        app.emit("account.changed", state);
-        if self.accounts().is_started() {
+        app.emit("app.changed", state);
+        if self.devices().is_started() {
             app.start_work();
         }
         app
     }
 
-    /// Starts the work that runs while an account is open. A second call does nothing.
+    /// Starts the work that runs while an library is open. A second call does nothing.
     pub(crate) fn start_work(&self) {
         let mut opening = self.opening_mut();
         let Some(store) = opening
@@ -388,17 +386,17 @@ impl App {
         });
     }
 
-    pub fn account(&self) -> AccountState {
+    pub fn state(&self) -> AppState {
         let opening = self.opening();
         if self.owns(&opening) {
             opening.state.clone()
         } else {
-            AccountState::SignedOut
+            AppState::Closed
         }
     }
 
-    /// Changes the state of the open account, and tells the interface if it is different.
-    pub fn update_account(&self, change: impl FnOnce(&mut AccountState)) -> Option<AccountState> {
+    /// Changes the state of the open library, and tells the interface if it is different.
+    pub fn update_state(&self, change: impl FnOnce(&mut AppState)) -> Option<AppState> {
         let mut opening = self.opening_mut();
         if !self.owns(&opening) {
             return None;
@@ -410,28 +408,15 @@ impl App {
         if state == before {
             return None;
         }
-        if let (
-            AccountState::SignedIn {
-                approved: old_approved,
-                offline: old_offline,
-                ..
-            },
-            AccountState::SignedIn { approved, offline, .. },
-        ) = (&before, &state)
-            && (old_approved, old_offline) != (approved, offline)
-        {
-            self.log()
-                .info(&format!("account approved {approved}, offline {offline}"));
-        }
-        self.emit("account.changed", &state);
+        self.emit("app.changed", &state);
         Some(state)
     }
 
-    /// The private directory of the current account, for books and rebuildable data.
-    pub fn account_directory(&self) -> Result<PathBuf> {
-        match self.account() {
-            AccountState::SignedIn { account_id, .. } => Ok(self.inner.config.data.join("accounts").join(account_id)),
-            AccountState::SignedOut => Err(Error::new("signedOut", "no account is open")),
+    /// The private directory of the current library, for books and rebuildable data.
+    pub fn library_directory(&self) -> Result<PathBuf> {
+        match self.state() {
+            AppState::Open { library_id, .. } => Ok(self.inner.config.data.join(devices::DIRECTORY).join(library_id)),
+            AppState::Closed => Err(Error::new("closed", "the library is not open")),
         }
     }
 

@@ -205,7 +205,14 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
                     "the largest number of plugins is installed",
                 ));
             }
+            let _books = app.lock_books();
             app.put(PLUGIN, &plugin.id, &value)?;
+            // Another task needs a new start, also when the old version comes back later.
+            for (id, job) in store.list::<Job>(JOB)? {
+                if job.plugin_id == plugin.id && job.active && job.task != Some(plugin.task()) {
+                    app.put(JOB, &id, &Job { active: false, ..job })?;
+                }
+            }
             reply(plugin)
         }
         "remove" => reply(remove(app, &args::<Id>(value)?.id)?),
@@ -455,7 +462,7 @@ fn items(store: &Store, book_id: &str) -> Result<Vec<ItemView>> {
 
 // ---- The work of a computer ----
 
-/// Runs while an account is open. It makes one part at a time.
+/// Runs while the app is open. It makes one part at a time.
 pub async fn watch(app: App) {
     let Ok(store) = app.store() else { return };
     if !app.config().computer {
@@ -491,7 +498,7 @@ async fn step(app: &App, store: &Arc<Store>) -> Result<bool> {
     if !ai::has_source(app) {
         return Ok(false);
     }
-    let device = translation::device(app)?;
+    let device = app.device_id()?;
     let mut jobs = Vec::new();
     for (_, job) in store.list::<Job>(JOB)? {
         if job.is_wanted() {

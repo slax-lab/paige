@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
+import { clickTool } from "./select";
 
 /** A synthetic font. It has only "a", "b", "“" and "中", and each of them is two characters wide. */
 const wide =
@@ -45,7 +46,7 @@ async function open(page: Page, one: Device, title: string) {
 async function openLayout(page: Page, one: Device, title: string) {
   await open(page, one, title);
   await page.locator(".reader-stage").click();
-  await page.getByRole("button", { name: "排版", exact: true }).click();
+  await clickTool(page, "排版");
 }
 
 /** Tells for the first of each sign in the text if `wide` draws it. The text must not be justified. */
@@ -69,7 +70,7 @@ const isWide = (page: Page, signs: string[]) =>
 
 test("the Chinese font and the English font are separate, and stay after a restart", async ({ page, device }) => {
   await install(page, ["TsangerXuanSanM-W04", "Brela"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("蜗牛", chinese));
   await openLayout(page, one, "蜗牛");
   const han = page.getByRole("radiogroup", { name: "中文字体" });
@@ -91,7 +92,7 @@ test("the Chinese font and the English font are separate, and stay after a resta
 
 test("fonts that are not on the device are hidden", async ({ page, device }) => {
   await install(page, []);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("蜗牛", chinese));
   await importBook(one, book("Snail", english, "en"));
   await openLayout(page, one, "蜗牛");
@@ -110,7 +111,7 @@ test("fonts that are not on the device are hidden", async ({ page, device }) => 
 
 test("only installed device fonts appear alongside the built-in fonts", async ({ page, device }) => {
   await install(page, ["TsangerXuanSanM-W04"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("蜗牛", chinese));
   await openLayout(page, one, "蜗牛");
   const han = page.getByRole("radiogroup", { name: "中文字体" });
@@ -122,7 +123,7 @@ test("only installed device fonts appear alongside the built-in fonts", async ({
 
 test("an English book uses the English font, also over the font of the book", async ({ page, device }) => {
   await install(page, ["Brela-Regular"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("Snail", english, "en", "p { font-family: monospace }"));
   await openLayout(page, one, "Snail");
   const fonts = page.getByRole("radiogroup", { name: "字体" });
@@ -135,7 +136,7 @@ test("an English book uses the English font, also over the font of the book", as
 
 test("a selected font that is gone does not break the page", async ({ page, device }) => {
   await install(page, []);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("蜗牛", chinese));
   await page.goto(one.url);
   await page.evaluate(() => localStorage.setItem("reader", JSON.stringify({ font: "yunhei", latin: "brela" })));
@@ -145,7 +146,7 @@ test("a selected font that is gone does not break the page", async ({ page, devi
 
 test("the fonts in the app draw the text without other fonts on the device", async ({ page, device }) => {
   await install(page, []);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("蜗牛", chinese));
   await openLayout(page, one, "蜗牛");
   const loaded = () =>
@@ -162,7 +163,7 @@ test("the fonts in the app draw the text without other fonts on the device", asy
 
 test("Chinese words in an English book have the Chinese font", async ({ page, device }) => {
   await install(page, ["TsangerXuanSanM-W04", "Brela"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("Mixed", `中 ${english}`, "en"));
   await openLayout(page, one, "Mixed");
   await page.getByRole("radiogroup", { name: "中文字体" }).getByRole("radio", { name: "仓耳玄三" }).click();
@@ -181,7 +182,7 @@ test("Chinese words in an English book have the Chinese font", async ({ page, de
 
 test("the English font also draws the letters where a Chinese book has its own font", async ({ page, device }) => {
   await install(page, ["Brela"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const css = "p { font-family: serif } @media all { b { font-family: Mine, serif } } code { font-family: Courier }";
   const body = `中aba“中</p><p><b>啊bab</b><i style="font-family: serif">吧bbb</i><code>obo</code>${"从前有一只蜗牛。".repeat(20)}`;
   await importBook(one, book("蜗牛", body, "zh", css));
@@ -202,7 +203,7 @@ test("the English font also draws the letters where a Chinese book has its own f
 
 test("an English paragraph in a Chinese book has English quotation marks", async ({ page, device }) => {
   await install(page, ["Brela"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("蜗牛", `“The snail walks slowly to the old garden wall.”</p><p>${"从前有一只蜗牛。".repeat(30)}`));
   await openLayout(page, one, "蜗牛");
   expect(await isWide(page, ["“"])).toEqual([false]);
@@ -212,7 +213,7 @@ test("an English paragraph in a Chinese book has English quotation marks", async
 
 test("a Chinese paragraph in an English book has Chinese quotation marks", async ({ page, device }) => {
   await install(page, ["Brela"]);
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, book("Mixed", `“从前有一只蜗牛，它读了 Alice’s Adventures 这本书。”</p><p>${"The snail walks slowly. ".repeat(40)}`, "en"));
   await openLayout(page, one, "Mixed");
   await page.getByRole("radio", { name: "Brela" }).click();

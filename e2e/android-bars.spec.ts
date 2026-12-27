@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./device";
 import { importBook, sampleBook } from "./epub";
+import { clickTool } from "./select";
 
 // The Android app paints the areas of the clock and the home bar with the colour that shell.js reports.
 // This runs the real shell.js. MainActivity.kt has the other side.
@@ -15,7 +16,7 @@ const paper = (page: Page) =>
   });
 
 test("the bars of Android have the colour of the page", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.addInitScript(`
     window.PaigeActivity = { update: (reading, paper) => (window.bars = paper), touch() {}, refreshScreen() {} };
@@ -29,7 +30,7 @@ test("the bars of Android have the colour of the page", async ({ page, device })
   const back = () => page.evaluate(() => void window.dispatchEvent(new Event("paige:back", { cancelable: true })));
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "排版" }).click();
+  await clickTool(page, "排版");
   for (const [name, color] of [
     ["米黄", "#f5ecd9"],
     ["深色", "#151a16"],

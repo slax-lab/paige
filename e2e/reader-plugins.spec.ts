@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
 import type { BookPlugins, PluginItem } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
-import { onePage } from "./select";
+import { clickTool, onePage } from "./select";
 
 async function finder() {
   const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
@@ -65,7 +65,7 @@ const words = (change: object = {}) =>
 
 async function start(device: (options: object) => Promise<Device>) {
   const claude = await finder();
-  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
   return { claude, here };
 }
@@ -103,7 +103,7 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   await open(page, here, "River Book");
   await showBars(page);
   await expect(tool(page, "人物")).toHaveCount(0);
-  await tool(page, "插件").click();
+  await clickTool(page, "插件");
   await page.getByRole("switch", { name: "人物" }).click();
   await expect(page.getByRole("button", { name: "打开“人物”" })).toBeVisible();
   await page.screenshot({ path: info.outputPath("plugins.png") });
@@ -140,7 +140,7 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   // Off and on again: nothing goes to the model.
   const asked = (await claude.prompts()).length;
   await showBars(page);
-  await tool(page, "插件").click();
+  await clickTool(page, "插件");
   const toggle = page.getByRole("switch", { name: "人物" });
   await toggle.click();
   await expect(page.locator('.reader-mark[data-style="plugin"]')).toHaveCount(0);
@@ -153,7 +153,10 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
 
   await open(page, here, "Other Book");
   await showBars(page);
-  await expect(tool(page, "插件")).toBeVisible();
+  await expect(page.locator(".reader-tools").getByRole("button")).toHaveCount(4);
+  // Without plugins, the buttons share the whole row.
+  const [row, last] = await Promise.all([page.locator(".reader-tools").boundingBox(), tool(page, "提问").boundingBox()]);
+  expect(Math.abs((row?.x ?? 0) + (row?.width ?? 0) - (last?.x ?? 0) - (last?.width ?? 0))).toBeLessThan(2);
   await expect(tool(page, "人物")).toHaveCount(0);
   await expect(page.locator('.reader-mark[data-style="plugin"]')).toHaveCount(0);
 });
@@ -219,16 +222,45 @@ test("text below a paragraph that arrives late does not move the page", async ({
   await expect(page.locator("x-plugin", { hasText: "About Name1" }).first()).toBeVisible();
 });
 
+test("in scroll mode, the text above appears when the reader goes back", async ({ page, device }) => {
+  const { here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await here.call("plugins.install", { text: words().toString() });
+  await page.addInitScript(() => localStorage.setItem("reader", JSON.stringify({ mode: "scroll" })));
+  await open(page, here, "River Book");
+  const host = page.locator(".reader-host");
+  await expect(async () => {
+    await host.evaluate((item) => (item.scrollTop = 900));
+    await expect(page.locator("h1").first()).not.toBeInViewport({ timeout: 300 });
+  }).toPass();
+  await page.waitForTimeout(400);
+  await here.call("plugins.start", { bookId, pluginId: "me.words" });
+  await expect
+    .poll(async () => (await here.call<BookPlugins>("plugins.book", { bookId })).plugins.find(({ id }) => id === "me.words")?.status)
+    .toBe("done");
+  const below = page.locator("p x-plugin", { hasText: "About Name1" });
+  await expect(below).toHaveCount(0);
+
+  // The text comes in above the page, and the line that the user reads stays.
+  const top = () => page.locator(".book-text p").nth(4).evaluate((item) => item.getBoundingClientRect().top);
+  await host.evaluate((item) => (item.scrollTop -= 100));
+  const before = await top();
+  await expect(below).toHaveCount(1);
+  expect(Math.abs((await top()) - before)).toBeLessThan(2);
+});
+
 test("the buttons fit on a small phone, and a phone cannot install", async ({ browser, device }, info) => {
-  const phone = await device({ signedIn: true, phone: true });
+  const phone = await device({ testLibrary: true, phone: true });
   const bookId = await importBook(phone, story("River Book"));
-  for (const pluginId of ["paige.translation", "paige.people"]) await phone.call("plugins.turn", { bookId, pluginId, on: true });
+  // Another device installed the second one.
+  await phone.call("plugins.install", { text: words().toString() });
+  for (const pluginId of ["paige.people", "me.words"]) await phone.call("plugins.turn", { bookId, pluginId, on: true });
   const context = await browser.newContext({ viewport: { width: 320, height: 640 }, locale: "zh-CN", userAgent: "Android" });
   const page = await context.newPage();
   await open(page, phone, "River Book");
   await showBars(page);
   // Half of a button at the edge shows that the row goes on.
-  const next = await tool(page, "译文").boundingBox();
+  const next = await tool(page, "生词").boundingBox();
   expect(next && next.x < 310 && next.x + next.width > 320).toBe(true);
   await page.waitForTimeout(400);
   await page.screenshot({ path: info.outputPath("phone.png") });

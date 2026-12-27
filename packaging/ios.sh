@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the app for the iOS simulator. For a real iPhone, see packaging/README.md.
-# Usage: packaging/ios.sh. PAIGE_SERVER sets the address of the account server.
+# Usage: packaging/ios.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=dist-packages/ios

@@ -172,7 +172,7 @@ pub fn file_path(app: &App, file: &str) -> Result<PathBuf> {
     if file.len() != 64 || !file.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(Error::new("badRecord", "the file of the book has a wrong name"));
     }
-    Ok(app.account_directory()?.join("books").join(format!("{file}.epub")))
+    Ok(app.library_directory()?.join("books").join(format!("{file}.epub")))
 }
 
 fn list(app: &App) -> Result<Vec<Book>> {
@@ -491,7 +491,7 @@ pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     // The user can import the book again after the merge.
     let store = app.store()?;
     deleted.retain(|id| !matches!(store.get::<Value>("book", id), Ok(Some(_))));
-    let Ok(files) = std::fs::read_dir(app.account_directory()?.join("books")) else {
+    let Ok(files) = std::fs::read_dir(app.library_directory()?.join("books")) else {
         return Ok(());
     };
     for file in files.flatten() {

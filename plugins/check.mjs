@@ -50,7 +50,8 @@ export function checkFile(file, options) {
   if (Buffer.byteLength(text) > MAX_BYTES) return ["json", "the file is larger than 64 KB"];
   let plugin;
   try {
-    plugin = JSON.parse(text);
+    // Some editors on Windows write a mark at the start of the file.
+    plugin = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch (error) {
     return ["json", error.message];
   }

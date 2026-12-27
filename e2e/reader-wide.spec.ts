@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png } from "./epub";
+import { clickTool } from "./select";
 
 // Two pages next to each other in a wide window.
 
@@ -43,7 +44,7 @@ const foot = (page: Page) => page.locator(".reader-foot");
 for (const rtl of [false, true]) {
   test(`two pages show the whole text in order${rtl ? ", from right to left" : ""}`, async ({ page, device }) => {
     await page.setViewportSize({ width: 1728, height: 900 });
-    await open(page, await device({ signedIn: true }), { title: "双页", rtl, chapters: { "a.xhtml": { title: "一", body: long } } });
+    await open(page, await device({ testLibrary: true }), { title: "双页", rtl, chapters: { "a.xhtml": { title: "一", body: long } } });
     const all: string[] = [];
     for (let number = 1; all.length < words.length && number < 40; number++) {
       await expect(foot(page)).toContainText(`第 ${number} /`);
@@ -58,7 +59,7 @@ for (const rtl of [false, true]) {
 
 test("the place stays when the window changes between one page and two", async ({ page, device }) => {
   await page.setViewportSize({ width: 1728, height: 900 });
-  await open(page, await device({ signedIn: true }), { title: "双页", chapters: { "a.xhtml": { title: "一", body: long } } });
+  await open(page, await device({ testLibrary: true }), { title: "双页", chapters: { "a.xhtml": { title: "一", body: long } } });
   await page.keyboard.press("PageDown");
   await page.keyboard.press("PageDown");
   await expect(foot(page)).toContainText("第 3 /");
@@ -80,7 +81,7 @@ test("the place stays when the window changes between one page and two", async (
 
 test("in a very wide window, the pages stay together and the empty sides still turn the page", async ({ page, device }) => {
   await page.setViewportSize({ width: 3440, height: 1000 });
-  await open(page, await device({ signedIn: true }), { title: "双页", chapters: { "a.xhtml": { title: "一", body: long } } });
+  await open(page, await device({ testLibrary: true }), { title: "双页", chapters: { "a.xhtml": { title: "一", body: long } } });
   const box = await page.locator(".reader-sheet").boundingBox();
   expect(box?.width).toBeLessThan(1600);
   expect((box?.x ?? 0) * 2 + (box?.width ?? 0)).toBeCloseTo(3440, 0);
@@ -99,7 +100,7 @@ test("in a very wide window, the pages stay together and the empty sides still t
 test("a cover stands in the middle, and the reader can select one page", async ({ page, device }) => {
   await page.setViewportSize({ width: 1728, height: 900 });
   const chapters = { "c.xhtml": { body: '<p><img src="p.png" alt=""/></p>' }, "a.xhtml": { title: "一", body: long } };
-  await open(page, await device({ signedIn: true }), { title: "双页", chapters, files: { "p.png": png(300, 400) } });
+  await open(page, await device({ testLibrary: true }), { title: "双页", chapters, files: { "p.png": png(300, 400) } });
   // The app opens the first chapter with text or the cover, so go to the cover.
   await page.keyboard.press("PageUp");
   await expect(foot(page)).toContainText("第 1 /");
@@ -109,7 +110,7 @@ test("a cover stands in the middle, and the reader can select one page", async (
   await expect.poll(async () => (await seen(page)).right.length).toBeGreaterThan(0);
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "排版" }).click();
+  await clickTool(page, "排版");
   await page.getByRole("radio", { name: "始终单页" }).click();
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await expect.poll(() => columns(page)).toBe("1");
@@ -120,7 +121,7 @@ test("a cover stands in the middle, and the reader can select one page", async (
 });
 
 test("English text starts at the left, Chinese text fills the line, and the reader can change it", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const english = `<p>${"It was a bright cold day in the wood behind the house. ".repeat(20)}</p>`;
   const css = "p { text-align: justify }";
   await importBook(one, epub({ title: "English", language: "en", css, chapters: { "a.xhtml": { title: "a", body: english } } }));
@@ -134,7 +135,7 @@ test("English text starts at the left, Chinese text fills the line, and the read
   expect(await align("中文书")).toBe("justify");
   expect(await align("English")).toBe("start");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "排版" }).click();
+  await clickTool(page, "排版");
   const check = page.getByRole("checkbox", { name: "两端对齐" });
   await expect(check).not.toBeChecked();
   await check.check();
