@@ -39,6 +39,11 @@ fn policy() -> Result<HeaderValue, Box<dyn std::error::Error>> {
 
 type Failure = (StatusCode, Json<Error>);
 
+/// A time in milliseconds from the environment.
+fn wait(name: &str) -> Option<Duration> {
+    std::env::var(name).ok()?.parse().ok().map(Duration::from_millis)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,10 +72,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         programs: Some(std::env::var_os("PAIGE_PROGRAMS").unwrap_or_default().into()),
         anthropic: std::env::var("PAIGE_ANTHROPIC").ok(),
         packs: std::env::var_os("PAIGE_PACKS").map(Into::into),
-        queue_wait: std::env::var("PAIGE_QUEUE_WAIT")
-            .ok()
-            .and_then(|ms| ms.parse().ok())
-            .map(Duration::from_millis),
+        queue_wait: wait("PAIGE_QUEUE_WAIT"),
+        daily_wait: wait("PAIGE_DAILY_WAIT"),
         ..StandIns::default()
     });
     if rest.iter().any(|arg| arg == "signed-in") {

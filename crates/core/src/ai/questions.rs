@@ -15,12 +15,12 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use super::prompt::{Point, Reading};
-use super::{Prompt, prompt, source};
+use super::{Prompt, daily, prompt, source};
 use crate::store::now_ms;
 use crate::sync::Computer;
 use crate::{AccountState, App, Error, Place, Result, Store, account, sync};
 
-const KIND: &str = "qa";
+pub const KIND: &str = "qa";
 /// A claim that is older than this belongs to a device that stopped. It is longer than the longest answer.
 const LEASE_MS: u64 = 10 * 60 * 1000;
 /// The time between a claim and the answer. Other computers get the claim by sync in this time.
@@ -45,6 +45,7 @@ pub enum Status {
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub id: String,
+    /// Empty for a conversation that is not about one book.
     pub book_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
@@ -278,7 +279,33 @@ pub fn ask(app: &App, book_id: String, place: Option<Place>, here: Option<Point>
     )
 }
 
+/// Puts a message without a question into the queue. This computer or another one writes it.
+pub fn queue(app: &App, id: String, prompt: Prompt) -> Result<()> {
+    let stored = Stored {
+        question: Question {
+            id,
+            book_id: String::new(),
+            place: None,
+            reading: Reading::default(),
+            question: String::new(),
+            answer: String::new(),
+            status: Status::Queued,
+            error_code: None,
+            answered_by: None,
+            created_at: now_ms(),
+        },
+        claim: None,
+        prompt: Some(prompt),
+    };
+    app.put(KIND, &stored.question.id, &stored)?;
+    app.ai().running.wake.notify_one();
+    Ok(())
+}
+
 pub fn retry(app: &App, id: &str) -> Result<Question> {
+    if daily::is_daily(id) {
+        return Err(Error::new("badRequest", "the app itself writes this message again"));
+    }
     let stored: Stored = app
         .store()?
         .get(KIND, id)?
@@ -340,7 +367,11 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
             reading => reading,
         };
         let place = question.place.as_ref();
-        let prompt = prompt::build(&app, &question.book_id, place, reading, &question.question).await?;
+        let prompt = if question.book_id.is_empty() {
+            prompt::talk(&app, &question.id, &question.question).await?
+        } else {
+            prompt::build(&app, &question.book_id, place, reading, &question.question).await?
+        };
         let route = route(&app).await?;
         let result = match route.via {
             Via::None => Err(Error::new("queued", "nobody can answer now")),

@@ -25,7 +25,34 @@ export function AiSettings() {
           )
         }
       </Loaded>
+      <DailyChoice />
     </section>
+  );
+}
+
+/** The choice is for all devices of the account. */
+function DailyChoice() {
+  const text = useText(texts);
+  const { data } = useData(() => call("ai.daily"), ["setting"]);
+  const [error, setError] = useState<string>();
+  if (!data) return null;
+  const change = (on: boolean) => {
+    setError(undefined);
+    call("ai.setDaily", { on }).catch((reason: CallError) => setError(reason.code));
+  };
+  return (
+    <>
+      <label className="settings-check">
+        <input type="checkbox" checked={data.on} onChange={(event) => change(event.target.checked)} />
+        {text.dailyOn}
+      </label>
+      <p className="small muted">{text.dailyNote}</p>
+      {error && (
+        <p className="error" role="alert">
+          {errorText(text, error)}
+        </p>
+      )}
+    </>
   );
 }
 

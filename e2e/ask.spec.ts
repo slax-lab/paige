@@ -45,12 +45,12 @@ test("an answer arrives piece by piece", async ({ page, device }) => {
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.getByRole("button", { name: "学习" }).click();
-  await expect(page.getByText("问过的问题会留在这里。")).toBeVisible();
+  await expect(page.getByText("小舒每天会在这里给你写几句话。")).toBeVisible();
 
   await ask(here, "为什么弯？");
   const answer = page.locator(".learn-question");
   await expect(answer).toContainText("线弯，");
-  await expect(answer.getByRole("button", { name: "停止" })).toBeVisible();
+  await expect(page.locator(".learn-composer").getByRole("button", { name: "停止" })).toBeVisible();
   await claude.finish();
   await expect(answer).toContainText("线弯，但没有断。");
   await expect(answer.locator("strong")).toHaveText("弯");

@@ -1,4 +1,4 @@
-//! Recaps, key ideas, exercises and the rings of the shell. See docs/spec.md sections 8 and 9.
+//! Recaps, key ideas and exercises. See docs/spec.md sections 8 and 9.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,7 +27,7 @@ pub const TEST_PACKS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/f
 const INSTALLED: &str = "learn.installed";
 /// The local value with the book and the unit of the first start.
 const START: &str = "learn.start";
-/// A shorter unit is a title page or a copyright page. It does not grow the shell.
+/// A shorter unit is a title page or a copyright page. It is not a chapter.
 const MIN_CHAPTER: usize = 200;
 const DUE_LIMIT: usize = 20;
 
@@ -118,10 +118,6 @@ struct ChapterLearning {
     read: bool,
     exercises: usize,
     answered: usize,
-    ring_done: bool,
-    /// The time when the ring was complete.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ring_at: Option<u64>,
 }
 
 pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
@@ -287,20 +283,6 @@ impl History {
         self.chapters.get(&chapter_record(book_id, chapter_id))
     }
 
-    /// A chapter gives a ring when the user has read it and answered all its exercises.
-    fn has_ring(&self, bundle: &Bundle, chapter: &Chapter) -> bool {
-        self.chapter(&bundle.book_id, &chapter.id).is_some()
-            && chapter
-                .exercises
-                .iter()
-                .all(|exercise| self.attempts.contains_key(&exercise.id))
-    }
-
-    fn rings(&self, bundle: &Bundle) -> usize {
-        let chapters = bundle.pack.chapters.iter();
-        chapters.filter(|chapter| self.has_ring(bundle, chapter)).count()
-    }
-
     /// The time since when the exercise waits. A new exercise waits from the end of its chapter.
     fn due_since(&self, bundle: &Bundle, chapter: &Chapter, exercise: &Exercise, now: u64) -> Option<u64> {
         let since = match self.reviews.get(&exercise.id) {
@@ -384,15 +366,13 @@ async fn answer(app: &App, exercise_id: &str, correct: bool) -> Result<Value> {
         correct,
         at,
     };
-    let rings = History::read(&store)?.rings(bundle);
     let old: Option<Review> = store.get("review", exercise_id)?;
     let review = schedule::next(&bundle.book_id, old.as_ref(), correct, at);
     app.put("attempt", &library::new_id()?, &attempt)?;
     if old.as_ref() != Some(&review) {
         app.put("review", exercise_id, &review)?;
     }
-    let ring = History::read(&store)?.rings(bundle) > rings;
-    Ok(json!({ "nextAt": review.next_at, "ring": ring }))
+    Ok(json!({ "nextAt": review.next_at }))
 }
 
 /// `chapter_id` is a chapter of the pack, or a unit that the user finished. The first time stays.
@@ -492,8 +472,6 @@ async fn overview(app: &App) -> Result<Vec<BookLearning>> {
                     read: true,
                     exercises: 0,
                     answered: 0,
-                    ring_done: true,
-                    ring_at: Some(chapter.read_at),
                 });
             }
             if book.last_at == 0 {
@@ -512,17 +490,15 @@ impl BookLearning {
             .chapter(&bundle.book_id, &chapter.id)
             .map(|chapter| chapter.read_at);
         let mut answered = 0;
-        let mut ring_at = read_at.unwrap_or(0);
         for exercise in &chapter.exercises {
             if history.due_since(bundle, chapter, exercise, now).is_some() {
                 self.due += 1;
             }
             let attempts = history.attempts.get(&exercise.id);
-            let Some((first, last)) = attempts.and_then(|all| Some((all.first()?, all.last()?))) else {
+            let Some(last) = attempts.and_then(|all| all.last()) else {
                 continue;
             };
             answered += 1;
-            ring_at = ring_at.max(first.at);
             self.last_at = self.last_at.max(last.at);
             if last.correct {
                 self.correct += 1;
@@ -531,15 +507,12 @@ impl BookLearning {
             }
         }
         self.last_at = self.last_at.max(read_at.unwrap_or(0));
-        let ring_done = history.has_ring(bundle, chapter);
         self.chapters.push(ChapterLearning {
             id: chapter.id.clone(),
             title: chapter.title.clone(),
             read: read_at.is_some(),
             exercises: chapter.exercises.len(),
             answered,
-            ring_done,
-            ring_at: ring_done.then_some(ring_at),
         });
     }
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AccountNotices, SignIn } from "./account";
 import { call, on } from "./api";
 import type { AccountState, Place } from "./commands";
-import { Learn } from "./learn";
+import { Learn, useDaily } from "./learn";
 import { Library } from "./library";
 import { reportStep } from "./log/report";
 import { Reader } from "./reader";
@@ -13,8 +13,8 @@ import { closeTopDialog } from "./ui/Dialog";
 import { useLanguage, useText } from "./ui/text";
 
 const texts = {
-  zh: { library: "书架", learn: "学习", settings: "设置", brand: "小舒" },
-  en: { library: "Books", learn: "Learn", settings: "Settings", brand: "Paige" },
+  zh: { library: "书架", learn: "学习", settings: "设置", brand: "小舒", unread: (count: number) => `${count} 条新消息` },
+  en: { library: "Books", learn: "Learn", settings: "Settings", brand: "Paige", unread: (count: number) => (count === 1 ? "1 new message" : `${count} new messages`) },
 };
 
 const tabs = ["library", "learn", "settings"] as const;
@@ -84,6 +84,8 @@ export function App() {
     );
   }, [firstRun, language]);
 
+  const unread = useDaily(account?.status === "signedIn" ? account.accountId : undefined);
+
   if (!account) return null;
   if (account.status === "signedOut") return <SignIn />;
   if (reading) {
@@ -103,6 +105,11 @@ export function App() {
         {tabs.map((name) => (
           <button type="button" key={name} aria-current={name === tab ? "page" : undefined} onClick={() => setTab(name)}>
             {text[name]}
+            {name === "learn" && unread > 0 && (
+              <span className="nav-count" role="img" aria-label={text.unread(unread)}>
+                {unread}
+              </span>
+            )}
           </button>
         ))}
       </nav>

@@ -7,15 +7,12 @@ import { errorText, texts } from "./text";
 /** Shows the exercises one after the other. The list must not change while the user works on it. */
 export function Exercises(props: {
   exercises: Exercise[];
-  /** The line above an exercise, for example the title of the book. */
-  heading?: (exercise: Exercise) => string;
-  onGoTo: (place: Place, exercise: Exercise) => void;
+  onGoTo: (place: Place) => void;
   onClose: () => void;
 }) {
   const text = useText(texts);
   const [index, setIndex] = useState(0);
   const [right, setRight] = useState(0);
-  const [rings, setRings] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   // On a phone, the exercise can be below the screen. If it is too long, its start is more important than its end.
   useEffect(() => {
@@ -27,10 +24,7 @@ export function Exercises(props: {
   if (!exercise) {
     return (
       <div ref={box} className="learn-exercise">
-        <div role="status">
-          <p>{text.finished(right, exercises.length)}</p>
-          {rings > 0 && <p className="learn-rings">{text.grew(rings)}</p>}
-        </div>
+        <p role="status">{text.finished(right, exercises.length)}</p>
         <div className="learn-row">
           <button type="button" onClick={props.onClose}>
             {text.finish}
@@ -43,7 +37,6 @@ export function Exercises(props: {
     <div ref={box} className="learn-exercise">
       <div className="learn-row">
         <p className="small muted">
-          {props.heading && `${props.heading(exercise)} · `}
           {text.step(index + 1, exercises.length)}
           {/* On a small screen, some options can be below the edge. */}
           {exercise.options && ` · ${text.choose(exercise.options.length)}`}
@@ -56,11 +49,8 @@ export function Exercises(props: {
         key={exercise.id}
         exercise={exercise}
         last={index === exercises.length - 1}
-        onAnswer={(correct, ring) => {
-          if (correct) setRight(right + 1);
-          if (ring) setRings(rings + 1);
-        }}
-        onGoTo={(place) => props.onGoTo(place, exercise)}
+        onAnswer={(correct) => correct && setRight(right + 1)}
+        onGoTo={props.onGoTo}
         onNext={() => setIndex(index + 1)}
       />
     </div>
@@ -70,7 +60,7 @@ export function Exercises(props: {
 function ExerciseCard(props: {
   exercise: Exercise;
   last: boolean;
-  onAnswer: (correct: boolean, ring: boolean) => void;
+  onAnswer: (correct: boolean) => void;
   onGoTo: (place: Place) => void;
   onNext: () => void;
 }) {
@@ -78,7 +68,7 @@ function ExerciseCard(props: {
   const { exercise } = props;
   const [selected, setSelected] = useState<number>();
   const [shown, setShown] = useState(false);
-  const [result, setResult] = useState<{ correct: boolean; wait: number }>();
+  const [result, setResult] = useState<{ correct: boolean }>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const reference = useRef<HTMLDivElement>(null);
@@ -99,10 +89,10 @@ function ExerciseCard(props: {
     setBusy(true);
     setError(undefined);
     try {
-      const { nextAt, ring } = await call("learn.answer", { exerciseId: exercise.id, correct });
+      await call("learn.answer", { exerciseId: exercise.id, correct });
       setSelected(option);
-      setResult({ correct, wait: nextAt - Date.now() });
-      props.onAnswer(correct, ring);
+      setResult({ correct });
+      props.onAnswer(correct);
     } catch (reason) {
       setError((reason as CallError).code);
     } finally {
@@ -174,7 +164,6 @@ function ExerciseCard(props: {
             {exercise.type === "choice" && <strong>{result.correct ? text.right : text.wrong} </strong>}
             {exercise.explanation}
           </p>
-          <p className="small muted">{waitText(text, result.wait)}</p>
           <div className="learn-row">
             {exercise.place && (
               <button type="button" onClick={() => exercise.place && props.onGoTo(exercise.place)}>
@@ -189,11 +178,4 @@ function ExerciseCard(props: {
       )}
     </>
   );
-}
-
-export function waitText(text: (typeof texts)["zh"], ms: number): string {
-  const minutes = Math.max(1, Math.round(ms / 60_000));
-  if (minutes < 60) return text.nextMinutes(minutes);
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? text.nextHours(hours) : text.nextDays(Math.round(hours / 24));
 }

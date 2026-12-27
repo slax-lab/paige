@@ -7,6 +7,9 @@ use crate::{App, Place, Result, sync};
 
 mod claude;
 mod codex;
+mod daily;
+#[cfg(test)]
+mod daily_tests;
 mod http;
 mod models;
 mod program;
@@ -62,10 +65,23 @@ struct Remote {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Ask {
+    /// Empty for a conversation that is not about one book.
+    #[serde(default)]
     book_id: String,
     place: Option<Place>,
     here: Option<prompt::Point>,
     question: String,
+}
+
+#[derive(Deserialize)]
+struct StartDaily {
+    date: String,
+    language: String,
+}
+
+#[derive(Deserialize)]
+struct SetDaily {
+    on: bool,
 }
 
 #[derive(Deserialize)]
@@ -115,6 +131,13 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         "retry" => reply(questions::retry(app, &args::<Id>(value)?.id)?),
         "questions" => reply(questions::list(app, args::<List>(value)?.book_id.as_deref())?),
         "deleteQuestion" => reply(questions::delete(app, &args::<Id>(value)?.id)?),
+        "daily" => reply(daily::state(app)?),
+        "startDaily" => {
+            let StartDaily { date, language } = args(value)?;
+            reply(daily::start(app, &date, &language).await?)
+        }
+        "setDaily" => reply(daily::set(app, args::<SetDaily>(value)?.on)?),
+        "seeDaily" => reply(daily::see(app, args::<Id>(value)?.id)?),
         _ => Err(unknown(action)),
     }
 }

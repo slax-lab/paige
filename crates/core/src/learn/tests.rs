@@ -240,27 +240,7 @@ async fn exercises_wait_until_their_chapter_is_read_and_their_time_comes() {
 }
 
 #[tokio::test]
-async fn the_answer_that_completes_a_ring_says_so_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let app = app(dir.path());
-    let book = start(&app).await;
-    let ring = async |id: &str| {
-        let args = json!({ "exerciseId": format!("test-snail-{id}"), "correct": false });
-        app.call("learn.answer", args).await.unwrap()["ring"].clone()
-    };
-    read(&app, &book, "c1").await;
-    assert_eq!(
-        [ring("c1-1").await, ring("c1-2").await, ring("c1-2").await],
-        [false, false, false]
-    );
-    assert_eq!([ring("c1-3").await, ring("c1-3").await], [true, false]);
-    // The ring of a chapter that is not read comes later, with its end.
-    let early = [ring("c2-1").await, ring("c2-2").await, ring("c2-3").await];
-    assert_eq!(early, [false, false, false]);
-}
-
-#[tokio::test]
-async fn a_ring_needs_the_chapter_and_all_its_exercises() {
+async fn the_overview_counts_the_answers_and_the_chapters() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(dir.path());
     let book = start(&app).await;
@@ -270,7 +250,7 @@ async fn a_ring_needs_the_chapter_and_all_its_exercises() {
     let before = learning(&app, &book).await;
     assert_eq!((&before["correct"], &before["weak"]), (&json!(2), &json!(1)));
     assert_eq!(
-        (&before["chapters"][0]["answered"], &before["chapters"][0]["ringDone"]),
+        (&before["chapters"][0]["answered"], &before["chapters"][0]["read"]),
         (&json!(3), &json!(false))
     );
 
@@ -280,14 +260,9 @@ async fn a_ring_needs_the_chapter_and_all_its_exercises() {
 
     read(&app, &book, "c1").await;
     let after = learning(&app, &book).await;
-    assert_eq!(after["chapters"][0]["ringDone"], true);
-    let ring_at = after["chapters"][0]["ringAt"].clone();
-    // Reading the chapter again and more answers do not move the ring.
-    advance(&app, 30 * DAY);
-    read(&app, &book, "c1").await;
+    assert_eq!(after["chapters"][0]["read"], true);
     answer(&app, "test-snail-c1-2", true).await;
     let later = learning(&app, &book).await;
-    assert_eq!(later["chapters"][0]["ringAt"], ring_at);
     assert_eq!(
         (&later["weak"], &later["chapters"][1]["read"]),
         (&json!(0), &json!(false))
@@ -295,7 +270,7 @@ async fn a_ring_needs_the_chapter_and_all_its_exercises() {
 }
 
 #[tokio::test]
-async fn a_book_without_a_pack_grows_with_its_long_chapters() {
+async fn a_book_without_a_pack_counts_its_long_chapters() {
     let dir = tempfile::tempdir().unwrap();
     let app = App::new(Config {
         data: dir.path().into(),
@@ -315,7 +290,7 @@ async fn a_book_without_a_pack_grows_with_its_long_chapters() {
     let chapters = learning(&app, id).await["chapters"].clone();
     assert_eq!(chapters.as_array().unwrap().len(), 1);
     assert_eq!(
-        (&chapters[0]["title"], &chapters[0]["ringDone"]),
+        (&chapters[0]["title"], &chapters[0]["read"]),
         (&json!("二 上桥"), &json!(true))
     );
 
