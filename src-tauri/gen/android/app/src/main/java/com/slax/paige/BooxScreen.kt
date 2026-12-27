@@ -20,7 +20,7 @@ object BooxScreen {
   /** `UI_GC_MODE` of the BOOX firmware: all greys, the full screen. */
   private const val FULL = 0x62
 
-  private val isBoox = listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("onyx", ignoreCase = true) }
+  val isBoox = listOf(Build.MANUFACTURER, Build.BRAND).any { it.equals("onyx", ignoreCase = true) }
 
   fun refresh() {
     if (!isBoox) return

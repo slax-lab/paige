@@ -561,7 +561,8 @@ pub async fn watch(app: App) {
         tokio::select! {
             () = changed => {}
             () = app.ai().running.wake.notified() => {}
-            () = tokio::time::sleep(QUEUE_CHECK) => {}
+            // Without a source, for example on a phone, this device takes no claims.
+            () = tokio::time::sleep(QUEUE_CHECK), if super::has_source(&app) => {}
         }
     }
 }
