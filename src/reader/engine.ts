@@ -4,6 +4,7 @@ import { type PageLayout, pageLayout } from "./pageLayout";
 import type { Anchor } from "./popups";
 import { locate } from "./textMap";
 import { type Letter, paragraphAt, sentenceEnd, type TouchText } from "./touchSelection";
+import { isHanText } from "./typeset";
 import { type Mark, UnitView } from "./view";
 
 export interface Position {
@@ -48,6 +49,11 @@ const LINE_HEIGHT = 1.8;
 
 /** The longest time in milliseconds that a chapter waits for its fonts. */
 const FONT_TIME = 500;
+/**
+ * The time in milliseconds before the chapters around the first page load their fonts. They can need 70 files, and a slow
+ * device would show the rest of the app only after them.
+ */
+const NEXT_FONTS_TIME = 300;
 
 /** Shows the chapters of a book, one at a time, with the chapters around it ready. It has no controls. */
 export class Engine {
@@ -123,7 +129,8 @@ export class Engine {
 
   // ---- Chapters ----
 
-  private view(index: number): Promise<UnitView> {
+  /** `early`: nobody waits for this chapter yet. */
+  private view(index: number, early = false): Promise<UnitView> {
     const known = this.views.get(index);
     if (known) return Promise.resolve(known);
     const running = this.loading.get(index);
@@ -133,9 +140,14 @@ export class Engine {
     // The book opens without its translation if that cannot load.
     const translation = this.options.translation(unit).catch(() => []);
     const promise = Promise.all([load(unit), translation]).then(async ([content, paragraphs]) => {
-      const fonts = this.loadFonts(content.html);
-      // A slow device shows the text first with a font of the system.
-      if (fonts) await Promise.race([fonts, new Promise((resolve) => setTimeout(resolve, FONT_TIME))]);
+      const text = content.html.replace(/<[^>]*>/g, "");
+      if (this.missingFont(text)) {
+        if (early) await new Promise((resolve) => setTimeout(resolve, NEXT_FONTS_TIME));
+        const fonts = this.loadFonts(text);
+        // A slow device shows the text first with a font of the system.
+        const late = new Promise<boolean>((resolve) => setTimeout(() => resolve(true), FONT_TIME));
+        if (await Promise.race([fonts.then(() => false), late])) void fonts.then(this.fontsArrived);
+      }
       if (this.closed) throw new Error("the reader is closed");
       const view = new UnitView(index, unit, this.sheet, detail.book.id, detail.book.language, content, this.imageArrived);
       view.translate(paragraphs);
@@ -172,7 +184,7 @@ export class Engine {
     }
     for (const index of wanted) {
       // A chapter that cannot load reports its error when the reader opens it.
-      await this.view(index).catch(() => undefined);
+      await this.view(index, index !== this.index).catch(() => undefined);
     }
     if (!this.paged || !this.ready) return;
     measured?.();
@@ -193,28 +205,36 @@ export class Engine {
     this.margin = margin;
     this.options.host.dataset.mode = paged ? "paged" : "scroll";
     this.fontsChanged();
-    for (const view of this.views.values()) void this.loadFonts(view.map.text);
+    for (const { map } of this.views.values()) {
+      if (this.missingFont(map.text)) void this.loadFonts(map.text).then(this.fontsArrived);
+    }
+  }
+
+  /** The selected font for this text and the characters of the text, in the form that `document.fonts` needs. */
+  private fontOf(text: string): [string, string] {
+    const style = getComputedStyle(this.options.host);
+    const family = style.getPropertyValue(isHanText(text) ? "--book-font" : "--book-font-latin");
+    return [`${style.getPropertyValue("--book-weight")} 16px ${family}`, [...new Set(text)].join("")];
+  }
+
+  private missingFont(text: string): boolean {
+    return !document.fonts.check(...this.fontOf(text));
   }
 
   /**
-   * Loads the files of the selected fonts that this text needs. Without it, the first layout has another font, and WebKit
-   * does not tell when the files arrive. Returns nothing if all files are there.
+   * Loads the files of the selected font that this text needs. Without it, the first layout has another font, and WebKit
+   * does not tell when the files arrive. After an error, the text keeps the font of the system.
    */
-  private loadFonts(text: string): Promise<void> | undefined {
-    const style = getComputedStyle(this.options.host);
-    const signs = [...new Set(text)].join("");
-    const weight = style.getPropertyValue("--book-weight");
-    const fonts = ["--book-font", "--book-font-latin"].map((name) => `${weight} 16px ${style.getPropertyValue(name)}`);
-    const missing = fonts.filter((font) => !document.fonts.check(font, signs));
-    if (!missing.length) return undefined;
-    return Promise.all(missing.map((font) => document.fonts.load(font, signs))).then(
-      () => {
-        if (!this.closed) this.fontsChanged();
-      },
-      // The text keeps the font of the system.
+  private loadFonts(text: string): Promise<void> {
+    return document.fonts.load(...this.fontOf(text)).then(
+      () => undefined,
       () => undefined,
     );
   }
+
+  private fontsArrived = () => {
+    if (!this.closed) this.fontsChanged();
+  };
 
   private fontsChanged = () => {
     this.reportTurn();
