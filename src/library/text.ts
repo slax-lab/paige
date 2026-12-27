@@ -21,7 +21,8 @@ const zh = {
   gotIt: "知道了",
 
   emptyTitle: "从第一本书开始",
-  emptyText: "选择电脑或手机里的 EPUB 文件，也可以把文件拖到这里。还没有书？可以免费下载一本公版书。",
+  emptyText: "选择电脑里的 EPUB 文件，也可以把文件拖到这里。还没有书？可以免费下载一本公版书。",
+  emptyTextPhone: "在其他应用里找到 EPUB 文件，点“分享”，再选择小舒，就能打开这本书。还没有书？可以免费下载一本公版书。",
   emptyImport: "选择文件",
   emptyFind: "找一本公版书",
   noMatch: "没有找到这样的书。",
@@ -181,6 +182,8 @@ const en: typeof zh = {
 
   emptyTitle: "Start with your first book",
   emptyText: "Choose an EPUB file from this device, or drop a file here. No book yet? Download a free one in the public domain.",
+  emptyTextPhone:
+    "Find an EPUB file in another app, tap “Share” and choose Paige. The book opens here. No book yet? Download a free one in the public domain.",
   emptyImport: "Choose a file",
   emptyFind: "Find a free book",
   noMatch: "No book matches.",

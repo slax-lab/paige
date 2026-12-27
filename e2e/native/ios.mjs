@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { connect, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
-import { checkPlace, checkTables, closeBook, read, signIn } from "./reading.mjs";
+import { checkPlace, checkTables, closeBook, read, signIn, waitForShared } from "./reading.mjs";
 import { checkSecrets } from "./secrets.mjs";
 import { startServer } from "./server.mjs";
 import { checkShell, OPEN_LINK, receiveFiles, shareLog } from "./shell.mjs";
@@ -80,6 +80,8 @@ try {
   screenshot("first-book.png");
   await closeBook(app);
   share(books.sample);
+  await waitForShared(app);
+  await closeBook(app);
   const place = await read(app);
   screenshot("reading.png");
   launch();
@@ -88,6 +90,8 @@ try {
   await sleep(500);
   screenshot("shelf.png");
   share(books.tables);
+  await waitForShared(app);
+  await closeBook(app);
   await checkTables(app);
   await checkSecrets(app, path.join(data, "Library/Application Support", id));
 } finally {
