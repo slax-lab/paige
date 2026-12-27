@@ -1,4 +1,3 @@
-import "@fontsource-variable/noto-sans-sc/index.css";
 import ubuntuExtBold from "@fontsource/ubuntu/files/ubuntu-latin-ext-700-normal.woff2?url";
 import ubuntuExtBoldItalic from "@fontsource/ubuntu/files/ubuntu-latin-ext-700-italic.woff2?url";
 import ubuntuExtItalic from "@fontsource/ubuntu/files/ubuntu-latin-ext-400-italic.woff2?url";

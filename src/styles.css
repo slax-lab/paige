@@ -315,6 +315,23 @@ textarea {
   height: 100%;
 }
 
+/* The home page and the tabs: one font for Chinese and English, and smaller text. The app contains this font. */
+.frame > nav,
+.frame > main:has(> .library) {
+  --sans: "Noto Sans SC Variable", system-ui, sans-serif;
+  --serif: var(--sans);
+  --text-small: 11px;
+  --text: 12px;
+  --text-large: 14px;
+  --text-title: 22px;
+  font: var(--text) / 1.6 var(--sans);
+}
+
+/* No bold text here. Color, lines and surfaces show what is selected. */
+.frame > main:has(> .library) :is(h1, h2, strong) {
+  font-weight: 400;
+}
+
 .frame > nav {
   display: flex;
   flex-direction: column;
@@ -325,7 +342,7 @@ textarea {
 
 .frame > nav .brand {
   padding: 0 var(--gap-3) var(--gap-4);
-  font: 600 var(--text-large) / 1.4 var(--serif);
+  font: 400 var(--text-large) / 1.4 var(--serif);
 }
 
 .frame > nav button {
@@ -337,7 +354,6 @@ textarea {
 .frame > nav button[aria-current] {
   background: var(--moss-soft);
   color: var(--moss);
-  font-weight: 600;
 }
 
 :root[data-theme="eink"] .frame > nav button[aria-current] {
@@ -353,7 +369,6 @@ textarea {
   background: var(--moss);
   color: var(--on-moss);
   font-size: 11px;
-  font-weight: 600;
   line-height: 18px;
   text-align: center;
 }
