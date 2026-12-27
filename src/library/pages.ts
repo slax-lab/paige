@@ -44,8 +44,6 @@ const put = (key: string, page: Page) => update(new Map(pages).set(key, page));
 function watch() {
   if (watching) return;
   watching = true;
-  // The next account must not see the searches of this one.
-  on("account.changed", ({ status }) => status === "signedOut" && update(new Map()));
   // A search without an AI, or with a failure, can work with the new choice. A good result stays, because a new search uses quota.
   on("ai.selected", () => update(new Map([...pages].filter(([key, page]) => sourceOf(key) !== web || page.loading || page.found))));
   // A catalog has a new address or password.
@@ -78,7 +76,7 @@ export async function loadPage(request: Request) {
     const error = reason as CallError;
     page = error.code === "cancelled" ? { items, loading: false, stopped: true } : { ...waiting, loading: false, error };
   }
-  // After a sign-out or a change of the catalog, the answer is too late.
+  // After a change of the catalog, the answer is too late.
   if (pages.get(key) === waiting) put(key, page);
 }
 

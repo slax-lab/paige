@@ -1,4 +1,4 @@
-//! The database of one account. Synced data is a set of records, and the newest clock wins.
+//! The database of one library. Synced data is a set of records, and the newest clock wins.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -151,7 +151,7 @@ impl Store {
         self.db.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Closes the file. Later calls fail, so a late task cannot change a closed account.
+    /// Closes the file. Later calls fail, so a late task cannot change a closed library.
     pub fn close(&self) {
         if let Ok(empty) = Connection::open_in_memory() {
             *self.db() = empty;
@@ -182,6 +182,27 @@ impl Store {
     /// `true` if there is a record, a deleted one included.
     pub fn is_known(&self, kind: &str, id: &str) -> Result<bool> {
         is_known(&self.db(), kind, id)
+    }
+
+    /// `true` if there is a record of this kind that is not deleted.
+    pub fn has_any(&self, kind: &str) -> Result<bool> {
+        let query = "SELECT EXISTS (SELECT 1 FROM records WHERE kind = ?1 AND deleted = 0)";
+        Ok(self.db().query_row(query, [kind], |row| row.get(0))?)
+    }
+
+    /// Removes all records of these kinds, and the local values whose names start with one of `local`. Other devices do
+    /// not hear about this.
+    pub fn erase(&self, kinds: &[&str], local: &[&str]) -> Result<()> {
+        let mut db = self.db();
+        let transaction = db.transaction()?;
+        for kind in kinds {
+            transaction.execute("DELETE FROM records WHERE kind = ?1", [kind])?;
+        }
+        for start in local {
+            transaction.execute("DELETE FROM local WHERE substr(key, 1, length(?1)) = ?1", [start])?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// Writes a record with the oldest possible clock, if there is no record, a deleted one included.
@@ -404,6 +425,24 @@ impl Store {
         found
             .map(|text| serde_json::from_str(&text).map_err(Error::from))
             .transpose()
+    }
+
+    #[cfg(test)]
+    pub fn put_with_clock(&self, kind: &str, id: &str, data: &Value, clock: &str) -> Result<()> {
+        let record = Record {
+            kind: kind.into(),
+            id: id.into(),
+            clock: clock.into(),
+            deleted: false,
+            data: data.clone(),
+            seq: 0,
+        };
+        Ok(write(&self.db(), &record)?)
+    }
+
+    pub fn delete_local(&self, key: &str) -> Result<()> {
+        self.db().execute("DELETE FROM local WHERE key = ?1", [key])?;
+        Ok(())
     }
 
     pub fn set_local(&self, key: &str, value: &impl Serialize) -> Result<()> {

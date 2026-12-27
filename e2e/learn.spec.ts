@@ -14,7 +14,7 @@ async function start(device: Device) {
 }
 
 test("exercises appear after a chapter, come back later, and grow the shell", async ({ page, device }) => {
-  const here = await device({ signedIn: true, packs });
+  const here = await device({ testLibrary: true, packs });
   const { bookId } = await start(here);
   await page.goto(here.url);
   await page.getByRole("button", { name: "学习" }).click();
@@ -63,7 +63,7 @@ test("exercises appear after a chapter, come back later, and grow the shell", as
 });
 
 test("a new user starts in the middle of a book, one time only", async ({ page, device }) => {
-  const here = await device({ signedIn: true, firstRun: true, packs });
+  const here = await device({ testLibrary: true, firstRun: true, packs });
   const opened: (string | undefined)[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/call/learn.start")) opened.push(request.postData() ?? undefined);
@@ -88,7 +88,7 @@ test("a new user starts in the middle of a book, one time only", async ({ page, 
 });
 
 test("the panel of a chapter shows the recap, the ideas and the exercises", async ({ page, device }) => {
-  const here = await device({ signedIn: true, firstRun: true, packs });
+  const here = await device({ testLibrary: true, firstRun: true, packs });
   await page.goto(here.url);
   await expect(page.locator(".reader-head")).toHaveText("二 上桥");
   // The first start opens this panel. The toolbar is visible below it.
@@ -118,7 +118,7 @@ test("the panel of a chapter shows the recap, the ideas and the exercises", asyn
 });
 
 test("reading a chapter to its end brings its exercises", async ({ page, device }) => {
-  const here = await device({ signedIn: true, firstRun: true, packs });
+  const here = await device({ testLibrary: true, firstRun: true, packs });
   await page.goto(here.url);
   await expect(page.locator(".reader-head")).toHaveText("二 上桥");
   await expect
@@ -131,7 +131,7 @@ test("reading a chapter to its end brings its exercises", async ({ page, device 
 });
 
 test("a shelf without packs has a quiet learning page", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "学习" }).click();
   await expect(page.getByText("读完一章后，这里会出现这本书的壳。")).toBeVisible();
@@ -142,7 +142,7 @@ test("a shelf without packs has a quiet learning page", async ({ page, device })
 
 test("the recap waits before a chapter, the ideas and the exercises wait after it", async ({ page, device }) => {
   await onePage(page);
-  const here = await device({ signedIn: true, packs: "packs" });
+  const here = await device({ testLibrary: true, packs: "packs" });
   const { bookId, pack } = await start(here);
   const [chapter, after] = pack.chapters.slice(5, 7);
   if (!chapter || !after) throw new Error("the pack is too short");
@@ -205,7 +205,7 @@ test("the recap waits before a chapter, the ideas and the exercises wait after i
 
 for (const mode of ["paged", "scroll"]) {
   test(`a return after 12 hours offers the recap in one quiet line (${mode})`, async ({ page, device }) => {
-    const here = await device({ signedIn: true, packs: "packs" });
+    const here = await device({ testLibrary: true, packs: "packs" });
     const { bookId, pack } = await start(here);
     const chapter = pack.chapters[5];
     if (!chapter) throw new Error("the pack is too short");
@@ -258,7 +258,7 @@ for (const mode of ["paged", "scroll"]) {
 }
 
 test("a book that stays open offers the recap after 12 hours, and the user can hide it", async ({ page, device }) => {
-  const here = await device({ signedIn: true, packs: "packs" });
+  const here = await device({ testLibrary: true, packs: "packs" });
   const { bookId, pack } = await start(here);
   const place = { unit: pack.chapters[5]?.units[0] ?? "", start: 500, end: 500, quote: "" };
   await here.call("book.savePlace", { id: bookId, place, progress: 0.1, seconds: 1 });
@@ -277,7 +277,7 @@ test("a book that stays open offers the recap after 12 hours, and the user can h
 });
 
 test("the exercises of a chapter with one page stay reachable on the next page", async ({ page, device }) => {
-  const here = await device({ signedIn: true, packs });
+  const here = await device({ testLibrary: true, packs });
   const { bookId, pack } = await start(here);
   const [first, second] = pack.chapters;
   if (!first || !second) throw new Error("the pack is too short");
@@ -309,7 +309,7 @@ test("the exercises of a chapter with one page stay reachable on the next page",
 });
 
 test("a new practice starts with its first exercise", async ({ page, device }) => {
-  const here = await device({ signedIn: true, packs });
+  const here = await device({ testLibrary: true, packs });
   const { bookId } = await start(here);
   await here.call("learn.readChapter", { bookId, chapterId: "text/c1-1.xhtml" });
   await page.goto(here.url);
@@ -338,7 +338,7 @@ for (const size of [undefined, { width: 320, height: 568 }, { width: 640, height
   }, info) => {
     test.skip(info.project.name !== "phone", "only a phone shows the panel over the book");
     if (size) await page.setViewportSize(size);
-    const here = await device({ signedIn: true, firstRun: true, packs: "packs" });
+    const here = await device({ testLibrary: true, firstRun: true, packs: "packs" });
     await page.goto(here.url);
     const panel = page.locator(".reader-panel");
     await expect(panel.locator(".learn-chapter section").first()).toBeVisible();
@@ -385,7 +385,7 @@ for (const low of [false, true]) {
   test(`the quotation of an idea and of an exercise has a mark on the page${name}`, async ({ page, device }, info) => {
     test.skip(low && info.project.name !== "phone", "only a phone has such a low window");
     if (low) await page.setViewportSize({ width: 852, height: 393 });
-    const here = await device({ signedIn: true, firstRun: true, packs });
+    const here = await device({ testLibrary: true, firstRun: true, packs });
     await page.goto(here.url);
     const panel = page.locator(".reader-panel");
     const mark = page.locator('.reader-mark[data-style="found"]').first();

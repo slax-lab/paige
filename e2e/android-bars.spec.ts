@@ -16,7 +16,7 @@ const paper = (page: Page) =>
   });
 
 test("the bars of Android have the colour of the page", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, sampleBook());
   await page.addInitScript(`
     window.PaigeActivity = { update: (reading, paper) => (window.bars = paper), touch() {}, refreshScreen() {} };

@@ -96,8 +96,7 @@ test("a failed send keeps the question, also when the panel closes", async () =>
 test("the panel tells where the question goes", async () => {
   for (const [route, computer, expected] of [
     [{ via: "computer", name: "书房" }, false, "问题由你的电脑“书房”回答"],
-    [{ via: "trial", trialLeft: 3 }, false, "问题发给小舒的试用服务，还可以问 3 次"],
-    [{ via: "none" }, false, "现在没有电脑在线。问题会先排队，电脑上线后回答。"],
+    [{ via: "none" }, false, "现在没有电脑在线。问题会先排队，电脑上线后回答。还没有连接电脑的话，请到“设置”里连接。"],
     [
       { via: "none", name: "书房" },
       false,
@@ -140,7 +139,7 @@ test("many events make one request for the route at a time", async () => {
   expect(answers).toHaveLength(1);
   // The first answer appears, although an event came in the meantime. One more request then gets the news.
   answers[0]?.();
-  await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。");
+  await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。还没有连接电脑的话，请到“设置”里连接。");
   await waitFor(() => expect(answers).toHaveLength(2), { timeout: 3000 });
 });
 

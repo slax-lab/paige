@@ -182,7 +182,7 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
     Ok(())
 }
 
-/// What another device of the account can choose on this computer. It has no keys.
+/// What another device of the user can choose on this computer. It has no keys.
 /// The same shape as `AiOffer` in src/commands.ts.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Offer {
@@ -238,7 +238,7 @@ async fn keys(app: &App) -> Result<Vec<Key>> {
 }
 
 pub async fn delete_key(app: &App, id: &str) -> Result<()> {
-    // The key store also has other secrets of the account.
+    // The key store also has other secrets of the library.
     if !keys(app).await?.iter().any(|key| key.id == id) {
         return Err(Error::not_found("the key"));
     }

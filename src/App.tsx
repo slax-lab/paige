@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccountNotices, SignIn } from "./account";
 import { call, on } from "./api";
-import type { AccountState, Place } from "./commands";
+import type { AppState, Place } from "./commands";
+import { useSyncOnReturn } from "./devices";
 import { Learn } from "./learn";
 import { Library } from "./library";
+import { LogButton } from "./log";
 import { reportStep } from "./log/report";
 import { Reader } from "./reader";
 import { TranslationNotice } from "./reader/translation";
@@ -13,32 +14,26 @@ import { closeTopDialog } from "./ui/Dialog";
 import { useLanguage, useText } from "./ui/text";
 
 const texts = {
-  zh: { library: "书架", learn: "学习", settings: "设置", brand: "小舒" },
-  en: { library: "Books", learn: "Learn", settings: "Settings", brand: "Paige" },
+  zh: { library: "书架", learn: "学习", settings: "设置", brand: "小舒", closed: "没有打开你的书和笔记。请检查剩余空间，然后重新打开小舒。" },
+  en: { library: "Books", learn: "Learn", settings: "Settings", brand: "Paige", closed: "Your books and notes did not open. Check the free space, then open Paige again." },
 };
 
 const tabs = ["library", "learn", "settings"] as const;
 
 export function App() {
   const text = useText(texts);
-  const [account, setAccount] = useState<AccountState>();
+  const [state, setState] = useState<AppState>();
   const [tab, setTab] = useState<(typeof tabs)[number]>("library");
   const [reading, setReading] = useState<{ bookId: string; place?: Place; recap?: boolean }>();
 
   useEffect(() => {
-    void call("account.state").then(setAccount);
-    return on("account.changed", setAccount);
+    void call("devices.state").then(setState);
+    return on("app.changed", setState);
   }, []);
+  useSyncOnReturn();
 
-  const signedOut = account?.status === "signedOut";
-  useEffect(() => {
-    if (!signedOut) return;
-    // The next account starts on its shelf.
-    setReading(undefined);
-    setTab("library");
-  }, [signedOut]);
-
-  const page = !account ? undefined : signedOut ? "signIn" : reading ? "reader" : tab;
+  const closed = state?.status === "closed";
+  const page = !state ? undefined : closed ? "closed" : reading ? "reader" : tab;
   useEffect(() => {
     if (page) reportStep(`page ${page}`);
   }, [page]);
@@ -72,7 +67,7 @@ export function App() {
   const open = useCallback((bookId: string, place?: Place) => setReading({ bookId, place }), []);
 
   // A new user starts in the middle of a book. The shelf stays if this fails.
-  const firstRun = account?.status === "signedIn" && account.firstRun ? account.accountId : undefined;
+  const firstRun = state?.status === "open" && state.firstRun ? state.libraryId : undefined;
   const started = useRef<string>(undefined);
   const language = useLanguage();
   useEffect(() => {
@@ -84,14 +79,20 @@ export function App() {
     );
   }, [firstRun, language]);
 
-  if (!account) return null;
-  if (account.status === "signedOut") return <SignIn />;
+  if (!state) return null;
+  if (closed) {
+    return (
+      <main>
+        <p role="alert">{text.closed}</p>
+        <LogButton />
+      </main>
+    );
+  }
   if (reading) {
     return (
       <>
         <Reader key={reading.bookId} {...reading} onClose={() => setReading(undefined)} />
         <TranslationNotice />
-        <AccountNotices account={account} reading />
       </>
     );
   }
@@ -110,10 +111,9 @@ export function App() {
         {tab !== "settings" && <UpdateNotice />}
         {tab === "library" && <Library onOpen={open} />}
         {tab === "learn" && <Learn onOpen={open} />}
-        {tab === "settings" && <Settings account={account} />}
+        {tab === "settings" && <Settings state={state} />}
       </main>
       <TranslationNotice onOpen={open} />
-      <AccountNotices account={account} reading={false} />
     </div>
   );
 }

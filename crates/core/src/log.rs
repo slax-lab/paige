@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::app::{args, reply, unknown};
 use crate::store::now_ms;
-use crate::{AccountState, App, Error, Result};
+use crate::{App, AppState, Error, Result};
 
 /// The newest file comes first.
 const FILES: [&str; 3] = ["paige.log", "paige.1.log", "paige.2.log"];
@@ -237,21 +237,13 @@ fn time(ms: u64) -> String {
 /// The first lines of the text that the user shares.
 fn about(app: &App, agent: &str) -> String {
     let config = app.config();
-    let account = match app.account() {
-        AccountState::SignedIn {
-            device_id,
-            approved,
-            offline,
-            ..
-        } => format!(
-            "signed in, device {}, approved {approved}, offline {offline}",
-            short(&device_id)
-        ),
-        AccountState::SignedOut => "signed out".into(),
+    let state = match app.state() {
+        AppState::Open { device_id, .. } => format!("device {}", short(&device_id)),
+        AppState::Closed => "closed".into(),
     };
     let agent: String = agent.chars().filter(|c| matches!(c, ' '..='~')).take(300).collect();
     format!(
-        "Paige {} {} {} {}\n{agent}\n{account}\n\n",
+        "Paige {} {} {} {}\n{agent}\n{state}\n\n",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -414,10 +406,10 @@ mod tests {
 
         let read = app.call("log.read", json!({ "agent": "Agent/1\n月" })).await.unwrap();
         let (about, lines) = (read["about"].as_str().unwrap(), read["lines"].as_str().unwrap());
-        assert!(about.contains("\nAgent/1\nsigned out\n"), "{about}");
+        assert!(about.contains("\nAgent/1\nclosed\n"), "{about}");
         for part in [
             "INFO start ",
-            "INFO account opened",
+            "INFO library opened",
             "INFO library.list ok ",
             "ERROR library.delete ",
             "failed badRequest: invalid type: string …",
@@ -425,12 +417,12 @@ mod tests {
             "ERROR import ",
             "ERROR other ",
             "ERROR ui TypeError: x of … a.js:1:2 other",
-            "INFO account closed",
+            "INFO library closed",
             "INFO exit",
         ] {
             assert!(lines.contains(part), "{part} is not in:\n{lines}");
         }
-        for part in ["secret", "test@example.com", "private", "shell.state"] {
+        for part in ["secret", "private", "shell.state"] {
             assert!(!format!("{about}{lines}").contains(part), "{part} is in:\n{lines}");
         }
     }

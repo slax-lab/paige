@@ -77,7 +77,7 @@ const test = base.extend<{ online: Online }>({
 });
 
 test("finds a book at Project Gutenberg and downloads it", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   expect(online.requests).toEqual([]);
   await page.getByRole("button", { name: "找一本书" }).click();
@@ -107,7 +107,7 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
 });
 
 test("the search results are there again after reading a book", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("alice");
@@ -131,7 +131,7 @@ test("the search results are there again after reading a book", async ({ page, d
 });
 
 test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "找书" }).click();
   const result = page.locator(".library-result", { hasText: "Pride and Prejudice" });
@@ -163,7 +163,7 @@ test("a running download is there again after a visit to another page", async ({
 
 test("the page loads nothing from an outside address", async ({ page, device, online }) => {
   const outside: string[] = [];
-  const { url, call } = await device({ signedIn: true, online: online.url });
+  const { url, call } = await device({ testLibrary: true, online: online.url });
   page.on("request", (request) => {
     if (/^(https?|wss?):/.test(request.url()) && !request.url().startsWith(`${url}/`)) outside.push(request.url());
   });
@@ -208,7 +208,7 @@ test("the page loads nothing from an outside address", async ({ page, device, on
 });
 
 test("cancels a running download", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "找书" }).click();
   const result = page.locator(".library-result");
@@ -221,7 +221,7 @@ test("cancels a running download", async ({ page, device, online }) => {
 });
 
 test("adds a catalog with a password, and browses, searches and downloads", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("button", { name: "添加书库" }).click();
@@ -257,7 +257,7 @@ test("adds a catalog with a password, and browses, searches and downloads", asyn
 });
 
 test("a new user name for a catalog keeps the saved password", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await phone.call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "old", password: "secret" });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "设置" }).click();
@@ -269,7 +269,7 @@ test("a new user name for a catalog keeps the saved password", async ({ page, de
 });
 
 test("explains a wrong address of a catalog", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("button", { name: "添加书库" }).click();
@@ -286,7 +286,7 @@ test("explains a wrong address of a catalog", async ({ page, device, online }) =
 });
 
 test("looks up a book and replaces only the selected parts", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await fetch(`${phone.url}/core/import/a.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: "吶喊" })) });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "“吶喊”的详细信息" }).click();
@@ -307,7 +307,7 @@ test("looks up a book and replaces only the selected parts", async ({ page, devi
 });
 
 test("the settings change the language and the appearance, and keep them", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByText("墨水屏").click();
@@ -321,7 +321,7 @@ test("the settings change the language and the appearance, and keep them", async
 });
 
 test("the about page has the full licences", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByText("使用的开源软件").click();
@@ -354,7 +354,7 @@ const answer = (value: object) =>
 test("the AI finds a book on the web, and the user downloads it", async ({ page, device, online }) => {
   const book = { kind: "epub", title: "Alice", author: "Lewis Carroll", language: "en" };
   const programs = await program(answer({ ...book, url: `${online.url}/ebooks/11.epub3.images`, sourcePage: "https://books.example.org/11" }));
-  const here = await device({ signedIn: true, online: online.url, programs });
+  const here = await device({ testLibrary: true, online: online.url, programs });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
@@ -374,7 +374,7 @@ test("the AI finds a book on the web, and the user downloads it", async ({ page,
 
 test("the AI shows where to buy or borrow a book", async ({ page, device, online }) => {
   const programs = await program(answer({ kind: "store", title: "新书", author: "某人", url: "https://shop.example.org/1" }));
-  const here = await device({ signedIn: true, online: online.url, programs });
+  const here = await device({ testLibrary: true, online: online.url, programs });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(here.url);
@@ -389,7 +389,7 @@ test("the AI shows where to buy or borrow a book", async ({ page, device, online
 
 test("the direct search stays when the AI finds nothing or fails", async ({ page, device, online }) => {
   const programs = await program(`grep -q alice "$(dirname "$0")/prompt" && exit 1\n${answer({ kind: "none" })}`);
-  const here = await device({ signedIn: true, online: online.url, programs });
+  const here = await device({ testLibrary: true, online: online.url, programs });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
@@ -405,7 +405,7 @@ test("the direct search stays when the AI finds nothing or fails", async ({ page
 });
 
 test("a phone searches only the catalogs", async ({ page, device, online }) => {
-  const phone = await device({ phone: true, signedIn: true, online: online.url });
+  const phone = await device({ phone: true, testLibrary: true, online: online.url });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("alice");
@@ -418,7 +418,7 @@ test("a phone searches only the catalogs", async ({ page, device, online }) => {
 test("the same words search again, also after the user chooses an AI", async ({ page, device, online }) => {
   const programs = await program(`echo x >> "$(dirname "$0")/runs"\n${answer({ kind: "store", title: "新书", url: "https://shop.example.org/1" })}`);
   const runs = async () => (await readFile(path.join(programs, "runs"), "utf8")).split("x").length - 1;
-  const here = await device({ signedIn: true, online: online.url, programs });
+  const here = await device({ testLibrary: true, online: online.url, programs });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
   const search = page.getByRole("searchbox");
@@ -441,7 +441,7 @@ test("the same words search again, also after the user chooses an AI", async ({ 
 
 test("the user stops the search of the AI", async ({ page, device, online }) => {
   const programs = await program(`echo $$ > "$(dirname "$0")/running"; sleep 600`);
-  const here = await device({ signedIn: true, online: online.url, programs });
+  const here = await device({ testLibrary: true, online: online.url, programs });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
@@ -478,7 +478,7 @@ test("a website that refuses a download does not ask for a password", async ({ p
   // The catalog at this address answers with status 401.
   const book = { kind: "epub", title: "边城", url: `${online.url}/1.epub`, sourcePage: "https://books.example.org/1" };
   const programs = await program(answer(book));
-  const here = await device({ signedIn: true, online: online.url, programs });
+  const here = await device({ testLibrary: true, online: online.url, programs });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();

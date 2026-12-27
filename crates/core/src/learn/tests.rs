@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::account::tests::{EMAIL, World};
+use crate::devices::tests::World;
 use crate::{App, Config, StandIns, Store, open_for_test};
 
 const HOUR: u64 = 60 * 60 * 1000;
@@ -114,8 +114,8 @@ async fn the_start_place_is_not_progress() {
 
 /// A second device gets the books and the places of the first one by sync, so it must not open a pack book.
 #[tokio::test]
-async fn only_the_first_device_of_an_account_starts_in_a_book() {
-    let world = World::new().await;
+async fn only_the_first_device_starts_in_a_book() {
+    let world = World::new();
     let with_packs = |name| {
         let device = world.device(name, true);
         let mut stand_ins = (*device.app.stand_ins()).clone();
@@ -125,18 +125,13 @@ async fn only_the_first_device_of_an_account_starts_in_a_book() {
     };
     let start = json!({ "language": "zh" });
     let first = with_packs("first");
-    world.sign_in(&first, EMAIL).await;
     let place = first.call("learn.start", start.clone()).await.unwrap();
     assert_eq!(place["place"]["unit"], "text/c2-1.xhtml");
 
-    // The first device wrote no place yet, and the new device waits for its approval.
+    // The first device wrote no place yet.
     let second = with_packs("second");
-    let state = world.sign_in(&second, EMAIL).await;
-    assert_eq!((&state["approved"], &state["firstRun"]), (&json!(false), &json!(true)));
-    assert_eq!(second.call("learn.start", start.clone()).await.unwrap(), Value::Null);
-
-    // A new device that waits for an approval changes nothing for the first one.
-    assert!(first.call("learn.start", start).await.unwrap()["bookId"].is_string());
+    world.join(&second, &first).await;
+    assert_eq!(second.call("learn.start", start).await.unwrap(), Value::Null);
 }
 
 #[tokio::test]

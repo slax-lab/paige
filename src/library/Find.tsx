@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { call, on } from "../api";
+import { call } from "../api";
 import type { OnlineBook, Source } from "../commands";
 import { errorText as aiErrorText, texts as aiTexts } from "../learn/text";
 import { ignoreComposition } from "../ui/Dialog";
@@ -14,17 +14,8 @@ import { errorText, texts } from "./text";
 /** One step of the way: a search in all sources, or a folder of a catalog. No step is the start page. */
 type Step = { query: string } | { title: string; request: Request };
 
+/** The last search. It lives here, so it stays when the user reads a book and comes back. */
 let last: { query: string; steps: Step[] } = { query: "", steps: [] };
-let watching = false;
-
-function watch() {
-  if (watching) return;
-  watching = true;
-  // The next account must not see the searches of this one.
-  on("account.changed", ({ status }) => {
-    if (status === "signedOut") last = { query: "", steps: [] };
-  });
-}
 
 const host = (address: string) => new URL(address).host;
 
@@ -38,7 +29,6 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
 
   // A download can end during a visit to another page. The shelf shows a new book, and this page shows a failure.
   useEffect(() => {
-    watch();
     forgetDownloads(({ book }) => !!book);
     return () => forgetDownloads(({ received }) => !received);
   }, []);

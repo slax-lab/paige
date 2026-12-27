@@ -13,7 +13,7 @@ async function openLog(page: Page) {
 }
 
 test("the user reads the log and shares the same text, without user content", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, epub({ title: "私人书名", chapters: { "a.xhtml": { title: "一", body: "<p>私人正文。</p>" } } }));
   await page.goto(one.url);
   await page.getByText("私人书名").first().click();
@@ -38,21 +38,20 @@ test("the user reads the log and shares the same text, without user content", as
   await expect(dialog(page)).toHaveCount(0);
 });
 
-test("a user who cannot sign in finds the cause in the log", async ({ page, device }) => {
-  const one = await device();
+test("a user who cannot connect a device finds the cause in the log", async ({ page, device }) => {
+  const one = await device({ testLibrary: true });
+  await expect(one.call("devices.join", { code: "0420" })).rejects.toThrow("wrongCode");
   await page.goto(one.url);
-  await page.getByLabel("邮箱").fill("private@example.com");
-  await page.getByRole("button", { name: "发送验证码" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("button", { name: "查看日志" }).click();
   await dialog(page).getByLabel("只看错误").check();
   await expect(lines(page).getByRole("listitem")).toHaveCount(1);
-  await expect(lines(page)).toContainText(/account\.requestCode \d+ ms failed network/);
-  await expect(lines(page)).not.toContainText("private");
+  await expect(lines(page)).toContainText(/devices\.join \d+ ms failed wrongCode/);
+  await expect(lines(page)).not.toContainText("0420");
 });
 
 test("a page that breaks shows a way back and the log", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await page.goto(one.url);
   await page.route("**/core/call/library.list", (route) => route.fulfill({ json: [null] }));
   await page.reload();
@@ -67,7 +66,7 @@ test("a page that breaks shows a way back and the log", async ({ page, device })
 });
 
 test("an error outside of a page also enters the log, and a restart keeps it", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await page.goto(one.url);
   await page.evaluate(() => {
     setTimeout(() => {
@@ -84,7 +83,7 @@ test("an error outside of a page also enters the log, and a restart keeps it", a
 });
 
 test("the dialog tells the user when the log does not load", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await page.goto(one.url);
   await page.route("**/core/call/log.read", (route) => route.fulfill({ status: 400, json: { code: "storage", message: "" } }));
   await page.getByRole("button", { name: "设置" }).click();

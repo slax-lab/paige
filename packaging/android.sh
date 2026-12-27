@@ -1,7 +1,6 @@
 #!/bin/bash
 # Builds one APK for arm64 and armv7. The debug key of this computer signs it, for tests only.
 # Usage: packaging/android.sh. Needs JDK 21, the Android SDK (platform 36) and the NDK.
-# PAIGE_SERVER sets the address of the account server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ -d /opt/homebrew/opt/openjdk@21 ]; then export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@21}; fi

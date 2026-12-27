@@ -58,7 +58,7 @@ pub async fn find(app: &App, query: &str) -> Result<Value> {
     let text = tokio::select! {
         text = ai::search_locally(app, prompt) => text?,
         _ = next.recv() => return Err(Error::new("cancelled", "the search was stopped")),
-        () = app.closed() => return Err(Error::new("cancelled", "the account closed")),
+        () = app.closed() => return Err(Error::new("cancelled", "the library closed")),
     };
     read(&text)
 }

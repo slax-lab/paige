@@ -1,5 +1,5 @@
 // Checks the installed Windows app. .github/workflows/packages.yml runs it.
-// Usage: node e2e/native/windows.mjs [paige.exe]. It also needs `cargo build -p paige-server`.
+// Usage: node e2e/native/windows.mjs [paige.exe].
 // A run on GitHub is slow, so each part runs also when an earlier part fails, and all results are in the artifact.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -10,9 +10,7 @@ import { sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
 import { findWay, launch } from "./cdp.mjs";
 import { checkDesktop } from "./desktop.mjs";
-import { signIn } from "./reading.mjs";
-import { checkSecrets } from "./secrets.mjs";
-import { startServer } from "./server.mjs";
+import { checkSecrets, saveSecrets } from "./secrets.mjs";
 
 const binary = path.resolve(process.argv[2] ?? path.join(process.env.LOCALAPPDATA, "Paige/paige.exe"));
 const out = path.resolve("test-results/native/windows");
@@ -37,7 +35,7 @@ async function checkStart() {
   const log = path.join(out, "start-output.txt");
   const output = fs.openSync(log, "w");
   const since = new Date().toISOString();
-  const app = spawn(binary, [books.sample], { env: { ...process.env, PAIGE_DATA: data, PAIGE_SIGNED_IN: "1", RUST_BACKTRACE: "1" }, stdio: ["ignore", output, output] });
+  const app = spawn(binary, [books.sample], { env: { ...process.env, PAIGE_DATA: data, PAIGE_TEST_LIBRARY: "1", RUST_BACKTRACE: "1" }, stdio: ["ignore", output, output] });
   const error = new Promise((resolve) => app.once("error", resolve));
   const size = fs.statSync(books.sample).size;
   const files = () => (fs.existsSync(data) ? fs.readdirSync(data, { recursive: true }) : []).filter((name) => !name.includes("EBWebView"));
@@ -83,19 +81,18 @@ const start = (environment, args) => {
   assert.ok(way, "there is a way to the page");
   return launch(way, { binary, args, environment, log, tell });
 };
-const server = await startServer(work, path.resolve("target/debug/paige-server.exe"));
-await part("the shell and the reader", () => checkDesktop({ start, server, books, work, out }));
+await part("the shell and the reader", () => checkDesktop({ start, books, work, out }));
 await part("the key store", async () => {
   const data = path.join(work, "keys");
   let app = await start({ PAIGE_DATA: data, PAIGE_KEY_STORE: "1" }, []);
-  await signIn(app, server, "keys@example.com");
+  await app.wait(`!!document.querySelector("#root > *")`);
+  const service = await saveSecrets(app);
   await app.quit();
   app = await start({ PAIGE_DATA: data, PAIGE_KEY_STORE: "1" }, []);
   await app.wait(`!!document.querySelector("#root > *")`);
-  await checkSecrets(app, data);
+  await checkSecrets(app, data, service);
   await app.quit();
 });
-server.stop();
 fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 if (failures.length > 0) console.log(`FAILED: ${failures.join(", ")}`);
 process.exit(failures.length > 0 ? 1 : 0);

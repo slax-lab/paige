@@ -1,8 +1,8 @@
 import { expect, test } from "./device";
 import { makeEpub } from "./library-epub";
 
-test("a signed-in user sees the three pages", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+test("the user sees the three pages", async ({ page, device }) => {
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   for (const name of ["书架", "学习", "设置"]) {
     await page.getByRole("button", { name }).click();
@@ -10,14 +10,17 @@ test("a signed-in user sees the three pages", async ({ page, device }) => {
   }
 });
 
-test("a new device asks for an account", async ({ page, device }) => {
+test("the app says when the data does not open", async ({ page, device }) => {
   const { url } = await device();
+  await page.route("**/devices.state", (route) => route.fulfill({ json: { status: "closed" } }));
   await page.goto(url);
-  await expect(page.locator("nav")).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("没有打开你的书和笔记。");
+  await page.getByRole("button", { name: "查看日志" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
 test("the back button of Android closes a dialog, then goes to the shelf, then leaves the app", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   // `true`: nothing used the event, so MainActivity.kt puts the app in the background.
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
@@ -28,7 +31,7 @@ test("the back button of Android closes a dialog, then goes to the shelf, then l
     await current("书架");
   }
   await page.getByRole("button", { name: "设置" }).click();
-  await page.getByRole("button", { name: "注销账号" }).click();
+  await page.getByRole("button", { name: "连接设备" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await back()).toBe(false);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -40,7 +43,7 @@ test("the back button of Android closes a dialog, then goes to the shelf, then l
 });
 
 test("the back button of Android goes from the notes and the book search to the shelf first", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await fetch(`${url}/core/import/a.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: "边城" })) });
   await page.goto(url);
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));

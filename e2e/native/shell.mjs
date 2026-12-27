@@ -12,8 +12,8 @@ export async function checkShell(app) {
   const invoke = "window.__TAURI_INTERNALS__.invoke";
 
   await step("the interface calls the core", async () => {
-    const state = await app.run(`return ${invoke}("call", { name: "account.state", args: {} })`);
-    assert.match(state.status, /^signed(In|Out)$/);
+    const state = await app.run(`return ${invoke}("call", { name: "devices.state", args: {} })`);
+    assert.match(state.status, /^open$/);
   });
   await step("an error has a code", async () => {
     const error = await app.run(`return ${invoke}("call", { name: "no.such", args: {} }).catch((error) => error)`);
@@ -70,11 +70,12 @@ export async function receiveFiles(app) {
 /** Clicks a link to another site. */
 export const OPEN_LINK = `(() => { const link = document.createElement("a"); link.href = "https://example.com/"; link.target = "_blank"; document.body.append(link); link.click(); link.remove(); return 1 })()`;
 
-/** Opens the log from the settings or the sign-in page and shares it. A synthetic click on iOS counts as a tap, because WebKit runs the script for the app. */
+/** Opens the log from the settings and shares it. A synthetic click on iOS counts as a tap, because WebKit runs the script for the app. */
 export async function shareLog(app) {
+  await app.click("设置", "Settings");
   await app.click("查看日志", "View log");
   await app.wait(`!!document.querySelector(".log-lines li")`);
   const text = await app.evaluate(`document.querySelector(".log-lines").textContent`);
-  assert.match(text, /account\.state ok/);
+  assert.match(text, /devices\.state ok/);
   await app.click("分享日志", "Share log");
 }
