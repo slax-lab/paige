@@ -32,7 +32,7 @@ mod text;
 
 use text::Names;
 
-const JOB: &str = "translation";
+pub const JOB: &str = "translation";
 const SEEN: &str = "translationSeen";
 const WORK: &str = "translationWork";
 const PART: &str = "translationPart";

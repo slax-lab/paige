@@ -90,7 +90,7 @@ class MainActivity : TauriActivity() {
 
   private val refreshBoox = Runnable { BooxScreen.refresh() }
 
-  /** src/shell.js, src/log/share.ts and src/reader/index.tsx call this object. */
+  /** src/shell.js, src/log/share.ts, src/ui/theme.ts and src/reader/index.tsx call this object. */
   inner class Bridge {
     @JavascriptInterface
     fun shareText(name: String, text: String) = share(name, text)
@@ -108,6 +108,10 @@ class MainActivity : TauriActivity() {
         postDelayed(refreshBoox, 250)
       }
     }
+
+    /** src/ui/theme.ts uses this to save energy. */
+    @JavascriptInterface
+    fun isEink() = BooxScreen.isBoox
 
     /** The same vibrations as the selection of the system. The settings of the user apply. */
     @JavascriptInterface
