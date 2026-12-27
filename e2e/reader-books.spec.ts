@@ -78,11 +78,11 @@ test("the page color of a book does not make a box behind the text", async ({ pa
   for (const { theme, paper } of themes as { theme?: string; paper?: string }[]) {
     await page.evaluate(
       ([theme, paper]) => {
-        const reader = document.querySelector(".reader") as HTMLElement;
-        if (theme) document.documentElement.dataset.theme = theme;
-        else delete document.documentElement.dataset.theme;
-        if (paper) reader.dataset.paper = paper;
-        else delete reader.dataset.paper;
+        const root = document.documentElement;
+        if (theme) root.dataset.theme = theme;
+        else delete root.dataset.theme;
+        if (paper) root.dataset.paper = paper;
+        else delete root.dataset.paper;
       },
       [theme, paper],
     );
