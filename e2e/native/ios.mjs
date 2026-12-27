@@ -95,8 +95,12 @@ try {
   console.log("ok a web link opens in the browser");
   await checkPause(app, path.join(data, "Library/Application Support", id));
 
-  // A new user. The file selects the normal library, which has the books of the app.
-  fs.writeFileSync(path.join(data, "Library/Application Support", id, "no-test-library"), "");
+  // A new user: the app has no data from the checks above. The file selects the normal library, which has the books of the app.
+  simctl("uninstall", device, id);
+  simctl("install", device, bundle);
+  const support = path.join(simctl("get_app_container", device, id, "data"), "Library/Application Support", id);
+  fs.mkdirSync(support, { recursive: true });
+  fs.writeFileSync(path.join(support, "no-test-library"), "");
   launch();
   await firstBook(app);
   screenshot("first-book.png");
@@ -124,7 +128,7 @@ try {
   await waitForShared(app);
   await closeBook(app);
   await checkTables(app);
-  await checkSecrets(app, path.join(data, "Library/Application Support", id));
+  await checkSecrets(app, support);
 } finally {
   if (process.env.PAIGE_KEEP_SIMULATOR === undefined) {
     simctl("shutdown", device);
