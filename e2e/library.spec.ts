@@ -98,7 +98,7 @@ test("a phone has no button for files, and the empty shelf explains the share", 
   await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
   await expect(page.locator(".library-empty")).toContainText("分享");
   await expect(page.getByRole("button", { name: "选择文件" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "找一本公版书" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "找一本书" })).toBeVisible();
   await add(phone, "呐喊");
   await expect(books(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "导入", exact: true })).toHaveCount(0);

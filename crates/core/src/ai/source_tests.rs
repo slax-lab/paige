@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::source::{AiSource, Choice, delete_key, select, sources};
-use super::{Prompt, answer_locally, translate_locally};
+use super::{Prompt, answer_locally, search_locally, translate_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
 struct Computer {
@@ -170,6 +170,35 @@ mod programs {
         assert!(!read("arguments").contains("第一行") && !read("arguments").contains("Rules"));
         assert!(read("arguments").contains("--tools\n\n--safe-mode\n"));
         assert!(!read("environment").contains("CARGO"));
+    }
+
+    #[tokio::test]
+    async fn a_book_search_gets_only_the_web_and_a_small_model() {
+        let prompt = || Prompt {
+            system: "Rules".into(),
+            user: "Alice".into(),
+        };
+        let computer = claude(
+            r#"printf '%s\n' "$@" > arguments; cat > /dev/null; echo '{"type":"result","is_error":false,"result":"{}"}'"#,
+        )
+        .await;
+        assert_eq!(search_locally(&computer.app, prompt()).await.unwrap(), "{}");
+        let arguments = std::fs::read_to_string(computer.path().join("arguments")).unwrap();
+        assert!(arguments.contains("--tools\nWebSearch,WebFetch\n"));
+        assert!(arguments.contains("--model\nhaiku\n") && arguments.contains("--safe-mode\n"));
+
+        let turn = r#"
+            echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"a","text":"{}"}}}'
+            echo '{"method":"turn/completed","params":{"turn":{"status":"completed","error":null}}}'"#;
+        let computer = codex(&codex_body(PLAN, turn)).await;
+        assert_eq!(search_locally(&computer.app, prompt()).await.unwrap(), "{}");
+        let requests = std::fs::read_to_string(computer.path().join("requests")).unwrap();
+        assert!(requests.contains(r#""web_search":"live""#) && requests.contains(r#""shell_tool":false"#));
+        assert!(requests.contains(r#""model":"gpt-6-luna""#));
+        // A question still has no web search.
+        computer.ask().await.0.unwrap();
+        let requests = std::fs::read_to_string(computer.path().join("requests")).unwrap();
+        assert!(requests.contains(r#""web_search":"disabled""#));
     }
 
     #[tokio::test]

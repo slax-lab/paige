@@ -1,6 +1,7 @@
-//! Online books: Project Gutenberg, the catalogs of the user, and book information. See docs/spec.md section 11.
+//! Online books: Project Gutenberg, the catalogs of the user, the web, and book information. See docs/spec.md section 11.
 
 mod fetch;
+mod find;
 mod opds;
 mod services;
 
@@ -19,7 +20,7 @@ use crate::library::{self, image_type};
 use crate::{App, Error, Result};
 use fetch::{Fetcher, Login};
 use opds::{OnlineBook, Page, Search};
-use services::{BookInfo, GUTENBERG, OPEN_LIBRARY};
+use services::{BookInfo, GUTENBERG, OPEN_LIBRARY, WEB};
 
 /// Covers go to the other devices in a record, so they must be small.
 const COVER_LIMIT: usize = 1024 * 1024;
@@ -30,6 +31,8 @@ const PROGRESS_STEP: u64 = 128 * 1024;
 pub struct State {
     /// The addresses of the downloads that the user cancels. Each running download listens.
     cancels: broadcast::Sender<String>,
+    /// A message stops the running search of the AI.
+    searches: broadcast::Sender<()>,
     /// The covers that the sources gave: the ID of the source and the address. The core loads no others,
     /// so a page cannot use the core to send a request to an address of its choice.
     covers: Mutex<HashSet<(String, String)>>,
@@ -51,6 +54,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             cancels: broadcast::channel(64).0,
+            searches: broadcast::channel(1).0,
             covers: Mutex::default(),
         }
     }
@@ -78,6 +82,11 @@ struct SearchArgs {
     #[serde(default)]
     query: String,
     url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Find {
+    query: String,
 }
 
 #[derive(Deserialize)]
@@ -128,6 +137,12 @@ struct Cover {
 pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     match action {
         "search" => search(app, args(value)?).await,
+        "find" => find::find(app, &args::<Find>(value)?.query).await,
+        "stopFind" => {
+            // No receiver means that no search runs.
+            let _ = app.sources().searches.send(());
+            Ok(Value::Null)
+        }
         "download" => download(app, args::<Download>(value)?.book).await,
         "cancel" => {
             // No receiver means that no download runs.
@@ -173,6 +188,10 @@ async fn login(app: &App, id: &str, url: &Url) -> Result<Option<Login>> {
 async fn open(app: &App, source_id: &str) -> Result<(Url, Fetcher)> {
     if source_id == GUTENBERG {
         let url = services::gutenberg(app)?;
+        return Ok((url.clone(), Fetcher::new(url, None)));
+    }
+    if source_id == WEB {
+        let url = services::web(app)?;
         return Ok((url.clone(), Fetcher::new(url, None)));
     }
     if source_id == OPEN_LIBRARY {

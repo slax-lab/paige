@@ -20,6 +20,9 @@ const RECENT: &str = "ai.recent";
 /// The levels that the user can choose, from the shortest thinking to the longest. The programs also have levels that
 /// start other agents. They make no sense for one answer.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+/// The small model of ChatGPT for a book search.
+/// debt: the name changes with a new series. Then the search fails, and the results of the catalogs stay.
+const CODEX_SEARCH: (&str, &str) = ("gpt-6-luna", "medium");
 const CLAUDE_API: &str = "Claude API";
 /// The names of the keys in the key store.
 const ANTHROPIC_KEY: &str = "ai.anthropic";
@@ -320,8 +323,22 @@ pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String
 /// Returns the whole answer to a translation prompt. The Claude subscription uses a smaller model for it, because a book
 /// has many parts and a question must still have quota.
 pub async fn translate_locally(app: &App, prompt: Prompt) -> Result<String> {
+    whole(app, prompt, Effort::Translation).await
+}
+
+/// `true` if the selected source is a program that can search the web.
+pub fn can_search(app: &App) -> Result<bool> {
+    Ok(matches!(selected(app)?, Some(AiSource::Claude(_) | AiSource::Codex(_))))
+}
+
+/// Returns the whole answer to a prompt that needs the web. A small model does this work. Ask `can_search` first.
+pub async fn search_locally(app: &App, prompt: Prompt) -> Result<String> {
+    whole(app, prompt, Effort::Search).await
+}
+
+async fn whole(app: &App, prompt: Prompt, effort: Effort) -> Result<String> {
     let (send, mut pieces) = mpsc::channel(64);
-    let (result, text) = tokio::join!(run(app, prompt, send, Effort::Translation), async {
+    let (result, text) = tokio::join!(run(app, prompt, send, effort), async {
         let mut text = String::new();
         while let Some(piece) = pieces.recv().await {
             text.push_str(&piece);
@@ -335,6 +352,8 @@ pub async fn translate_locally(app: &App, prompt: Prompt) -> Result<String> {
 pub enum Effort {
     Normal,
     Translation,
+    /// A book search on the web.
+    Search,
 }
 
 async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effort) -> Result<String> {
@@ -356,8 +375,12 @@ async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effo
                 let choice = match effort {
                     Effort::Normal => models::complete(app, |models| &models.codex, choice),
                     Effort::Translation => Choice::default(),
+                    Effort::Search => Choice {
+                        model: Some(CODEX_SEARCH.0.into()),
+                        effort: Some(CODEX_SEARCH.1.into()),
+                    },
                 };
-                codex::answer(app, &prompt, &mut output, &choice).await
+                codex::answer(app, &prompt, &mut output, &choice, effort == Effort::Search).await
             }
             AiSource::Anthropic { model } => {
                 let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;
