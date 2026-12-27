@@ -1,4 +1,4 @@
-import type { BookDetail, Place, TranslatedParagraph, UnitContent } from "../commands";
+import type { BookDetail, Place, PluginItem, TranslatedParagraph, UnitContent } from "../commands";
 import { BookPages } from "./bookPages";
 import { type PageLayout, pageLayout } from "./pageLayout";
 import type { Anchor } from "./popups";
@@ -67,6 +67,9 @@ export class Engine {
   private translated = false;
   /** Translations above the current page that arrived while the user read it, by chapter. */
   private readonly late = new Map<UnitView, TranslatedParagraph[]>();
+  /** The texts of plugins below the paragraphs of the whole book. `belowLate`: some of them wait like `late`. */
+  private below: PluginItem[] = [];
+  private belowLate = false;
   private index = 0;
   private page = 0;
   /** The text that must stay visible when the layout changes. */
@@ -130,6 +133,7 @@ export class Engine {
       if (this.closed) throw new Error("the reader is closed");
       const view = new UnitView(index, unit, this.sheet, detail.book.id, detail.book.language, content, this.imageArrived);
       view.translate(paragraphs);
+      view.showBelow(this.belowOf(view));
       this.views.set(index, view);
       this.measure(view);
       view.setMarks(this.marks);
@@ -200,18 +204,43 @@ export class Engine {
       const paragraphs = await this.options.translation(view.unit).catch(() => undefined);
       if (!paragraphs || this.closed || this.views.get(index) !== view) continue;
       this.reportTurn();
-      const above = index < this.index && !this.paged;
-      const from = above ? Number.POSITIVE_INFINITY : index === this.index ? Math.max(0, this.anchor) : 0;
       this.late.set(view, paragraphs);
-      if (view.translate(paragraphs, from)) this.relayout();
+      if (view.translate(paragraphs, this.stillFrom(index))) this.relayout();
     }
   }
 
-  /** Adds the translations that waited. The caller lays out the page again. */
+  /** New text in a chapter before this offset would move the page that the user reads. */
+  private stillFrom(index: number): number {
+    if (index < this.index && !this.paged) return Number.POSITIVE_INFINITY;
+    return index === this.index ? Math.max(0, this.anchor) : 0;
+  }
+
+  private belowOf({ unit }: UnitView): PluginItem[] {
+    return this.below.filter(({ place }) => place.unit === unit);
+  }
+
+  /** Shows these texts of plugins below their paragraphs. As with a translation, the text before the page waits. */
+  setBelow(items: PluginItem[]) {
+    if (!items.length && !this.below.length) return;
+    this.reportTurn();
+    this.below = items;
+    this.belowLate = true;
+    let changed = false;
+    for (const [index, view] of this.views) {
+      changed = view.showBelow(this.belowOf(view), this.stillFrom(index)) || changed;
+    }
+    if (changed) this.relayout();
+  }
+
+  /** Adds the translations and the texts of plugins that waited. The caller lays out the page again. */
   private addLate(): boolean {
     let changed = false;
     for (const [view, paragraphs] of this.late) changed = view.translate(paragraphs) || changed;
     this.late.clear();
+    if (this.belowLate) {
+      for (const view of this.views.values()) changed = view.showBelow(this.belowOf(view)) || changed;
+      this.belowLate = false;
+    }
     return changed;
   }
 
@@ -238,7 +267,7 @@ export class Engine {
   /** The key uses the width of the text, because a panel often takes only the empty space next to it. */
   private countFor({ width: all, columns, side }: PageLayout, height: number): BookPages {
     const width = all - 2 * side * columns;
-    const key = [columns, width, height, this.size, this.translated].join();
+    const key = [columns, width, height, this.size, this.translated, this.below.length > 0].join();
     let count = this.layouts.get(key);
     if (!count) {
       const { detail } = this.options;
@@ -422,9 +451,25 @@ export class Engine {
     this.report("turn");
     // Changes above the text move it, so they wait until the page is still.
     clearTimeout(this.idle);
-    this.idle = window.setTimeout(() => void this.fill(), 200);
+    this.idle = window.setTimeout(() => {
+      this.showLate();
+      void this.fill();
+    }, 200);
     if (host.scrollHeight - host.scrollTop < host.clientHeight * 2.5) void this.fill(true);
   };
+
+  /** In scroll mode, the text that waited comes in when the page is still. The line at the top keeps its position. */
+  private showLate() {
+    const view = this.views.get(this.index);
+    if (this.closed || this.paged || !view) return;
+    const { host } = this.options;
+    const top = () => view.rectAt(Math.max(0, this.anchor))?.top ?? 0;
+    const before = top();
+    if (!this.addLate()) return;
+    for (const other of this.views.values()) this.measure(other);
+    host.scrollTop += top() - before;
+    this.placed = host.scrollTop;
+  }
 
   private atPlaced(): boolean {
     return Math.abs(this.options.host.scrollTop - this.placed) < 2;

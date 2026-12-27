@@ -17,7 +17,12 @@ export interface Typesetting {
   pages: "auto" | "one";
   /** Warm paper instead of the light theme. */
   sepia: boolean;
-  /** Shows the translation below each paragraph. Without it, a sign after the paragraph opens one translation. */
+  /**
+   * The books that show the translation below each paragraph. Without it, a sign after the paragraph opens one
+   * translation. See `showsTranslation`.
+   */
+  translations: Record<string, boolean>;
+  /** The choice for all books in an older version. It counts for a book without its own choice. */
   translation: boolean;
 }
 
@@ -37,6 +42,7 @@ export const defaults: Typesetting = {
   mode: "paged",
   pages: "auto",
   sepia: false,
+  translations: {},
   translation: false,
 };
 
@@ -65,9 +71,14 @@ export function readSettings(text: string | null): Typesetting {
     align: one(saved.align, ["auto", "justify", "start"], saved.justify === false ? "start" : defaults.align),
     pages: one(saved.pages, ["auto", "one"], defaults.pages),
     sepia: saved.sepia === true,
+    translations: Object.fromEntries(
+      Object.entries(Object(saved.translations)).filter((entry): entry is [string, boolean] => typeof entry[1] === "boolean"),
+    ),
     translation: saved.translation === true,
   };
 }
+
+export const showsTranslation = (settings: Typesetting, bookId: string) => settings.translations[bookId] ?? settings.translation;
 
 let current = readSettings(localStorage.getItem("reader"));
 const listeners = new Set<() => void>();
@@ -76,6 +87,10 @@ export function changeSettings(change: Partial<Typesetting>) {
   current = { ...current, ...change };
   localStorage.setItem("reader", JSON.stringify(current));
   for (const listener of listeners) listener();
+}
+
+export function showTranslation(bookId: string, shown: boolean) {
+  changeSettings({ translations: { ...current.translations, [bookId]: shown } });
 }
 
 function subscribe(listener: () => void) {

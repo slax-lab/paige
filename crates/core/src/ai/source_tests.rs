@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 use super::source::{AiSource, Choice, delete_key, select, sources};
-use super::{Prompt, answer_locally, search_locally, translate_locally};
+use super::{Prompt, answer_in_background, answer_locally, search_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
 struct Computer {
@@ -384,7 +384,7 @@ mod programs {
             system: "Rules".into(),
             user: "Text".into(),
         };
-        translate_locally(&computer.app, prompt).await.unwrap();
+        answer_in_background(&computer.app, prompt).await.unwrap();
         assert!(arguments().contains("--model\nsonnet\n"));
         assert!(!arguments().contains("fable") && !arguments().contains("--effort"));
     }
@@ -415,7 +415,7 @@ mod programs {
             system: "Rules".into(),
             user: "Text".into(),
         };
-        translate_locally(&computer.app, prompt).await.unwrap();
+        answer_in_background(&computer.app, prompt).await.unwrap();
         assert_eq!(requests(), (None, None));
     }
 

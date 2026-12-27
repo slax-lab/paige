@@ -1,0 +1,14 @@
+{
+  "paigePlugin": 1,
+  "id": "paige.people",
+  "version": 1,
+  "name": { "zh": "人物", "en": "People" },
+  "description": {
+    "zh": "标出书里的人物，说明他们是谁。只列出你已经读到的人。",
+    "en": "Marks the people in a book and says who they are. It lists only the people that you have met."
+  },
+  "author": "Paige",
+  "icon": "people",
+  "show": ["marks", "list"],
+  "prompt": "Find the people in these paragraphs, and other characters that act or speak like people.\nWrite one item for each person at the first paragraph that names this person. Write another item for the same person at a later paragraph only if that paragraph shows something new and important about them. Write at most 3 items for each person.\n- quote: the name as it is in the paragraph. Do not use a pronoun or a common noun such as \"the man\".\n- title: the name that the book has used most for this person up to this paragraph. Use the same title for the same person everywhere, also when a paragraph has a nickname, a title or only a part of the name.\n- text: one or two short sentences, at most 50 words: who this person is, as far as the reader knows at this paragraph. If the reader only knows the name, say how the person is mentioned here.\nWrite the title and the text in the main language of the paragraphs. Leave out real authors in quotations, places, organizations and gods that are only mentioned."
+}

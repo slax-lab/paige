@@ -5,7 +5,7 @@ import { footnote, isNoteLink } from "./footnotes";
 import { currentEntry, flatten } from "./panels";
 import { singleWord } from "./popups";
 import { ChapterEnds, ReadingTime } from "./progress";
-import { readSettings } from "./settings";
+import { readSettings, showsTranslation } from "./settings";
 import { locate, TextMap } from "./textMap";
 import { nearLine, offsetAt, settled, wordAt } from "./touchSelection";
 import { isHanText, typeset } from "./typeset";
@@ -202,6 +202,9 @@ test("damaged settings become the default settings", () => {
   expect(readSettings('{"justify":true}').align).toBe("auto");
   expect(readSettings('{"justify":false}').align).toBe("start");
   expect(readSettings('{"font":"xuansan","latin":"ubuntu"}')).toMatchObject({ font: "xuansan", latin: "ubuntu" });
+  // The choice of an older version counts for books without their own choice.
+  const old = readSettings('{"translation":true,"translations":{"a":false,"b":7}}');
+  expect([showsTranslation(old, "a"), showsTranslation(old, "b")]).toEqual([false, true]);
 });
 
 test("finds footnote links without a label from the book", () => {
