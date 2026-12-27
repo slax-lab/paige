@@ -3,6 +3,16 @@ name: Packages
 on:
   # release.yml uses these jobs for the packages of a release.
   workflow_call:
+    inputs:
+      release:
+        description: Sign the macOS app with the Developer ID certificate.
+        type: boolean
+        default: false
+    secrets:
+      APPLE_CERTIFICATE:
+        required: true
+      APPLE_CERTIFICATE_PASSWORD:
+        required: true
   workflow_dispatch:
   pull_request:
     paths: &paths
@@ -31,7 +41,20 @@ jobs:
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: npm ci
+      # Only a release gets the certificate. Without it, the app has an ad-hoc signature.
       - run: packaging/macos.sh
+        if: ${{ !inputs.release }}
+      - name: Build and sign the release
+        if: ${{ inputs.release }}
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # The bundler stops if the certificate is of another type.
+          APPLE_SIGNING_IDENTITY: Developer ID Application
+        run: packaging/macos.sh
+      - name: Check that a Developer ID certificate signed the release
+        if: ${{ inputs.release }}
+        run: codesign --verify --deep --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13]' dist-packages/macos/Paige.app
       - run: npx tauri build --debug --features e2e --bundles app
       - run: node e2e/native/macos.mjs
       - uses: actions/upload-artifact@v4

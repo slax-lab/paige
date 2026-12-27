@@ -14,16 +14,25 @@ jobs:
     timeout-minutes: 5
     env:
       KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check the version and the key
+      - name: Check the version, the key and the certificate
         run: |
           test "$GITHUB_REF_NAME" = "v$(jq -r .version package.json)" || { echo "The tag is not the version in package.json."; exit 1; }
           test -n "$KEY" || { echo "Set the secret TAURI_SIGNING_PRIVATE_KEY."; exit 1; }
+          test -n "$CERTIFICATE" || { echo "Set the secret APPLE_CERTIFICATE."; exit 1; }
+          test -n "$CERTIFICATE_PASSWORD" || { echo "Set the secret APPLE_CERTIFICATE_PASSWORD."; exit 1; }
 
   packages:
     needs: ready
     uses: ./.github/workflows/packages.yml
+    with:
+      release: true
+    secrets:
+      APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
 
   draft:
     needs: packages
