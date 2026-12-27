@@ -6,6 +6,8 @@ mod desktop;
 mod e2e;
 mod files;
 #[cfg(desktop)]
+mod startup;
+#[cfg(desktop)]
 mod updates;
 
 use std::borrow::Cow;
@@ -21,12 +23,6 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::broadcast::error::RecvError;
-
-/// The address of the account server for a new installation. The user can change it on the sign-in page.
-const SERVER: &str = match option_env!("PAIGE_SERVER") {
-    Some(server) => server,
-    None => "http://127.0.0.1:8787",
-};
 
 type Failure = Box<dyn std::error::Error>;
 
@@ -115,7 +111,7 @@ fn is_own_page(url: &Url) -> bool {
 }
 
 /// A test sets PAIGE_DATA to keep its data away from the data of the user.
-/// With PAIGE_SIGNED_IN the test also gets a local account that has no server.
+/// With PAIGE_TEST_LIBRARY the test also gets a library without the books of the app.
 fn test_data() -> Option<PathBuf> {
     std::env::var_os("PAIGE_DATA").map(PathBuf::from)
 }
@@ -165,12 +161,14 @@ async fn forward(app: App, handle: AppHandle) {
 fn setup(handle: &AppHandle) -> Result<(), Failure> {
     let config = Config {
         data: data_directory(handle)?,
-        server: SERVER.into(),
         device_name: device_name(),
         computer: cfg!(desktop),
         // Tests must not touch the key store of the user. Only the check of the key store sets the variable.
         key_store: test_data().is_none() || std::env::var_os("PAIGE_KEY_STORE").is_some(),
     };
+    // `paige-host` can use the same data directory if the user sets it.
+    #[cfg(desktop)]
+    handle.manage(paige_core::lock_data(&config.data)?);
     // The core can start background work, so it needs the runtime.
     let app = tauri::async_runtime::block_on(async { App::new(config) })?;
     app.log().catch_panics();
@@ -182,9 +180,9 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
             network: Some(data.join("peers")),
             ..StandIns::default()
         });
-        // A phone cannot set variables, so a file replaces the local account with the sign-in page.
-        let phone_signed_in = phone_test && !data.join("no-test-account").exists();
-        if phone_signed_in || std::env::var_os("PAIGE_SIGNED_IN").is_some() {
+        // A phone cannot set variables, so a file selects the normal library.
+        let phone_library = phone_test && !data.join("no-test-library").exists();
+        if phone_library || std::env::var_os("PAIGE_TEST_LIBRARY").is_some() {
             paige_core::open_for_test(&app)?;
         }
     }
@@ -192,7 +190,9 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     handle
         .state::<files::Opened>()
         .set_inbox(handle.path().app_cache_dir()?.join("opened"));
-    tauri::async_runtime::spawn(forward(app, handle.clone()));
+    tauri::async_runtime::spawn(forward(app.clone(), handle.clone()));
+    // The first command starts the sync. A hidden window must not decide when that happens.
+    tauri::async_runtime::spawn(async move { app.call("devices.state", Value::Null).await });
 
     let (navigation, new_window) = (handle.clone(), handle.clone());
     let window = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
@@ -217,7 +217,7 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     #[cfg(desktop)]
     updates::start(handle);
     #[cfg(desktop)]
-    desktop::open_window(window)?;
+    desktop::open_window(window, &data_directory(handle)?)?;
     #[cfg(mobile)]
     window.build()?;
     #[cfg(feature = "e2e")]

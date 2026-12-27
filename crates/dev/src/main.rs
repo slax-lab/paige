@@ -1,9 +1,9 @@
 //! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
-//! Usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in] [first-run]
+//! Usage: paige-dev <data directory> <port> [phone] [test-library] [first-run]
 //! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
 //! PAIGE_PROGRAMS is the directory of stand-ins for `claude` and `codex`. Without it, this device has no programs.
 //! PAIGE_ANTHROPIC is the address of a stand-in for the Anthropic API.
-//! PAIGE_PACKS is a directory of content packs. `signed-in` without it has no packs.
+//! PAIGE_PACKS is a directory of content packs. `test-library` without it has no packs.
 //! PAIGE_QUEUE_WAIT is the time in milliseconds that a computer waits before it takes work that all computers see.
 //! `POST /core/advance/<ms>` moves the clock of the review schedule.
 //! PAIGE_LOCAL_PEERS is the directory through which the test devices find each other. They do not use the public network.
@@ -21,7 +21,7 @@ use axum::response::IntoResponse;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use paige_core::{AccountState, App, Config, Error, StandIns};
+use paige_core::{App, AppState, Config, Error, StandIns};
 use serde_json::Value;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
@@ -47,13 +47,12 @@ fn wait(name: &str) -> Option<Duration> {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [data, port, server, rest @ ..] = &args[..] else {
-        return Err("usage: paige-dev <data directory> <port> <account server address> [phone] [signed-in]".into());
+    let [data, port, rest @ ..] = &args[..] else {
+        return Err("usage: paige-dev <data directory> <port> [phone] [test-library] [first-run]".into());
     };
     let computer = !rest.iter().any(|arg| arg == "phone");
     let app = App::new(Config {
         data: data.into(),
-        server: server.clone(),
         device_name: if computer {
             "Test computer".into()
         } else {
@@ -76,12 +75,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         daily_wait: wait("PAIGE_DAILY_WAIT"),
         ..StandIns::default()
     });
-    if rest.iter().any(|arg| arg == "signed-in") {
+    if rest.iter().any(|arg| arg == "test-library") {
         paige_core::open_for_test(&app)?;
     }
     if rest.iter().any(|arg| arg == "first-run") {
-        app.update_account(|state| {
-            if let AccountState::SignedIn { first_run, .. } = state {
+        app.update_state(|state| {
+            if let AppState::Open { first_run, .. } = state {
                 *first_run = true;
             }
         });

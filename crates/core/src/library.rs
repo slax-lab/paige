@@ -177,7 +177,7 @@ pub fn file_path(app: &App, file: &str) -> Result<PathBuf> {
     if file.len() != 64 || !file.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(Error::new("badRecord", "the file of the book has a wrong name"));
     }
-    Ok(app.account_directory()?.join("books").join(format!("{file}.epub")))
+    Ok(app.library_directory()?.join("books").join(format!("{file}.epub")))
 }
 
 fn list(app: &App) -> Result<Vec<Book>> {
@@ -229,7 +229,7 @@ fn pins(books: &[(String, BookRecord)]) -> Vec<String> {
 
 /// The IDs of the books that this device keeps as files. The first one is the first to download.
 ///
-/// A computer keeps all books, because the server has none of them. A phone keeps the books that the user opened on it,
+/// A computer keeps all books, because no server has them. A phone keeps the books that the user opened on it,
 /// the pinned ones and the newest ones.
 pub fn kept(app: &App, books: &[(String, BookRecord)]) -> Result<Vec<String>> {
     let opened: HashMap<String, u64> = app.store()?.local(OPENED)?.unwrap_or_default();
@@ -592,7 +592,7 @@ pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     // The user can import the book again after the merge.
     let store = app.store()?;
     deleted.retain(|id| !matches!(store.get::<Value>("book", id), Ok(Some(_))));
-    let Ok(files) = std::fs::read_dir(app.account_directory()?.join("books")) else {
+    let Ok(files) = std::fs::read_dir(app.library_directory()?.join("books")) else {
         return Ok(());
     };
     for file in files.flatten() {

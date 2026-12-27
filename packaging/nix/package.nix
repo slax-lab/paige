@@ -10,8 +10,6 @@
   pkg-config,
   webkitgtk_4_1,
   wrapGAppsHook3,
-  # The address of the account server for a new installation.
-  server ? null,
 }:
 
 rustPlatform.buildRustPackage {
@@ -42,7 +40,6 @@ rustPlatform.buildRustPackage {
   buildAndTestSubdir = "src-tauri";
   # The tests run in `npm run check`.
   doCheck = false;
-  env = lib.optionalAttrs (server != null) { PAIGE_SERVER = server; };
 
   # nixpkgs asks for system copies of AWS-LC and SQLite. The app uses the versions of Cargo.lock on every platform.
   preBuild = ''

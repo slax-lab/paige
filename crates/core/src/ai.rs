@@ -33,7 +33,7 @@ pub struct State {
 }
 
 impl State {
-    /// Stops all work. The next start of the account ends the questions.
+    /// Stops all work. The next start of the app ends the questions.
     pub fn stop_all(&self) {
         self.running.stop_all();
     }
@@ -44,7 +44,7 @@ pub fn has_source(app: &App) -> bool {
     source::selected(app).is_ok_and(|source| source.is_some())
 }
 
-/// A complete request to a model. A phone sends it to a computer or to the trial service.
+/// A complete request to a model. A phone sends it to a computer.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Prompt {
     pub system: String,

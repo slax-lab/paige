@@ -1,6 +1,6 @@
 //! The parts that only a computer has: the tray, the menu, one process, and work without a window.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -12,7 +12,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Builder, DragDropEvent, Manager, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_window_state::StateFlags;
 
-use crate::{files, updates};
+use crate::{files, startup, updates};
 
 struct Text {
     name: &'static str,
@@ -60,7 +60,7 @@ fn text() -> &'static Text {
     }
 }
 
-/// The setting "keep running after the window closes". It belongs to this computer, not to an account.
+/// The setting "keep running after the window closes". It belongs to this computer, not to the library.
 struct KeepRunning {
     on: AtomicBool,
     file: PathBuf,
@@ -97,6 +97,9 @@ pub fn plugins(builder: Builder<Wry>) -> Builder<Wry> {
         return builder;
     }
     let one_process = tauri_plugin_single_instance::init(|handle, args, directory| {
+        if startup::is_hidden(args.iter().cloned()) {
+            return;
+        }
         open_arguments(handle, args.into_iter().skip(1), directory.into());
         show(handle);
     });
@@ -119,13 +122,18 @@ pub fn call(handle: &AppHandle, action: &str, args: Value) -> Result<Value, Erro
     match action {
         "state" => {}
         "setKeepRunning" => keep.set(serde_json::from_value::<Set>(args)?.on)?,
+        "setStartAtLogin" => startup::set(serde_json::from_value::<Set>(args)?.on)?,
         "quit" => handle.exit(0),
         "saveLog" => return save_log(handle, serde_json::from_value(args)?),
         "update" => return Ok(updates::state(handle)),
         "installUpdate" => return updates::install(handle),
         _ => return Err(Error::new("unknownCommand", format!("shell.{action} is not a command"))),
     }
-    Ok(json!({ "keepRunning": keep.get(), "canKeepRunning": keep.tray }))
+    Ok(json!({
+        "keepRunning": keep.get(),
+        "canKeepRunning": keep.tray,
+        "startAtLogin": startup::get(),
+    }))
 }
 
 #[derive(Deserialize)]
@@ -190,11 +198,12 @@ fn open_arguments(handle: &AppHandle, args: impl Iterator<Item = String>, direct
     }
 }
 
-pub fn open_window(window: WebviewWindowBuilder<Wry, AppHandle>) -> tauri::Result<()> {
+pub fn open_window(window: WebviewWindowBuilder<Wry, AppHandle>, data: &Path) -> tauri::Result<()> {
     let window = window
         .title(text().name)
         .inner_size(1100.0, 760.0)
         .min_inner_size(360.0, 480.0)
+        .visible(startup::opens_window(data, std::env::args()))
         .build()?;
     let handle = window.app_handle().clone();
     let keep_item = || CheckMenuItem::with_id(&handle, "keep", text().keep, true, true, None::<&str>);
@@ -202,7 +211,7 @@ pub fn open_window(window: WebviewWindowBuilder<Wry, AppHandle>) -> tauri::Resul
     #[cfg(target_os = "macos")]
     set_menu(&handle, &items[1])?;
 
-    let file = crate::data_directory(&handle)?.join("quit-on-close");
+    let file = data.join("quit-on-close");
     let on = !file.exists();
     for item in &items {
         item.set_checked(on)?;

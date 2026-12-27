@@ -1,7 +1,7 @@
-//! Keys, tokens and passwords of one account. They stay on this device, and they never go into a log.
+//! Keys, tokens and passwords of one library. They stay on this device, and they never go into a log.
 //!
 //! The values are in the key store of the system. Without a key store they are in a file that only the
-//! current user can read. The same file lists the names of all values, so `clear` can find them.
+//! current user can read. The same file lists the names of all values.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use crate::{AccountState, App, Error, Result};
+use crate::{App, AppState, Error, Result};
 
 /// The value of a name in the file. `None` means that the key store has the value.
 type Names = BTreeMap<String, Option<String>>;
@@ -20,25 +20,20 @@ static LOCK: Mutex<()> = Mutex::new(());
 #[derive(Clone)]
 pub struct Secrets {
     directory: PathBuf,
-    account: String,
+    library: String,
     key_store: bool,
 }
 
 impl App {
-    /// The secrets of the account that is open.
+    /// The secrets of the library that is open.
     pub fn secrets(&self) -> Result<Secrets> {
-        match self.account() {
-            AccountState::SignedIn { account_id, .. } => Ok(self.secrets_of(&account_id)),
-            AccountState::SignedOut => Err(Error::new("signedOut", "no account is open")),
-        }
-    }
-
-    /// The secrets of an account that is not open yet, for example during the sign-in.
-    pub fn secrets_of(&self, account_id: &str) -> Secrets {
-        Secrets {
-            directory: self.config().data.join("accounts").join(account_id),
-            account: account_id.into(),
-            key_store: self.config().key_store,
+        match self.state() {
+            AppState::Open { library_id, .. } => Ok(Secrets {
+                directory: self.library_directory()?,
+                library: library_id,
+                key_store: self.config().key_store,
+            }),
+            AppState::Closed => Err(Error::new("closed", "the library is not open")),
         }
     }
 }
@@ -89,21 +84,6 @@ impl Secrets {
         .await
     }
 
-    /// Deletes all secrets of the account. Call this before you delete the directory of the account.
-    pub async fn clear(&self) -> Result<()> {
-        self.run(|secrets| {
-            let mut names = secrets.read()?;
-            for name in names.keys().cloned().collect::<Vec<_>>() {
-                if names.remove(&name) == Some(None) {
-                    key_store::delete(&secrets.entry(&name))?;
-                }
-                secrets.write(&names)?;
-            }
-            Ok(())
-        })
-        .await
-    }
-
     /// The key store can wait for the user, so the work is not in an async thread.
     async fn run<T: Send + 'static>(&self, work: impl FnOnce(&Self) -> Result<T> + Send + 'static) -> Result<T> {
         let secrets = self.clone();
@@ -116,7 +96,7 @@ impl Secrets {
     }
 
     fn entry(&self, name: &str) -> String {
-        format!("{}/{name}", self.account)
+        format!("{}/{name}", self.library)
     }
 
     fn read(&self) -> Result<Names> {
@@ -215,10 +195,10 @@ mod key_store {
 mod tests {
     use super::*;
 
-    fn secrets(directory: &std::path::Path, account: &str) -> Secrets {
+    fn secrets(directory: &std::path::Path, library: &str) -> Secrets {
         Secrets {
-            directory: directory.join(account),
-            account: account.into(),
+            directory: directory.join(library),
+            library: library.into(),
             key_store: false,
         }
     }
@@ -237,13 +217,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn accounts_do_not_share_values() {
+    async fn libraries_do_not_share_values() {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (secrets(dir.path(), "a"), secrets(dir.path(), "b"));
         a.set("token", "one").await.unwrap();
         assert_eq!(b.get("token").await.unwrap(), None);
         b.set("token", "two").await.unwrap();
-        a.clear().await.unwrap();
+        a.delete("token").await.unwrap();
         assert_eq!(a.get("token").await.unwrap(), None);
         assert_eq!(b.get("token").await.unwrap().as_deref(), Some("two"));
     }
@@ -304,7 +284,7 @@ mod tests {
                 .contains("one")
         );
         assert_eq!(a.get("token").await.unwrap().as_deref(), Some("one"));
-        a.clear().await.unwrap();
+        a.delete("token").await.unwrap();
         assert_eq!(a.get("token").await.unwrap(), None);
     }
 }

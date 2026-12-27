@@ -14,7 +14,6 @@ const ID: &str = "daily/2026-01-31";
 fn start(directory: &Path, computer: bool) -> App {
     let app = App::new(Config {
         data: directory.into(),
-        server: "http://127.0.0.1:9".into(),
         device_name: "mac".into(),
         computer,
         ..Default::default()
@@ -27,7 +26,7 @@ fn start(directory: &Path, computer: bool) -> App {
         packs: Some(Default::default()),
         ..StandIns::default()
     });
-    crate::account::open_for_test(&app).unwrap();
+    crate::open_for_test(&app).unwrap();
     app
 }
 

@@ -41,7 +41,7 @@ async function ask(device: Device, question: string) {
 
 test("an answer arrives piece by piece", async ({ page, device }) => {
   const claude = await standIn();
-  const here = await device({ signedIn: true, packs, programs: claude.directory });
+  const here = await device({ testLibrary: true, packs, programs: claude.directory });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.getByRole("button", { name: "学习" }).click();
@@ -63,7 +63,7 @@ test("an answer arrives piece by piece", async ({ page, device }) => {
 
 test("the user stops an answer and asks again", async ({ page, device }) => {
   const claude = await standIn();
-  const here = await device({ signedIn: true, packs, programs: claude.directory });
+  const here = await device({ testLibrary: true, packs, programs: claude.directory });
   await here.call("ai.select", { source: { type: "claude" } });
   await ask(here, "为什么弯？");
   await page.goto(here.url);
@@ -78,7 +78,7 @@ test("the user stops an answer and asks again", async ({ page, device }) => {
 test("the user selects text in the book and asks about it", async ({ page, device }) => {
   const claude = await standIn();
   await claude.finish();
-  const here = await device({ signedIn: true, firstRun: true, packs, programs: claude.directory });
+  const here = await device({ testLibrary: true, firstRun: true, packs, programs: claude.directory });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await expect(page.locator(".reader-head")).toHaveText("二 上桥");
@@ -127,7 +127,7 @@ esac
 `,
   );
   await chmod(path.join(directory, "claude"), 0o755);
-  const here = await device({ signedIn: true, firstRun: true, packs, programs: directory });
+  const here = await device({ testLibrary: true, firstRun: true, packs, programs: directory });
   await here.call("ai.select", { source: { type: "claude" } });
   const open = async () => {
     await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
@@ -179,7 +179,7 @@ esac
 test("a question without selected text says that it is about the whole book", async ({ page, device }) => {
   const claude = await standIn();
   await claude.finish();
-  const here = await device({ signedIn: true, firstRun: true, packs, programs: claude.directory });
+  const here = await device({ testLibrary: true, firstRun: true, packs, programs: claude.directory });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
@@ -202,7 +202,7 @@ test("a question without selected text says that it is about the whole book", as
 });
 
 test("a question on a phone without a computer waits", async ({ page, device }) => {
-  const phone = await device({ signedIn: true, phone: true, packs });
+  const phone = await device({ testLibrary: true, phone: true, packs });
   expect((await phone.call<AiRoute>("ai.route")).via).toBe("none");
   await ask(phone, "为什么弯？");
   await page.goto(phone.url);
@@ -211,7 +211,7 @@ test("a question on a phone without a computer waits", async ({ page, device }) 
 });
 
 test("a computer without the programs says what to install", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.getByText("没有找到 claude 程序。")).toBeVisible();
@@ -220,7 +220,7 @@ test("a computer without the programs says what to install", async ({ page, devi
 });
 
 test("the user connects an API and tries it", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("radio", { name: /其他 API/ }).click();
@@ -245,7 +245,7 @@ test("the user connects an API and tries it", async ({ page, device }) => {
 });
 
 test("the user deletes a saved key, also after the choice of no AI", async ({ page, device }) => {
-  const here = await device({ signedIn: true });
+  const here = await device({ testLibrary: true });
   const local = { type: "openai", baseUrl: "http://127.0.0.1:9/v1", model: "m" };
   await here.call("ai.select", { source: local, key: "first-key" });
   await here.call("ai.select", { source: { type: "anthropic", model: "m" }, key: "second-key" });
@@ -265,7 +265,7 @@ test("the user deletes a saved key, also after the choice of no AI", async ({ pa
 });
 
 test("a phone sends the user to the computer", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true, phone: true });
+  const { url } = await device({ testLibrary: true, phone: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await expect(page.getByText("手机的问题由你的电脑回答。")).toBeVisible();

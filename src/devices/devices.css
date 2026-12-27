@@ -1,0 +1,117 @@
+.devices-note {
+  padding: var(--gap-3) var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.devices-field {
+  display: grid;
+  gap: var(--gap-1);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.devices-field input {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.devices-code,
+.devices-field .devices-code {
+  color: var(--moss);
+  font-size: var(--text-title);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+
+.devices-own-code {
+  display: grid;
+  gap: var(--gap-2);
+  padding: var(--gap-4);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.devices-own-code h3 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.devices-row,
+.devices-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+.devices-actions {
+  justify-content: flex-end;
+}
+
+.devices-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.devices-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-2);
+  padding: var(--gap-3) 0;
+  border-bottom: var(--border) solid var(--line);
+}
+
+.devices-info {
+  display: grid;
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* It stays above every page, also above a book. */
+.devices-notice {
+  position: fixed;
+  z-index: 20;
+  max-height: calc(100dvh - var(--touch) - 2 * var(--gap-5) - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  right: calc(var(--gap-4) + env(safe-area-inset-right));
+  bottom: calc(var(--gap-4) + env(safe-area-inset-bottom));
+  display: grid;
+  gap: var(--gap-3);
+  width: min(400px, calc(100vw - 2 * var(--gap-4)));
+  padding: var(--gap-4);
+  overflow-wrap: anywhere;
+  border: var(--border) solid var(--line);
+  border-radius: calc(1.5 * var(--radius));
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+/* The bar of the app is at the bottom of a narrow window. */
+@media (max-width: 719px) {
+  .devices-notice {
+    bottom: calc(var(--touch) + var(--gap-5) + env(safe-area-inset-bottom));
+  }
+}
+
+.devices-books {
+  display: grid;
+  gap: var(--gap-1);
+  overflow-wrap: anywhere;
+}
+
+.devices-books progress {
+  width: 100%;
+  accent-color: var(--moss);
+}

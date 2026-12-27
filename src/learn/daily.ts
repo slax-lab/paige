@@ -18,15 +18,15 @@ export function dayOf(time: number): string {
  * Starts the message of each day while the app is open. The core of a phone does nothing, and gets the message by sync.
  * Returns the number of new messages.
  */
-export function useDaily(accountId?: string): number {
+export function useDaily(libraryId?: string): number {
   const language = useLanguage();
   const { data } = useData(
-    async () => (accountId ? call("ai.daily") : undefined),
+    async () => (libraryId ? call("ai.daily") : undefined),
     ["qa", "setting"],
-    [accountId],
+    [libraryId],
   );
   useEffect(() => {
-    if (!accountId) return;
+    if (!libraryId) return;
     let ready: string | undefined;
     let running = false;
     let again = false;
@@ -61,6 +61,6 @@ export function useDaily(accountId?: string): number {
       window.removeEventListener("focus", check);
       for (const stop of stops) stop();
     };
-  }, [accountId, language]);
+  }, [libraryId, language]);
   return data?.unread ?? 0;
 }

@@ -18,7 +18,7 @@ use super::prompt::{Point, Reading};
 use super::{Prompt, daily, prompt, source};
 use crate::store::now_ms;
 use crate::sync::Computer;
-use crate::{AccountState, App, Error, Place, Result, Store, account, sync};
+use crate::{App, Error, Place, Result, Store, sync};
 
 pub const KIND: &str = "qa";
 /// A claim that is older than this belongs to a device that stopped. It is longer than the longest answer.
@@ -86,8 +86,6 @@ pub struct Route {
     via: Via,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    trial_left: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -95,7 +93,6 @@ pub struct Route {
 enum Via {
     Local,
     Computer,
-    Trial,
     None,
 }
 
@@ -104,7 +101,6 @@ impl Via {
         match self {
             Self::Local => "this computer",
             Self::Computer => "another computer",
-            Self::Trial => "the trial",
             Self::None => "nobody",
         }
     }
@@ -188,16 +184,9 @@ fn random() -> u64 {
     RandomState::new().hash_one(now_ms())
 }
 
-fn device(app: &App) -> Result<String> {
-    match app.account() {
-        AccountState::SignedIn { device_id, .. } => Ok(device_id),
-        AccountState::SignedOut => Err(Error::new("signedOut", "no account is open")),
-    }
-}
-
 fn claim(app: &App) -> Result<Option<Claim>> {
     Ok(Some(Claim {
-        device: device(app)?,
+        device: app.device_id()?,
         at: now_ms(),
     }))
 }
@@ -231,11 +220,7 @@ impl Stored {
 }
 
 pub async fn route(app: &App) -> Result<Route> {
-    let route = |via, name| Route {
-        via,
-        name,
-        trial_left: None,
-    };
+    let route = |via, name| Route { via, name };
     if let Some(source) = source::selected(app)? {
         return Ok(route(Via::Local, Some(source.name())));
     }
@@ -244,17 +229,6 @@ pub async fn route(app: &App) -> Result<Route> {
         Computer::NoSource(name) => Some(name),
         Computer::Offline => None,
     };
-    if let AccountState::SignedIn {
-        approved: true,
-        trial_left: left @ 1..,
-        ..
-    } = app.account()
-    {
-        return Ok(Route {
-            trial_left: Some(left),
-            ..route(Via::Trial, None)
-        });
-    }
     Ok(route(Via::None, without_source))
 }
 
@@ -343,14 +317,14 @@ fn answer(app: &App, question: Question) -> Result<Question> {
     Ok(question)
 }
 
-/// Starts the task of a run. The run also ends when the account closes at the same time.
+/// Starts the task of a run. The run also ends when the library closes at the same time.
 fn start_task(app: &App, id: &str, run: u64, work: impl Future<Output = ()> + Send + 'static) {
-    let (account, name) = (app.clone(), id.to_string());
+    let (library, name) = (app.clone(), id.to_string());
     let task = tokio::spawn(async move {
         tokio::select! {
             () = work => {}
-            () = account.closed() => {
-                account.ai().running.end(&name, run);
+            () = library.closed() => {
+                library.ai().running.end(&name, run);
             }
         }
     });
@@ -378,8 +352,8 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
             _ => stream(&app, &question.id, run, &route, prompt.clone()).await,
         };
         match result {
-            // The computer or the trial was there a moment ago. The question now waits for a computer.
-            Err(error) if matches!(error.code, "queued" | "noSource" | "noComputer" | "noTrial") => Ok(Err(prompt)),
+            // The computer was there a moment ago. The question now waits for a computer.
+            Err(error) if matches!(error.code, "queued" | "noSource" | "noComputer") => Ok(Err(prompt)),
             result => result.map(Ok),
         }
     };
@@ -391,7 +365,7 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
 async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, run: u64) {
     let wait = app.stand_ins().queue_wait.unwrap_or(QUEUE_WAIT);
     tokio::time::sleep(wait).await;
-    let Ok(device) = device(&app) else { return };
+    let Ok(device) = app.device_id() else { return };
     let mine = |stored: &Stored| stored.is_mine(&device) && stored.question.status == Status::Queued;
     let Some(mut stored) = store.get::<Stored>(KIND, &id).ok().flatten().filter(mine) else {
         app.ai().running.end(&id, run);
@@ -405,7 +379,6 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
         let route = Route {
             via: Via::Local,
             name: None,
-            trial_left: None,
         };
         match stream(&app, &id, run, &route, prompt.clone()).await {
             Err(error) if error.code == "noSource" => Ok(Err(prompt)),
@@ -430,7 +403,6 @@ async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) ->
                     None => service,
                 })
             }
-            Via::Trial => account::ask_trial(app, prompt, send).await,
             Via::None => Err(Error::new("noSource", "nobody can answer now")),
         }
     };
@@ -475,7 +447,7 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
         Ok(Err(_)) => app.log().info("question waits for a computer"),
         Err(error) => app.log().failure("question", error),
     }
-    let saved = device(app).and_then(|device| {
+    let saved = app.device_id().and_then(|device| {
         // The question can be deleted or retried on another device while this one worked.
         let mine = |stored: &Stored| stored.is_mine(&device);
         let Some(mut stored) = store.get::<Stored>(KIND, id)?.filter(mine) else {
@@ -561,7 +533,7 @@ pub fn delete(app: &App, id: &str) -> Result<()> {
     Ok(())
 }
 
-/// Runs while an account is open. It answers the queue, and it stops work that is not necessary any more.
+/// Runs while the library is open. It answers the queue, and it stops work that is not necessary any more.
 pub async fn watch(app: App) {
     let Ok(store) = app.store() else { return };
     let mut events = app.subscribe();
@@ -594,7 +566,7 @@ pub async fn watch(app: App) {
     }
 }
 
-/// Ends the questions that this device worked on when the app stopped. Runs before the account can get new questions.
+/// Ends the questions that this device worked on when the app stopped. Runs before the library can get new questions.
 pub fn recover(store: &Store, device: &str) -> Result<()> {
     for (id, mut stored) in store.list::<Stored>(KIND)? {
         if !stored.is_mine(device) {
@@ -614,7 +586,7 @@ pub fn recover(store: &Store, device: &str) -> Result<()> {
 
 /// Stops work on questions that another device stopped, deleted or took.
 fn stop_lost(app: &App, store: &Store) {
-    let Ok(device) = device(app) else { return };
+    let Ok(device) = app.device_id() else { return };
     let ids: Vec<String> = app.ai().running.work().keys().cloned().collect();
     for id in ids {
         let Ok(stored) = store.get::<Stored>(KIND, &id) else {

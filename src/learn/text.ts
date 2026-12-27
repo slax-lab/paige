@@ -34,8 +34,7 @@ const zh = {
   route: {
     local: (name: string) => `问题发给 ${name}`,
     computer: (name: string) => `问题由你的电脑“${name}”回答`,
-    trial: (left: number) => `问题发给小舒的试用服务，还可以问 ${left} 次`,
-    none: "现在没有电脑在线。问题会先排队，电脑上线后回答。",
+    none: "现在没有电脑在线。问题会先排队，电脑上线后回答。还没有连接电脑的话，请到“设置”里连接。",
     noSource: (name: string) => `你的电脑“${name}”在线，但还没有选择 AI。请在那台电脑的“设置”里选择，问题会先排队。`,
     noneOnComputer: "这台电脑还没有选择 AI。可以在“设置”里选择，问题会先排队。",
   },
@@ -96,7 +95,7 @@ const zh = {
   aiPhone: "手机的问题由你的电脑回答。请在电脑上打开小舒，并在那里选择 AI。",
   aiNote: "选择谁来回答问题。你的其他设备也会用这台电脑的 AI。",
   aiNone: "不使用",
-  aiNoneNote: "问题由你的其他电脑或试用服务回答。",
+  aiNoneNote: "问题由你的其他电脑回答。",
   claude: "Claude 订阅",
   codex: "ChatGPT 订阅",
   installedClaude: "用这台电脑上的 claude 程序和它的登录。",
@@ -193,8 +192,7 @@ const en: typeof zh = {
   route: {
     local: (name) => `Your question goes to ${name}`,
     computer: (name) => `Your computer “${name}” answers`,
-    trial: (left) => `Your question goes to the Paige trial service. ${left} left`,
-    none: "No computer is online now. Your question will wait until one is.",
+    none: "No computer is online now. Your question will wait until one is. If you did not connect a computer yet, do this in “Settings”.",
     noSource: (name) =>
       `Your computer “${name}” is online, but it has no AI yet. Choose one in Settings on that computer. Until then, questions wait.`,
     noneOnComputer: "This computer has no AI yet. Choose one in Settings. Until then, questions wait.",
@@ -253,7 +251,7 @@ const en: typeof zh = {
   aiPhone: "Your computer answers the questions from this phone. Open Paige on a computer and choose an AI there.",
   aiNote: "Choose who answers your questions. Your other devices use the AI of this computer too.",
   aiNone: "None",
-  aiNoneNote: "Another computer of yours or the trial service answers.",
+  aiNoneNote: "Another computer of yours answers.",
   claude: "Claude subscription",
   codex: "ChatGPT subscription",
   installedClaude: "Uses the claude program on this computer and its sign-in.",

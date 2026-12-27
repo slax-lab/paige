@@ -1431,6 +1431,6 @@
 }
 
 /* Above the bar of the reader, so its buttons stay free. */
-.account-notice.reader-ready {
+.devices-notice.reader-ready {
   bottom: calc(2 * var(--touch) + var(--gap-6) + env(safe-area-inset-bottom));
 }

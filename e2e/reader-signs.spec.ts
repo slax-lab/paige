@@ -64,7 +64,7 @@ test("the ink of two signs never overlaps, in each font", async ({ page, device 
   test.setTimeout(90_000);
   // All pairs fit into this window. A higher one only adds empty paper, and WebKit needs a long time to read a large picture.
   await page.setViewportSize({ width: 1280, height: 800 });
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await page.goto(one.url);
   const body = pairs.map((pair) => `<p>中${pair}中</p>`).join("");
   for (const [index, { font, css }] of looks.entries()) {
@@ -91,7 +91,7 @@ test("the ink of two signs never overlaps, in each font", async ({ page, device 
 });
 
 test("a poem has no wide gaps between its words", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const words = "In my youth Father William replied to his son that he feared it might injure the brain ".repeat(3);
   const body = [
     `<p>${words}<br/>${words}</p>`,
@@ -118,7 +118,7 @@ test("a poem has no wide gaps between its words", async ({ page, device }) => {
 });
 
 test("a paragraph keeps its own style in a book with its own fonts", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const body = '<p style="text-align: center">中：“好。”中</p><p style="text-align: center">中</p>';
   await importBook(one, epub({ title: "Own style", css: "p { font-family: serif }", chapters: { "a.xhtml": { title: "a", body } } }));
   await page.goto(one.url);

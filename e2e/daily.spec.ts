@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Locator } from "@playwright/test";
 import type { Question } from "../src/commands";
-import { eventually, test as base, pair } from "./accounts";
+import { eventually, test as base, pair } from "./devices";
 import { expect } from "./device";
 
 const packs = "tests/fixtures/packs";
@@ -28,7 +28,7 @@ printf '%s\\n' '${result}'
 });
 
 test("Paige writes a message each day, and the user answers it", async ({ page, device, programs }) => {
-  const here = await device({ signedIn: true, packs, programs, dailyWait: 0, queueWait: 0 });
+  const here = await device({ testLibrary: true, packs, programs, dailyWait: 0, queueWait: 0 });
   const { bookId } = await here.call<{ bookId: string }>("learn.start", { language: "zh" });
   const place = { unit: "text/c1-1.xhtml", start: 0, end: 2, quote: "银线" };
   await here.call("notes.saveHighlight", { bookId, place, color: "green", note: "像回家的路" });
@@ -73,7 +73,7 @@ test("Paige writes a message each day, and the user answers it", async ({ page, 
 });
 
 test("the user turns the message off", async ({ page, device, programs }) => {
-  const here = await device({ signedIn: true, programs, dailyWait: 0, queueWait: 0 });
+  const here = await device({ testLibrary: true, programs, dailyWait: 0, queueWait: 0 });
   await page.goto(here.url);
   await page.getByRole("button", { name: "设置" }).click();
   const choice = page.getByRole("checkbox", { name: "小舒每天主动给我写几句话" });
@@ -87,8 +87,8 @@ test("the user turns the message off", async ({ page, device, programs }) => {
   await expect(page.getByText("小舒每天会在这里给你写几句话。")).toHaveCount(0);
 });
 
-test("the message of the computer arrives on the phone", async ({ page, device, server, programs }) => {
-  const { computer, phone } = await pair((options) => device({ ...options, programs, dailyWait: 0, queueWait: 0 }), server);
+test("the message of the computer arrives on the phone", async ({ page, device, programs }) => {
+  const { computer, phone } = await pair((options) => device({ ...options, programs, dailyWait: 0, queueWait: 0 }));
   await computer.call("ai.select", { source: { type: "claude" } });
   await computer.call("ai.startDaily", { date: "2026-01-31", language: "zh" });
   await eventually(async () => (await phone.call<Question[]>("ai.questions"))[0]?.status).toBe("done");

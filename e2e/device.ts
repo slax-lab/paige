@@ -23,12 +23,10 @@ export interface Device {
 
 interface Options {
   phone?: boolean;
-  /** Opens a local test account without the account server. */
-  signedIn?: boolean;
-  /** The state directly after the first sign-in. Use it together with `signedIn`. */
+  /** Opens a library without the books of the app, so the shelf starts empty. */
+  testLibrary?: boolean;
+  /** The state of a first run. Use it together with `testLibrary`. */
   firstRun?: boolean;
-  /** The address of the account server. */
-  server?: string;
   /** The directory through which the devices of one test find each other. */
   peers?: string;
   /** Uses the public network for the sync. Only the check in e2e/sync.spec.ts that a person starts does this. */
@@ -61,14 +59,14 @@ async function startDevice(options: Options): Promise<Device> {
   const data = await mkdtemp(path.join(tmpdir(), "paige-e2e-"));
   const flags = [
     options.phone && "phone",
-    options.signedIn && "signed-in",
+    options.testLibrary && "test-library",
     options.firstRun && "first-run",
   ].filter((flag) => typeof flag === "string");
   // PAIGE_DEV is the path of a release build, for measurements.
   const program = process.env.PAIGE_DEV ?? "target/debug/paige-dev";
   let child: ChildProcess;
   const start = async () => {
-    child = spawn(program, [data, "0", options.server ?? "http://127.0.0.1:9", ...flags], {
+    child = spawn(program, [data, "0", ...flags], {
       stdio: ["ignore", "pipe", "inherit"],
       env: {
         ...process.env,
@@ -110,7 +108,7 @@ async function startDevice(options: Options): Promise<Device> {
       await device.quit();
       device.url = await start();
       // The first command starts the work in the background.
-      await device.call("account.state");
+      await device.call("devices.state");
     },
     async stop() {
       await device.quit();

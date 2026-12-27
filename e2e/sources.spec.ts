@@ -75,7 +75,7 @@ const test = base.extend<{ online: Online }>({
 });
 
 test("finds a book at Project Gutenberg and downloads it", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   expect(online.requests).toEqual([]);
   await page.getByRole("button", { name: "找一本公版书" }).click();
@@ -105,7 +105,7 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
 });
 
 test("the search results are there again after reading a book", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("alice");
@@ -129,7 +129,7 @@ test("the search results are there again after reading a book", async ({ page, d
 });
 
 test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "找书" }).click();
   const result = page.locator(".library-result", { hasText: "Pride and Prejudice" });
@@ -161,7 +161,7 @@ test("a running download is there again after a visit to another page", async ({
 
 test("the page loads nothing from an outside address", async ({ page, device, online }) => {
   const outside: string[] = [];
-  const { url, call } = await device({ signedIn: true, online: online.url });
+  const { url, call } = await device({ testLibrary: true, online: online.url });
   page.on("request", (request) => {
     if (/^(https?|wss?):/.test(request.url()) && !request.url().startsWith(`${url}/`)) outside.push(request.url());
   });
@@ -206,7 +206,7 @@ test("the page loads nothing from an outside address", async ({ page, device, on
 });
 
 test("cancels a running download", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "找书" }).click();
   const result = page.locator(".library-result");
@@ -219,7 +219,7 @@ test("cancels a running download", async ({ page, device, online }) => {
 });
 
 test("adds a catalog with a password, and browses, searches and downloads", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("button", { name: "添加书库" }).click();
@@ -257,7 +257,7 @@ test("adds a catalog with a password, and browses, searches and downloads", asyn
 });
 
 test("a new user name for a catalog keeps the saved password", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await phone.call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "old", password: "secret" });
   await page.goto(phone.url);
   await page.getByRole("button", { name: "设置" }).click();
@@ -269,7 +269,7 @@ test("a new user name for a catalog keeps the saved password", async ({ page, de
 });
 
 test("explains a wrong address of a catalog", async ({ page, device, online }) => {
-  const { url } = await device({ signedIn: true, online: online.url });
+  const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("button", { name: "添加书库" }).click();
@@ -286,7 +286,7 @@ test("explains a wrong address of a catalog", async ({ page, device, online }) =
 });
 
 test("looks up a book and replaces only the selected parts", async ({ page, device, online }) => {
-  const phone = await device({ signedIn: true, online: online.url });
+  const phone = await device({ testLibrary: true, online: online.url });
   await fetch(`${phone.url}/core/import/a.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: "吶喊" })) });
   await page.goto(phone.url);
   await openDetails(page, "吶喊");
@@ -307,7 +307,7 @@ test("looks up a book and replaces only the selected parts", async ({ page, devi
 });
 
 test("the settings change the language and the appearance, and keep them", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByText("墨水屏").click();
@@ -321,7 +321,7 @@ test("the settings change the language and the appearance, and keep them", async
 });
 
 test("the about page has the full licences", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await page.getByText("使用的开源软件").click();

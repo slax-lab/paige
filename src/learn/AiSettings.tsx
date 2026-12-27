@@ -30,7 +30,7 @@ export function AiSettings() {
   );
 }
 
-/** The choice is for all devices of the account. */
+/** The choice is for all devices of the user. */
 function DailyChoice() {
   const text = useText(texts);
   const { data } = useData(() => call("ai.daily"), ["setting"]);

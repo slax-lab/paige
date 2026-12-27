@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::app::{args, reply, unknown};
-use crate::{App, Error, Place, Result, Store, account, book, library};
+use crate::{App, Error, Place, Result, Store, book, devices, library};
 
 mod packs;
 mod schedule;
@@ -517,7 +517,7 @@ impl BookLearning {
     }
 }
 
-/// Puts the books of the packs on the shelf, once for each account on this device.
+/// Puts the books of the packs on the shelf, once for each library.
 pub async fn install(app: App, store: Arc<Store>) -> Result<()> {
     let _one = app.learn().installing.lock().await;
     if store.local::<bool>(INSTALLED)?.unwrap_or_default() {
@@ -526,7 +526,7 @@ pub async fn install(app: App, store: Arc<Store>) -> Result<()> {
     for bundle in packs::all(&app).await?.iter() {
         let current = app.store()?;
         if !Arc::ptr_eq(&current, &store) {
-            return Err(Error::new("signedOut", "the account changed"));
+            return Err(Error::new("closed", "the library is not open"));
         }
         // A deleted book stays deleted, also when the user deleted it on another device.
         library::import_default(&app, &bundle.pack.title, bundle.epub.to_vec()).await?;
@@ -535,15 +535,15 @@ pub async fn install(app: App, store: Arc<Store>) -> Result<()> {
 }
 
 /// The book and the place for the first start of a new user. `None` if the user already reads something,
-/// or if another approved device exists: its books and places arrive by sync.
+/// or if another device exists: its books and places arrive by sync.
 async fn start(app: &App, language: &str) -> Result<Option<Value>> {
     let store = app.store()?;
     install(app.clone(), store.clone()).await?;
     if !store.list::<Value>("progress")?.is_empty() {
         return Ok(None);
     }
-    let devices = account::call(app, "devices", Value::Null).await?;
-    let is_other = |device: &Value| device["approved"] == true && device["current"] == false;
+    let devices = devices::call(app, "list", Value::Null).await?;
+    let is_other = |device: &Value| device["current"] == false;
     if devices.as_array().is_some_and(|all| all.iter().any(is_other)) {
         return Ok(None);
     }

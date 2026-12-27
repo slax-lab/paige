@@ -10,7 +10,7 @@ use tokio::sync::Semaphore;
 
 use super::*;
 use crate::book::tests::with_chapters;
-use crate::{Config, StandIns};
+use crate::{AppState, Config, StandIns};
 
 type Answer = dyn Fn(&str, &str) -> std::result::Result<String, u16> + Send + Sync;
 
@@ -124,7 +124,6 @@ impl Model {
 fn device(directory: &Path, name: &str) -> App {
     let app = App::new(Config {
         data: directory.join(name),
-        server: "http://127.0.0.1:9".into(),
         device_name: name.into(),
         computer: name != "phone",
         ..Default::default()
@@ -136,14 +135,11 @@ fn device(directory: &Path, name: &str) -> App {
         ..StandIns::default()
     });
     let store = Store::open(&directory.join(format!("{name}.db")), name).unwrap();
-    let state = AccountState::SignedIn {
-        account_id: "test".into(),
-        email: "test@example.com".into(),
+    let state = AppState::Open {
+        library_id: "test".into(),
         device_id: name.into(),
-        approved: true,
-        trial_left: 0,
         first_run: false,
-        offline: false,
+        removed: false,
     };
     app.open(state, Some(Arc::new(store)));
     app

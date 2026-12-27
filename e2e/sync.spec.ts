@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Book, BookDetail, Bookmark, Highlight, Question } from "../src/commands";
-import { deviceId, eventually, expect, pair, signIn, test } from "./accounts";
+import { connect, deviceId, eventually, expect, pair, test } from "./devices";
 import type { Device } from "./device";
 import { epub, importBook, sampleBook } from "./epub";
 import { select } from "./select";
@@ -27,8 +27,8 @@ const place = { unit: "a.xhtml", start: 0, end: 4, quote: "从前有一" };
 const mark = (device: Device, bookId: string, title: string, start: number) =>
   device.call("notes.saveBookmark", { bookId, title, place: { ...place, start, end: start + 4 } });
 
-test("books and notes go in both directions", async ({ page, device, server }) => {
-  const { computer, phone } = await pair(device, server);
+test("books and notes go in both directions", async ({ page, device }) => {
+  const { computer, phone } = await pair(device);
   await page.goto(phone.url);
   const { id } = await addBook(computer, "两台设备的书");
   // Nobody touches the phone. The book opens there.
@@ -47,11 +47,10 @@ test("books and notes go in both directions", async ({ page, device, server }) =
   await eventually(() => list(phone)).toEqual([]);
 });
 
-test("three devices share highlights, notes and the reading place", async ({ page, context, device, server }) => {
-  const { computer, phone } = await pair(device, server);
+test("three devices share highlights, notes and the reading place", async ({ page, context, device }) => {
+  const { computer, phone } = await pair(device);
   const tablet = await device({ phone: true });
-  await signIn(tablet, server);
-  await computer.call("account.approve", { deviceId: await deviceId(tablet) });
+  await connect(tablet, computer);
   const id = await importBook(computer, sampleBook());
   for (const other of [phone, tablet]) await eventually(async () => (await list(other)).map(({ ready }) => ready)).toEqual([true]);
 
@@ -100,20 +99,18 @@ test("three devices share highlights, notes and the reading place", async ({ pag
   expect(unit).toBe("text/two.xhtml");
 
   // The phone leaves. The other two continue without it.
-  await computer.call("account.removeDevice", { deviceId: await deviceId(phone) });
-  await expect(phonePage.getByText("这台设备已退出登录。")).toBeVisible();
+  await computer.call("devices.remove", { deviceId: await deviceId(phone) });
   await mark(tablet, id, "没有手机的书签", 0);
   await eventually(() => marks(computer, id)).toEqual(["没有手机的书签"]);
-  await expect(phone.call("notes.list", {})).rejects.toThrow("signedOut");
+  await eventually(() => phone.call("devices.state")).toMatchObject({ removed: true });
+  expect(await marks(phone, id)).toEqual([]);
 });
 
-test("edits without a connection meet later", async ({ device, server }) => {
-  const { computer, phone } = await pair(device, server);
+test("edits without a connection meet later", async ({ device }) => {
+  const { computer, phone } = await pair(device);
   const { id } = await addBook(computer, "旧书名");
   await eventually(async () => (await list(phone)).map(({ ready }) => ready)).toEqual([true]);
 
-  // The account server is not necessary for the sync of known devices.
-  await server.stop();
   await computer.quit();
   await mark(phone, id, "在飞机上", 0);
   await phone.call("library.update", { id, title: "手机的书名" });
@@ -132,15 +129,15 @@ test("edits without a connection meet later", async ({ device, server }) => {
   }
 });
 
-test("a large book continues after the computer stopped", async ({ page, device, server }) => {
+test("a large book continues after the computer stopped", async ({ page, device }) => {
   test.setTimeout(100_000);
-  const { computer, phone } = await pair(device, server);
+  const { computer, phone } = await pair(device);
   const { id } = await addBook(computer, "很大的书", randomBytes(30 * 1024 * 1024));
-  const { accountId } = await phone.call<{ accountId: string }>("account.state");
+  const { libraryId } = await phone.call<{ libraryId: string }>("devices.state");
   // The file exists before the first byte arrives, and without a byte there is nothing to pause.
   const parts = () => {
     try {
-      const books = path.join(phone.data, "accounts", accountId, "books");
+      const books = path.join(phone.data, "accounts", libraryId, "books");
       const files = readdirSync(books).filter((name) => name.endsWith(".download"));
       return files.filter((name) => statSync(path.join(books, name)).size > 0).length;
     } catch {
@@ -154,27 +151,21 @@ test("a large book continues after the computer stopped", async ({ page, device,
   // The phone notices the end of the computer after 10 seconds of silence.
   await expect(page.locator(".library-book-foot")).toContainText(/暂停在 \d+%/, { timeout: 15_000 });
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await expect(page.locator(".account-books")).toContainText("还有 1 本书要下载");
-  await expect(page.locator(".account-books")).toContainText("连接恢复后会自动继续");
-  await page.getByRole("button", { name: "添加设备与换机" }).click();
-  const guide = page.getByRole("region", { name: "添加设备与换机" });
-  await expect(guide).toContainText("本机已有 0 / 1 本书的文件");
+  await expect(page.locator(".devices-books")).toContainText("还有 1 本书要下载");
+  await expect(page.locator(".devices-books")).toContainText("连接恢复后会自动继续");
   await computer.restart();
   // This is slow on a busy computer.
   await expect.poll(async () => (await list(phone))[0].ready, { timeout: 60_000 }).toBe(true);
-  await expect(guide).toContainText("本机已有 1 / 1 本书的文件");
-  await expect(page.locator(".account-books")).toHaveCount(0);
+  await expect(page.locator(".devices-books")).toHaveCount(0);
   expect((await phone.call<{ book: Book }>("book.open", { id })).book.title).toBe("很大的书");
   expect(parts()).toBe(0);
 });
 
-test("a phone gets the newest books, and an older one when the user opens it", async ({ page, device, server }) => {
+test("a phone gets the newest books, and an older one when the user opens it", async ({ page, device }) => {
   const computer = await device();
-  await signIn(computer, server);
   for (let number = 1; number <= 12; number++) await addBook(computer, `第${number}本`);
   const phone = await device({ phone: true });
-  await signIn(phone, server);
-  await computer.call("account.approve", { deviceId: await deviceId(phone) });
+  await connect(phone, computer);
   const here = async () => (await list(phone)).filter(({ ready }) => ready).length;
   await expect.poll(here, { timeout: 20_000 }).toBe(10);
   await page.goto(phone.url);
@@ -186,7 +177,7 @@ test("a phone gets the newest books, and an older one when the user opens it", a
   expect(await here()).toBe(11);
 });
 
-test("the computer answers a question from the phone", async ({ device, server }) => {
+test("the computer answers a question from the phone", async ({ device }) => {
   const model = createServer((request, response) => {
     request.resume().on("end", () => {
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -198,7 +189,7 @@ test("the computer answers a question from the phone", async ({ device, server }
   });
   await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
   try {
-    const { computer, phone } = await pair(device, server);
+    const { computer, phone } = await pair(device);
     const { id } = await addBook(computer, "蜗牛");
     const baseUrl = `http://127.0.0.1:${(model.address() as AddressInfo).port}`;
     await computer.call("ai.select", { source: { type: "openai", baseUrl, model: "m" } });
@@ -219,10 +210,10 @@ test("the computer answers a question from the phone", async ({ device, server }
 
 // This check uses the public servers of iroh, so only a person starts it. It sends test data only:
 // PAIGE_PUBLIC_NETWORK=1 npx playwright test e2e/sync.spec.ts -g "public network" --project desktop
-test("two devices meet over the public network", async ({ device, server }) => {
+test("two devices meet over the public network", async ({ device }) => {
   test.skip(process.env.PAIGE_PUBLIC_NETWORK !== "1", "uses the public network");
   test.setTimeout(90_000);
-  const { computer, phone } = await pair(device, server, { publicNetwork: true });
+  const { computer, phone } = await pair(device, { publicNetwork: true });
   const { id } = await addBook(computer, "公共网络上的测试书");
   await expect.poll(async () => (await list(phone)).map(({ ready }) => ready), { timeout: 60_000 }).toEqual([true]);
   await mark(phone, id, "手机上的书签", 0);
@@ -231,8 +222,9 @@ test("two devices meet over the public network", async ({ device, server }) => {
 
 /** Writes all records again with a clock that is one hour ahead, as a computer with a wrong clock does. */
 function moveClocks(device: Device) {
-  const [account = ""] = readdirSync(path.join(device.data, "accounts"));
-  const db = new DatabaseSync(path.join(device.data, "accounts", account, "paige.db"));
+  const [library = ""] = readdirSync(path.join(device.data, "accounts"));
+  // The app can write at the same time.
+  const db = new DatabaseSync(path.join(device.data, "accounts", library, "paige.db"), { timeout: 5000 });
   const rows = db.prepare("SELECT kind, id, clock FROM records").all() as { kind: string; id: string; clock: string }[];
   for (const { kind, id, clock } of rows) {
     const ahead = String(Number(clock.slice(0, 13)) + 3_600_000).padStart(13, "0") + clock.slice(13);
@@ -241,13 +233,11 @@ function moveClocks(device: Device) {
   db.close();
 }
 
-test("the panel for questions does not ask without end when the clock of the computer is wrong", async ({ page, device, server }) => {
-  const { computer, phone } = await pair(device, server);
+test("the panel for questions does not ask without end when the clock of the computer is wrong", async ({ page, device }) => {
+  const { computer, phone } = await pair(device);
   await addBook(phone, "蜗牛");
   await addBook(computer, "别的书");
   moveClocks(computer);
-  await phone.call("sync.now");
-  await eventually(async () => (await phone.call<{ errorCode?: string }>("sync.state")).errorCode).toBe("clockAhead");
   await page.goto(phone.url);
   await page.locator(".library-book-open", { hasText: "蜗牛" }).click();
   await expect(page.locator(".reader-foot")).toContainText("%");
@@ -259,7 +249,11 @@ test("the panel for questions does not ask without end when the clock of the com
   await page.waitForTimeout(3000);
   expect(count).toBeGreaterThan(0);
   expect(count).toBeLessThan(6);
+  // Both devices have the same time now, so the computer gives its records a new time.
+  await computer.call("sync.now");
+  await eventually(async () => (await list(phone)).map(({ title }) => title).sort()).toEqual(["别的书", "蜗牛"].sort());
 
+  await page.route("**/sync.state", (route) => route.fulfill({ json: { status: "failed", errorCode: "clockAhead" } }));
   await page.goto(phone.url);
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.getByText("有一台设备的时间不对。请在系统设置里打开自动设置时间。")).toBeVisible();

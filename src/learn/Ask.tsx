@@ -13,16 +13,6 @@ const LONGEST_QUESTION = 2000;
 
 /** The user can close the panel to look at the page. The text must not get lost. */
 const drafts = new Map<string, string>();
-let watching = false;
-
-function keepDraft(bookId: string, draft: string) {
-  if (!watching) {
-    watching = true;
-    // The next account must not see the drafts of this one.
-    on("account.changed", (account) => account.status === "signedOut" && drafts.clear());
-  }
-  drafts.set(bookId, draft);
-}
 
 /** The message that Paige writes each day. It has no question and no book. */
 export const isDaily = (question: Question) => question.id.startsWith("daily/");
@@ -118,7 +108,7 @@ export function Composer(props: {
   };
 
   const change = (next: string) => {
-    keepDraft(draftKey, next);
+    drafts.set(draftKey, next);
     setDraft(next);
   };
 
@@ -274,10 +264,7 @@ function useRoute() {
     void load();
     const stops = [
       on("sync.changed", () => void load()),
-      on("account.changed", () => void load()),
       on("ai.selected", () => void load()),
-      // A finished question can use up the trial quota.
-      on("records.changed", (event) => event.kinds.includes("qa") && void load()),
     ];
     return () => {
       stopped = true;
@@ -293,8 +280,6 @@ function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean
       return text.route.local(route.name ?? "");
     case "computer":
       return text.route.computer(route.name ?? "");
-    case "trial":
-      return text.route.trial(route.trialLeft ?? 0);
     case "none":
       if (computer) return text.route.noneOnComputer;
       return route.name ? text.route.noSource(route.name) : text.route.none;

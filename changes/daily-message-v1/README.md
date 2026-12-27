@@ -27,7 +27,7 @@
 - `ai.ask` 的 `bookId` 可以省略。
 - 新命令：`ai.daily`、`ai.startDaily`、`ai.setDaily`、`ai.seeDaily`。
 - 每天的话是 `qa` 记录，ID 是 `daily/` 加日期。旧版本的应用把它显示成一条没有问题的问答。
-- `setting` 记录新增 `daily` 和 `dailySeen`，随账号同步。
+- `setting` 记录新增 `daily` 和 `dailySeen`，在用户的设备之间同步。
 - `learn.answer` 不再返回 `ring`，`learn.overview` 不再返回 `ringDone` 和 `ringAt`。
 
 ## 数据去向
@@ -53,6 +53,7 @@
 
 2026-12-27 在 macOS 上运行：
 
+- 合并 `main` 后的检查结果见[书架的变更说明](../shelf-downloads-v1/README.md#验证结果)。下面是合并前的结果。
 - Rust 测试、`clippy`、`npm run build` 和 `npm run check:docs` 通过。单元测试 85 项通过。
 - 界面测试 414 项通过，28 项跳过，包括 Chromium 桌面版和 WebKit 手机版。
 - 用真实的 `claude` 和《呐喊》里的两句话写了一段话，并接着对话。用截图检查了手机浅色、手机墨水屏和桌面深色。
@@ -62,5 +63,5 @@
 
 - 没有在真机上测试。没有做独立评审。
 - 复习安排没有界面。`learn.due` 命令留下，但界面不再使用。
-- 电脑没有打开时，当天没有新的话。
+- 电脑没有打开时，当天没有新的话。`paige-host` 没有界面，所以它不写每天的话。
 - 两台电脑在 10 秒内没有同步时，可能各写一次。最后只留下一段话。
