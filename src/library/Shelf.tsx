@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { call, resourceUrl } from "../api";
 import type { Book, BookProgress, Group } from "../commands";
 import { Dialog } from "../ui/Dialog";
+import { isPhone } from "../ui/device";
 import { useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { percentOf, useBookProgress } from "../ui/useBookProgress";
@@ -39,6 +40,8 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
   const [open, setOpen] = useState<Open>();
   const input = useRef<HTMLInputElement>(null);
   const chooseFiles = () => input.current?.click();
+  // A phone gets files from a share. src/library/imports.ts opens them.
+  const phone = isPhone();
 
   if (!data) {
     if (!error) return <p className="library-wait muted">{text.loading}</p>;
@@ -70,29 +73,33 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
 
   return (
     <DropTarget label={text.dropHere}>
-      <input
-        ref={input}
-        type="file"
-        multiple
-        hidden
-        accept=".epub,application/epub+zip"
-        aria-label={text.importHint}
-        onChange={(event) => {
-          addFiles(event.target.files ?? []);
-          event.target.value = "";
-        }}
-      />
+      {!phone && (
+        <input
+          ref={input}
+          type="file"
+          multiple
+          hidden
+          accept=".epub,application/epub+zip"
+          aria-label={text.importHint}
+          onChange={(event) => {
+            addFiles(event.target.files ?? []);
+            event.target.value = "";
+          }}
+        />
+      )}
       <ImportPanel />
 
       {books.length === 0 ? (
         <div className="library-empty">
           <h1>{text.emptyTitle}</h1>
-          <p className="muted">{text.emptyText}</p>
+          <p className="muted">{phone ? text.emptyTextPhone : text.emptyText}</p>
           <div className="library-actions">
-            <button type="button" className="primary" onClick={chooseFiles}>
-              {text.emptyImport}
-            </button>
-            <button type="button" onClick={onFind}>
+            {!phone && (
+              <button type="button" className="primary" onClick={chooseFiles}>
+                {text.emptyImport}
+              </button>
+            )}
+            <button type="button" className={phone ? "primary" : undefined} onClick={onFind}>
               {text.emptyFind}
             </button>
           </div>
@@ -124,9 +131,11 @@ export function Shelf({ onOpen, onFind }: { onOpen: OpenBook; onFind: () => void
             <button type="button" onClick={() => setSelected(selected ? undefined : new Set())}>
               {selected ? text.cancel : text.select}
             </button>
-            <button type="button" className="primary" title={text.importHint} onClick={chooseFiles}>
-              {text.import}
-            </button>
+            {!phone && (
+              <button type="button" className="primary" title={text.importHint} onClick={chooseFiles}>
+                {text.import}
+              </button>
+            )}
           </div>
 
           <div className="library-groups">

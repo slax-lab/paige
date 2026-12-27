@@ -33,6 +33,8 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/epub+zip" />
+                <!-- Some apps do not know the type of an EPUB file. A share has no path to check, so the import does it. -->
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <!-- tauri-file-associations. AUTO-GENERATED. DO NOT REMOVE. -->
             <intent-filter>

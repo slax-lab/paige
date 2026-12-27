@@ -43,7 +43,8 @@ export function App() {
     if (page) reportStep(`page ${page}`);
   }, [page]);
 
-  // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it.
+  // A file from a share, a drop or "open with" goes to the shelf. src/library/imports.ts adds it,
+  // and on a phone it then opens the book.
   useEffect(() => {
     const showShelf = () => {
       setReading(undefined);
