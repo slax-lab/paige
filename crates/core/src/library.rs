@@ -1,6 +1,7 @@
 //! The bookshelf: books, groups and covers. See docs/spec.md sections 4 and 12.
 
 mod import;
+mod small_cover;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ use crate::store::now_ms;
 use crate::{App, Error, Record, Result, plugins};
 
 pub use import::{import, import_default};
+pub use small_cover::{SMALL_COVER, small_cover};
 
 /// A cover that the user selected online. The other covers are paths in the EPUB file.
 pub const ONLINE_COVER: &str = "paige-cover/";
@@ -576,6 +578,7 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
 fn remove_file(app: &App, file: &str) -> Result<()> {
     let path = file_path(app, file)?;
     let _ = std::fs::remove_file(path.with_extension(COVER));
+    small_cover::remove(app, &file[..32])?;
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
@@ -587,7 +590,7 @@ fn remove_file(app: &App, file: &str) -> Result<()> {
 pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     let mut deleted: Vec<&str> = changed
         .iter()
-        .filter(|record| record.kind == "book" && record.deleted && record.id.len() == 32)
+        .filter(|record| record.kind == "book" && record.deleted && small_cover::is_book_id(&record.id))
         .map(|record| record.id.as_str())
         .collect();
     if deleted.is_empty() {
@@ -597,6 +600,9 @@ pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     // The user can import the book again after the merge.
     let store = app.store()?;
     deleted.retain(|id| !matches!(store.get::<Value>("book", id), Ok(Some(_))));
+    for id in &deleted {
+        small_cover::remove(app, id)?;
+    }
     let Ok(files) = std::fs::read_dir(app.library_directory()?.join("books")) else {
         return Ok(());
     };

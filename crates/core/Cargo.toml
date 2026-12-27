@@ -11,6 +11,7 @@ cssparser = "0.38.0"
 encoding_rs = "0.8.44"
 getrandom.workspace = true
 html5ever = "0.40.1"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 imagesize = "0.15.0"
 iroh = { version = "1.7", default-features = false, features = ["tls-ring-ml-kem"] }
 percent-encoding = "2.3.2"

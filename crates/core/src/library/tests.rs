@@ -460,3 +460,146 @@ async fn an_old_deleted_record_does_not_remove_the_file_of_a_new_import() {
     after_merge(&shelf.app, &deleted).unwrap();
     assert_eq!(shelf.list().await[0]["ready"], true);
 }
+
+/// A PNG image in one color.
+fn picture(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+impl Shelf {
+    /// Imports a book with this cover. Returns the ID and the path of the cover.
+    async fn add_cover(&self, cover: &[u8]) -> (String, String) {
+        let bytes = crate::book::tests::with_cover(cover);
+        let book = self.app.import("a.epub", bytes).await.unwrap();
+        let text = |name: &str| book[name].as_str().unwrap().to_string();
+        (text("id"), text("cover"))
+    }
+
+    async fn small(&self, id: &str, cover: &str) -> Result<(String, Vec<u8>)> {
+        self.app.resource(id, &format!("{SMALL_COVER}{cover}")).await
+    }
+
+    /// The small covers of a book on the disk.
+    fn small_files(&self, id: &str) -> Vec<PathBuf> {
+        let directory = self.app.library_directory().unwrap().join("cache/covers").join(id);
+        std::fs::read_dir(directory).map_or(Vec::new(), |files| files.map(|file| file.unwrap().path()).collect())
+    }
+}
+
+fn size(bytes: &[u8]) -> (u32, u32) {
+    let image = image::load_from_memory(bytes).unwrap();
+    (image.width(), image.height())
+}
+
+#[tokio::test]
+async fn the_shelf_gets_a_small_cover_that_fills_the_frame() {
+    // A cover in another shape fills the frame too, so the shelf does not enlarge it.
+    for (large, expected) in [
+        ((1600, 2400), (400, 600)),
+        ((1600, 1200), (800, 600)),
+        ((800, 2400), (400, 1200)),
+    ] {
+        let shelf = shelf();
+        let (id, cover) = shelf.add_cover(&picture(large.0, large.1)).await;
+        let (kind, small) = shelf.small(&id, &cover).await.unwrap();
+        assert_eq!((kind.as_str(), size(&small)), ("image/jpeg", expected));
+        let (_, full) = shelf.app.resource(&id, &cover).await.unwrap();
+        assert_eq!(size(&full), large, "the book keeps its cover");
+    }
+}
+
+#[tokio::test]
+async fn a_small_cover_comes_from_the_cache_the_second_time() {
+    let shelf = shelf();
+    let (id, cover) = shelf.add_cover(&picture(800, 1200)).await;
+    shelf.small(&id, &cover).await.unwrap();
+    let files = shelf.small_files(&id);
+    assert_eq!(files.len(), 1);
+    let other = picture(3, 4);
+    std::fs::write(&files[0], &other).unwrap();
+    assert_eq!(shelf.small(&id, &cover).await.unwrap(), ("image/png".into(), other));
+    // The cache can go at any time.
+    std::fs::remove_dir_all(shelf.app.library_directory().unwrap().join("cache")).unwrap();
+    assert_eq!(size(&shelf.small(&id, &cover).await.unwrap().1), (400, 600));
+}
+
+#[tokio::test]
+async fn a_transparent_cover_stays_transparent() {
+    let shelf = shelf();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(800, 1200, image::Rgba([1, 2, 3, 0]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    let (id, cover) = shelf.add_cover(bytes.get_ref()).await;
+    let (kind, small) = shelf.small(&id, &cover).await.unwrap();
+    assert_eq!((kind.as_str(), size(&small)), ("image/png", (400, 600)));
+}
+
+#[tokio::test]
+async fn a_cover_that_cannot_be_smaller_stays_the_same() {
+    // A small image, and one that only the interface can perhaps read.
+    for image in [picture(200, 300), [0x89, b'P', b'N', b'G', 1, 2, 3].to_vec()] {
+        let shelf = shelf();
+        let (id, cover) = shelf.add_cover(&image).await;
+        assert_eq!(shelf.small(&id, &cover).await.unwrap(), ("image/png".into(), image));
+        assert!(shelf.small_files(&id).is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_new_online_cover_replaces_the_small_one() {
+    let shelf = shelf();
+    let (id, cover) = shelf.add_cover(&picture(800, 1200)).await;
+    shelf.small(&id, &cover).await.unwrap();
+    let info = Info {
+        title: String::new(),
+        author: String::new(),
+        description: None,
+        cover: Some(("image/png", picture(1000, 1200))),
+    };
+    let book = apply(&shelf.app, &id, info).unwrap();
+    let online = book["cover"].as_str().unwrap();
+    assert_eq!(size(&shelf.small(&id, online).await.unwrap().1), (500, 600));
+    assert_eq!(shelf.small_files(&id).len(), 1);
+    assert!(
+        shelf.small(&id, &cover).await.is_err(),
+        "only the cover of the book has a small one"
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_book_leaves_no_small_cover() {
+    let shelf = shelf();
+    let bytes = picture(800, 1200);
+    let (id, cover) = shelf.add_cover(&bytes).await;
+    shelf.small(&id, &cover).await.unwrap();
+    shelf.call("library.delete", json!({"ids": [id]})).await.unwrap();
+    assert!(shelf.small_files(&id).is_empty() && shelf.small(&id, &cover).await.is_err());
+
+    // Another device deletes the book. The file of the book did not arrive here.
+    shelf.add_cover(&bytes).await;
+    shelf.small(&id, &cover).await.unwrap();
+    std::fs::remove_file(file(&shelf.app, &id).unwrap()).unwrap();
+    shelf.app.store().unwrap().delete("book", &id).unwrap();
+    let records = shelf.app.store().unwrap().changes(0, 100).unwrap();
+    after_merge(&shelf.app, &records).unwrap();
+    assert!(shelf.small_files(&id).is_empty());
+}
+
+#[tokio::test]
+async fn a_deleted_record_with_a_strange_id_removes_nothing() {
+    let shelf = shelf();
+    let (id, cover) = shelf.add_cover(&picture(800, 1200)).await;
+    shelf.small(&id, &cover).await.unwrap();
+    let store = shelf.app.store().unwrap();
+    // 32 characters that lead back to the directory of the covers.
+    let strange = format!("{}../covers", "./".repeat(11)) + "/";
+    assert_eq!(strange.len(), 32);
+    store.delete("book", &strange).unwrap();
+    after_merge(&shelf.app, &store.changes(0, 100).unwrap()).unwrap();
+    assert_eq!(shelf.small_files(&id).len(), 1);
+}

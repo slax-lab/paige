@@ -67,6 +67,9 @@ export function resourceUrl(bookId: string, path: string): string {
   return `/core/book/${bookId}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
+/** The address of a small version of a cover, for a list of books. SMALL_COVER in crates/core has the same start. */
+export const smallCoverUrl = (bookId: string, cover: string) => resourceUrl(bookId, `paige-small/${cover}`);
+
 type Handler = (data: never) => void;
 const handlers = new Map<string, Set<Handler>>();
 let connected = false;
