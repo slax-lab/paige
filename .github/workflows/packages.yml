@@ -1,8 +1,7 @@
+# The packages for macOS and iOS come from a Mac of the team, because GitHub often has no free Mac. See packaging/README.md.
 name: Packages
 
 on:
-  # release.yml uses these jobs for the packages of a release.
-  workflow_call:
   workflow_dispatch:
   pull_request:
     paths: &paths
@@ -18,35 +17,6 @@ permissions:
   contents: read
 
 jobs:
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - run: npm ci
-      - run: packaging/macos.sh
-      - run: npx tauri build --debug --features e2e --bundles app
-      - run: node e2e/native/macos.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: macos
-          path: |
-            dist-packages/macos/*.dmg
-            dist-packages/macos/*.app.tar.gz
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: macos-check
-          path: test-results/native
-          if-no-files-found: ignore
-
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -130,22 +100,3 @@ jobs:
         with:
           name: android
           path: dist-packages/android
-
-  ios:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - uses: Swatinem/rust-cache@v2
-      - run: npm ci
-      - run: packaging/ios.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ios-simulator
-          path: dist-packages/ios
