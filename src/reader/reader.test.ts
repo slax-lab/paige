@@ -186,6 +186,29 @@ test("a line feed in the file makes no space between Chinese characters", () => 
   expect(root.querySelectorAll("pre *")).toHaveLength(0);
 });
 
+test("typed spaces at the start of a paragraph are hidden and stay in the text", () => {
+  const hidden = (html: string) => {
+    const root = element(html);
+    const before = root.textContent;
+    typeset(root, false);
+    expect(root.textContent).toBe(before);
+    return [...root.querySelectorAll(".reader-indent")].map((item) => item.textContent);
+  };
+  expect(hidden("<p>\u3000\u3000天黑了。</p><p>\n\u3000\u3000<b>他</b>\u3000走了。</p>")).toEqual(["\u3000\u3000", "\n\u3000\u3000"]);
+  expect(hidden("<p><span>\u3000\u3000</span><span>天黑了。</span></p>")).toEqual(["\u3000\u3000"]);
+  expect(hidden("<p>\u00a0\u00a0\u00a0\u00a0It was late.</p>")).toEqual(["\u00a0".repeat(4)]);
+  // A signature, a poem, code and an empty line keep their spaces.
+  expect(hidden(`<p>${"\u3000".repeat(8)}鲁迅</p>`)).toEqual([]);
+  expect(hidden("<p>\u3000\u3000床前明月光，<br>\u3000\u3000疑是地上霜。</p>")).toEqual([]);
+  expect(hidden("<pre>\u3000\u3000一</pre><p>\u3000\u3000</p>")).toEqual([]);
+  // One box for the chapter, with a line break after each paragraph.
+  const line = `\u3000\u3000${"天色已经很晚了，".repeat(4)}`;
+  expect(hidden(`<div>${line}<br>${line}<br><br>${line}</div>`)).toEqual(Array(3).fill("\u3000\u3000"));
+  const root = element(`<div>${line}<br>${line}<br><br>${line}</div>`);
+  typeset(root, false);
+  expect(root.querySelectorAll(".reader-line-gap")).toHaveLength(1);
+});
+
 test("knows Chinese text from English text", () => {
   expect(isHanText("他读了 Alice’s Adventures 这本书。")).toBe(true);
   expect(isHanText("The word 中 means middle.")).toBe(false);

@@ -197,13 +197,25 @@
   widows: 1;
 }
 
+/* The usual style of a Chinese book. `removeIndents` then replaces the indent with a space, also if the book sets `margin: 0`. */
 .book-text:lang(zh) p {
   margin: 0;
   text-indent: 2em;
 }
 
-.book-text p.reader-indented {
+/* `removeIndents` in typeset.ts sets these classes. No paragraph has an indent, so a space separates the paragraphs. */
+.book-text.reader-flat,
+.book-text .reader-flat {
   text-indent: 0 !important;
+}
+
+.book-text .reader-gap {
+  margin-top: 0.6em !important;
+}
+
+.book-text .reader-line-gap {
+  display: block;
+  height: 0.6em;
 }
 
 .book-text :is(h1, h2, h3, h4, h5, h6) {

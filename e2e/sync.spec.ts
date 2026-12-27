@@ -66,9 +66,10 @@ test("three devices share highlights, notes and the reading place", async ({ pag
   await select(phonePage, "很好的月光");
   await phonePage.getByRole("button", { name: "划线", exact: true }).click();
   await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
-  await select(page, "精神分外爽快");
+  // These words are never at the end of a line, because the test counts the boxes of the marks.
+  await select(page, "已是三十多年");
   await page.getByRole("button", { name: "写批注" }).click();
-  await page.getByPlaceholder("写下你的想法").fill("为什么爽快？");
+  await page.getByPlaceholder("写下你的想法").fill("为什么这么久？");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(phonePage.locator('.reader-mark[data-sign="note"]')).toHaveCount(1);
 
@@ -79,14 +80,14 @@ test("three devices share highlights, notes and the reading place", async ({ pag
   };
   const both = [
     ["很好的月光", ""],
-    ["精神分外爽快", "为什么爽快？"],
+    ["已是三十多年", "为什么这么久？"],
   ];
   await eventually(() => notes(tablet)).toEqual(both);
   const { highlights } = await tablet.call<{ highlights: Highlight[] }>("notes.list", { bookId: id });
   const [moon, mood] = highlights;
   await tablet.call("notes.saveHighlight", { id: mood.id, bookId: id, place: mood.place, color: mood.color, note: "因为月光。" });
   await tablet.call("notes.delete", { kind: "highlight", id: moon.id });
-  for (const other of [computer, phone]) await eventually(() => notes(other)).toEqual([["精神分外爽快", "因为月光。"]]);
+  for (const other of [computer, phone]) await eventually(() => notes(other)).toEqual([["已是三十多年", "因为月光。"]]);
   await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
 
   // The place that the user reached on the tablet opens on the phone.
