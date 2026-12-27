@@ -3,7 +3,7 @@ import { BookPages } from "./bookPages";
 import { type PageLayout, pageLayout } from "./pageLayout";
 import type { Anchor } from "./popups";
 import { locate } from "./textMap";
-import type { Letter, TouchText } from "./touchSelection";
+import { type Letter, paragraphAt, sentenceEnd, type TouchText } from "./touchSelection";
 import { type Mark, UnitView } from "./view";
 
 export interface Position {
@@ -705,6 +705,7 @@ export class Engine {
       font: getComputedStyle(view.content).fontFamily,
       // An empty page, for example after the end of a chapter, belongs to the other page.
       lettersAt: (x) => (pages[column(x)]?.length ? (pages[column(x)] as Letter[]) : all),
+      paragraphAt: (offset) => paragraphAt(view.map, offset),
       select: (from, to) => this.select(view, from, to),
     };
   }
@@ -721,6 +722,34 @@ export class Engine {
     if (!this.touched) return undefined;
     const { view, start, end } = this.touched;
     return { ...this.visibleText(view), start, end };
+  }
+
+  /** The next page, if the selection of a finger can continue there: it has the last word of this page. */
+  private nextPart(): { view: UnitView; start: number; from: number; to: number } | undefined {
+    if (!this.paged || !this.touched) return undefined;
+    const { view, start, end } = this.touched;
+    // A place belongs to one chapter.
+    if (view.index !== this.index || this.page + 1 >= view.pages) return undefined;
+    const [from, to] = [view.pageStart(this.page + 1, this.rtl), view.pageStart(this.page + 2, this.rtl)];
+    const hasWord = (low: number, high: number) => /[\p{L}\p{N}]/u.test(view.map.text.slice(low, high));
+    // A page with only a picture has no text for the end of the selection.
+    return hasWord(end, from) || !hasWord(from, to) ? undefined : { view, start, from, to };
+  }
+
+  /** The selection of a finger can continue on the next page. */
+  get continues(): boolean {
+    return this.nextPart() !== undefined;
+  }
+
+  /** Turns the page and moves the end of the selection to the end of the first sentence there. */
+  continueSelection(): boolean {
+    const next = this.nextPart();
+    if (!next) return false;
+    // Inside a chapter, the page turns before `turn` returns. The report closes the menu, so it must come before the new selection.
+    void this.turn(1);
+    this.reportTurn();
+    this.select(next.view, next.start, sentenceEnd(next.view.map, next.from, next.to));
+    return true;
   }
 
   /** Reads the text that a finger or the mouse selected. Returns nothing when the selection is not in the book. */
