@@ -492,3 +492,66 @@ async fn looks_up_a_book_and_applies_the_result() {
     let list = device.call("library.list", json!({})).await.unwrap();
     assert_eq!(list[0]["title"], "Alice", "a failure changes nothing");
 }
+
+#[tokio::test]
+async fn a_device_without_a_program_does_not_search_the_web() {
+    let device = device(None);
+    let found = device.call("sources.find", json!({ "query": "alice" })).await.unwrap();
+    assert_eq!(found, Value::Null);
+}
+
+#[tokio::test]
+async fn a_book_from_the_web_cannot_come_from_the_home_network() {
+    let device = device(None);
+    for address in [
+        "https://192.168.1.1/a.epub",
+        "https://nas.local/a.epub",
+        "http://127.0.0.1/a.epub",
+    ] {
+        let book = json!({ "sourceId": "web", "title": "A", "downloadUrl": address });
+        assert_eq!(
+            device.code("sources.download", json!({ "book": book })).await,
+            "addressBlocked"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_new_search_or_the_user_stops_the_last_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let device = device(None);
+    let program = device.dir.path().join("claude");
+    let body = r#"#!/bin/sh
+case "$(cat)" in slow) touch "$(dirname "$0")/started"; sleep 600 ;; esac
+echo '{"type":"result","is_error":false,"result":"{\"kind\":\"none\"}"}'
+"#;
+    std::fs::write(&program, body).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    device.app.use_stand_ins(StandIns {
+        programs: Some(device.dir.path().into()),
+        ..StandIns::default()
+    });
+    device
+        .call("ai.select", json!({ "source": { "type": "claude" } }))
+        .await
+        .unwrap();
+    let started = device.dir.path().join("started");
+    let (first, second) = tokio::join!(device.call("sources.find", json!({ "query": "slow" })), async {
+        while !started.exists() {
+            tokio::task::yield_now().await;
+        }
+        device.call("sources.find", json!({ "query": "alice" })).await
+    });
+    assert_eq!(first.unwrap_err().code, "cancelled");
+    assert_eq!(second.unwrap(), json!({ "kind": "none" }));
+
+    std::fs::remove_file(&started).unwrap();
+    let (stopped, _) = tokio::join!(device.call("sources.find", json!({ "query": "slow" })), async {
+        while !started.exists() {
+            tokio::task::yield_now().await;
+        }
+        device.call("sources.stopFind", json!({})).await.unwrap()
+    });
+    assert_eq!(stopped.unwrap_err().code, "cancelled");
+}

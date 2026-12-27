@@ -12,21 +12,30 @@ use super::source::{Choice, Effort, Output};
 use crate::{App, Error, Result};
 
 /// `--safe-mode` turns off the instructions, skills, hooks, plugins and servers of the user, and keeps the sign-in.
-/// `--tools ""` leaves no tool.
 const ARGS: &[&str] = &[
+    "--safe-mode",
     "-p",
     "--output-format",
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    "--tools",
-    "",
-    "--safe-mode",
     "--strict-mcp-config",
     "--disable-slash-commands",
     "--no-session-persistence",
     "--system-prompt-file",
     "../system",
+];
+
+const NO_TOOLS: &[&str] = &["--tools", ""];
+
+/// Only the web, and the small model. Nobody can answer a request for a permission, so the tools have it already.
+const SEARCH_ARGS: &[&str] = &[
+    "--tools",
+    "WebSearch,WebFetch",
+    "--allowedTools",
+    "WebSearch,WebFetch",
+    "--model",
+    "haiku",
 ];
 
 /// A translation needs no long thinking. It would take several times the quota and the time.
@@ -40,16 +49,17 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Eff
     let system = Some(("system", prompt.system.as_str()));
     let mut process = match effort {
         Effort::Normal => {
-            let mut args = ARGS.to_vec();
+            let mut args = [NO_TOOLS, ARGS].concat();
             for (name, value) in [("--model", &choice.model), ("--effort", &choice.effort)] {
                 args.extend(value.iter().flat_map(|value| [name, value.as_str()]));
             }
             Process::start_with_file(&program, &args, system, &[])?
         }
         Effort::Translation => {
-            let args = [ARGS, TRANSLATION_ARGS].concat();
+            let args = [NO_TOOLS, ARGS, TRANSLATION_ARGS].concat();
             Process::start_with_file(&program, &args, system, TRANSLATION_ENVIRONMENT)?
         }
+        Effort::Search => Process::start_with_file(&program, &[SEARCH_ARGS, ARGS].concat(), system, &[])?,
     };
     let mut input = process.take_input();
     let write = async {

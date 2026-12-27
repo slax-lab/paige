@@ -80,7 +80,7 @@ export interface Group {
 }
 
 export interface OnlineBook {
-  /** The source of the book: `gutenberg` or the ID of an OPDS source. */
+  /** The source of the book: `gutenberg`, `web` or the ID of an OPDS source. */
   sourceId: string;
   title: string;
   author: string;
@@ -97,6 +97,9 @@ export interface OnlinePage {
   items: OnlineBook[];
   next?: string;
 }
+
+/** What the AI found on the web. `page` is the page with the file, or the page where the user can buy or borrow the book. */
+export type WebBook = { kind: "epub" | "store"; book: OnlineBook; page: string } | { kind: "none" };
 
 export interface Source {
   id: string;
@@ -379,6 +382,13 @@ export interface Commands {
 
   /** `sourceId` "gutenberg", or an OPDS source. `url` opens a catalog page or the next page. */
   "sources.search": { args: { sourceId: string; query?: string; url?: string }; result: OnlinePage };
+  /**
+   * The AI program of this computer finds one book on the web. The result is `null` if this device has no such program.
+   * A new search stops the last one, which then fails with the code `cancelled`.
+   */
+  "sources.find": { args: { query: string }; result: WebBook | null };
+  /** Stops the search of `sources.find`. */
+  "sources.stopFind": { args: None; result: null };
   /** Downloads and imports. Sends the event `sources.progress`. */
   "sources.download": { args: { book: OnlineBook }; result: Book };
   /** Stops a running download. `sources.download` then fails with the code `cancelled`, and nothing stays. */

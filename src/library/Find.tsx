@@ -1,46 +1,31 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { type CallError, call } from "../api";
+import { type FormEvent, useEffect, useState } from "react";
+import { call } from "../api";
 import type { OnlineBook, Source } from "../commands";
+import { errorText as aiErrorText, texts as aiTexts } from "../learn/text";
 import { ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
-import { CatalogDialog } from "./CatalogDialog";
 import { OnlineCover } from "./Cover";
 import { forgetDownloads, isSame, startDownload, useDownloads } from "./downloads";
+import { type Page, type Request, forgetSearch, gutenberg, keyOf, loadPage, stopWebSearch, usePages, web } from "./pages";
 import { errorText, texts } from "./text";
 
-const gutenberg = "gutenberg";
+/** One step of the way: a search in all sources, or a folder of a catalog. No step is the start page. */
+type Step = { query: string } | { title: string; request: Request };
 
-/** One step of the way through a catalog: a search, a folder, or the start page. */
-interface Step {
-  title?: string;
-  query?: string;
-  url?: string;
-}
+/** The last search. It lives here, so it stays when the user reads a book and comes back. */
+let last: { query: string; steps: Step[] } = { query: "", steps: [] };
 
-interface Result {
-  items: OnlineBook[];
-  next?: string;
-}
-
-interface Visit {
-  query: string;
-  steps: Step[];
-  result?: Result;
-}
-
-/** The last page of each catalog. It lives here, so it stays when the user reads a book and comes back. */
-const visits = new Map<string, Visit>();
-let lastSource = gutenberg;
+const host = (address: string) => new URL(address).host;
 
 export function Find({ onOpen }: { onOpen: OpenBook }) {
   const text = useText(texts);
   const sources = useData(() => call("sources.list"), ["source"]);
-  const [sourceId, setSourceId] = useState(lastSource);
-  const [dialog, setDialog] = useState<{ source?: Source }>();
-  // A new address or password starts the catalog again.
-  const [saves, setSaves] = useState(0);
+  const [query, setQuery] = useState(last.query);
+  const [steps, setSteps] = useState(last.steps);
+  const pages = usePages();
+  const downloads = useDownloads();
 
   // A download can end during a visit to another page. The shelf shows a new book, and this page shows a failure.
   useEffect(() => {
@@ -48,104 +33,45 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
     return () => forgetDownloads(({ received }) => !received);
   }, []);
 
-  const list = sources.data ?? [];
-  const source = list.find(({ id }) => id === sourceId);
-  const active = source?.id ?? gutenberg;
-  const place = `${active} ${source?.url} ${saves}`;
-
   useEffect(() => {
-    lastSource = sourceId;
-  }, [sourceId]);
+    last = { query, steps };
+  }, [query, steps]);
 
-  return (
-    <>
-      <div className="library-groups" role="group" aria-label={text.source}>
-        {[{ id: gutenberg, name: text.gutenberg }, ...list].map(({ id, name }) => (
-          <button type="button" key={id} aria-pressed={id === active} onClick={() => setSourceId(id)}>
-            {name}
-          </button>
-        ))}
-        <button type="button" className="library-quiet" onClick={() => setDialog({})}>
-          + {text.addCatalog}
-        </button>
-      </div>
-      <Catalog
-        key={place}
-        place={place}
-        sourceId={active}
-        onOpen={onOpen}
-        onEdit={source && (() => setDialog({ source }))}
-      />
-      {dialog && (
-        <CatalogDialog
-          source={dialog.source}
-          onClose={() => setDialog(undefined)}
-          onSaved={({ id }) => {
-            visits.clear();
-            setSourceId(id);
-            setSaves(saves + 1);
-          }}
-        />
-      )}
-    </>
-  );
-}
+  const step = steps.at(-1);
+  const catalogs = sources.data ?? [];
+  const search = step && "query" in step ? step.query : undefined;
+  const lists: { title: string; request: Request }[] = !step
+    ? [{ title: text.popular, request: { sourceId: gutenberg } }]
+    : "request" in step
+      ? [step]
+      : [
+          ...catalogs.map(({ id, name }) => ({ title: name, request: { sourceId: id, query: step.query } })),
+          { title: text.gutenberg, request: { sourceId: gutenberg, query: step.query } },
+        ];
+  const requests = lists.map(({ request }) => request);
+  if (search !== undefined) requests.push({ sourceId: web, query: search });
+  const shown = requests.map((request) => pages.get(keyOf(request)));
+  const items = shown.flatMap((page) => page?.items ?? []);
+  const elsewhere = downloads.filter(({ item, book }) => !book && !items.some((other) => isSame(item, other)));
+  const isEmpty = (page?: Page) => page && !page.loading && !page.error && !page.items.length && !page.stopped && page.found?.kind !== "store";
 
-function Catalog(props: { place: string; sourceId: string; onOpen: OpenBook; onEdit?: () => void }) {
-  const { place, sourceId, onOpen, onEdit } = props;
-  const text = useText(texts);
-  const [last] = useState(() => visits.get(place));
-  const [query, setQuery] = useState(last?.query ?? "");
-  const [steps, setSteps] = useState<Step[]>(last?.steps ?? [{}]);
-  const [result, setResult] = useState(last?.result);
-  const [error, setError] = useState<CallError>();
-  const [loading, setLoading] = useState(!last?.result);
-  const run = useRef(0);
-  const step = steps[steps.length - 1];
-
-  const load = useCallback(
-    async (args: { query?: string; url?: string }, before: OnlineBook[]) => {
-      const current = ++run.current;
-      setLoading(true);
-      setError(undefined);
-      try {
-        const page = await call("sources.search", { sourceId, ...args });
-        if (current === run.current) setResult({ items: [...before, ...page.items], next: page.next });
-      } catch (reason) {
-        if (current === run.current) setError(reason as CallError);
-      } finally {
-        if (current === run.current) setLoading(false);
-      }
-    },
-    [sourceId],
-  );
-
-  useEffect(() => {
-    visits.set(place, { query, steps, result });
-  }, [place, query, steps, result]);
-
-  useEffect(() => {
-    if (last?.result && step === last.steps[last.steps.length - 1]) return setResult(last.result);
-    setResult(undefined);
-    void load({ query: step.query, url: step.url }, []);
-    return () => {
-      run.current++;
-    };
-  }, [load, step, last]);
-
-  const search = (event: FormEvent) => {
+  const openFolder = (title: string, sourceId: string, url?: string) => setSteps([...steps, { title, request: { sourceId, url } }]);
+  const goBack = () => {
+    // A folder in the results leads back to the same search, so that search continues.
+    if (search !== undefined) stopWebSearch();
+    setSteps(steps.slice(0, -1));
+  };
+  const submit = (event: FormEvent) => {
     event.preventDefault();
     const words = query.trim();
-    setSteps(words ? [{}, { query: words }] : [{}]);
+    if (words !== search) stopWebSearch();
+    forgetSearch(words);
+    setSteps(words ? [{ query: words }] : []);
   };
 
-  const items = result?.items ?? [];
-  const elsewhere = useDownloads().filter(({ item, book }) => !book && !items.some((other) => isSame(item, other)));
-  const home = steps.length === 1;
-  const title = step.title ?? (step.query ? text.results : sourceId === gutenberg ? text.popular : undefined);
   return (
     <>
-      <form className="library-tools" role="search" onSubmit={search} onKeyDown={ignoreComposition}>
+      <form className="library-tools" role="search" onSubmit={submit} onKeyDown={ignoreComposition}>
         <input
           type="search"
           value={query}
@@ -156,13 +82,8 @@ function Catalog(props: { place: string; sourceId: string; onOpen: OpenBook; onE
         <button type="submit" className="primary">
           {text.findSubmit}
         </button>
-        {onEdit && (
-          <button type="button" onClick={onEdit}>
-            {text.manageCatalog}
-          </button>
-        )}
       </form>
-      {sourceId === gutenberg && <p className="small muted library-source-note">{text.gutenbergNote}</p>}
+      <WebNote />
       {elsewhere.length > 0 && (
         <ul className="library-online" aria-label={text.downloads}>
           {elsewhere.map(({ item }) => (
@@ -170,60 +91,167 @@ function Catalog(props: { place: string; sourceId: string; onOpen: OpenBook; onE
           ))}
         </ul>
       )}
-      {(title || !home) && (
+      {step && (
         <div className="library-step">
-          {!home && (
-            <button type="button" onClick={() => setSteps(steps.slice(0, -1))}>
-              ← {text.backTo}
-            </button>
-          )}
-          {title && <h2>{title}</h2>}
+          <button type="button" onClick={goBack}>
+            ← {text.backTo}
+          </button>
         </div>
       )}
+      {!step && catalogs.length > 0 && <Catalogs catalogs={catalogs} onOpen={openFolder} />}
+      {search !== undefined && <WebResult key={search} query={search} onOpen={onOpen} />}
+      {lists.map(({ title, request }) => (
+        <List
+          key={keyOf(request)}
+          title={title}
+          request={request}
+          onOpen={onOpen}
+          onFolder={(item) => openFolder(item.title, request.sourceId, item.catalogUrl)}
+        />
+      ))}
+      {shown.every(isEmpty) && <p className="library-wait muted">{search === undefined ? text.catalogEmpty : text.findEmpty}</p>}
+    </>
+  );
+}
+
+/** Says who gets the words of the search. Without a program that can search the web, nobody does. */
+function WebNote() {
+  const text = useText(texts);
+  const { data } = useData(() => call("ai.sources"), []);
+  const names: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
+  const name = names[data?.selected?.type ?? ""];
+  return name ? <p className="small muted library-source-note">{text.webNote(name)}</p> : null;
+}
+
+function Catalogs({ catalogs, onOpen }: { catalogs: Source[]; onOpen: (title: string, sourceId: string) => void }) {
+  const text = useText(texts);
+  return (
+    <section>
+      <h2>{text.catalogs}</h2>
+      <ul className="library-online">
+        {catalogs.map(({ id, name }) => (
+          <li key={id}>
+            <button type="button" className="library-folder" onClick={() => onOpen(name, id)}>
+              <strong>{name}</strong>
+              <span aria-hidden="true">›</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function usePage(request: Request): Page | undefined {
+  const page = usePages().get(keyOf(request));
+  const missing = !page;
+  useEffect(() => {
+    if (missing) void loadPage(request);
+  }, [missing]);
+  return page;
+}
+
+/** The one book that the AI found on the web. */
+function WebResult({ query, onOpen }: { query: string; onOpen: OpenBook }) {
+  const text = useText(texts);
+  const request = { sourceId: web, query };
+  const aiText = useText(aiTexts);
+  const { loading, error, found, stopped }: Partial<Page> = usePage(request) ?? { loading: true };
+  if (loading) {
+    return (
+      <div className="library-failed">
+        <p className="muted" role="status">
+          {text.webSearching}
+        </p>
+        <button type="button" onClick={stopWebSearch}>
+          {text.webStop}
+        </button>
+      </div>
+    );
+  }
+  if (error || stopped) {
+    return (
+      <div className="library-failed">
+        {error ? (
+          <p className="error" role="alert">
+            {text.webFailed} {aiErrorText(aiText, error.code)}
+          </p>
+        ) : (
+          <p className="muted">{text.webStopped}</p>
+        )}
+        <button type="button" onClick={() => loadPage(request)}>
+          {text.retry}
+        </button>
+      </div>
+    );
+  }
+  if (!found || found.kind === "none") return null;
+  const { kind, book, page } = found;
+  return (
+    <section>
+      <h2>{text.webTitle}</h2>
+      <ul className="library-online">
+        {kind === "epub" ? (
+          <OnlineItem item={book} page={page} onOpen={onOpen} />
+        ) : (
+          <li className="library-result">
+            <OnlineCover sourceId={web} title={book.title} author={book.author} />
+            <div>
+              <strong>{book.title}</strong>
+              {book.author && <span className="muted">{book.author}</span>}
+              <a href={page} target="_blank" rel="noreferrer">
+                {text.webStore(host(page))}
+              </a>
+            </div>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function List(props: { title: string; request: Request; onOpen: OpenBook; onFolder: (item: OnlineBook) => void }) {
+  const { title, request, onOpen, onFolder } = props;
+  const text = useText(texts);
+  const { items, next, loading, error }: Page = usePage(request) ?? { items: [], loading: true };
+  if (!items.length && !loading && !error) return null;
+  return (
+    <section>
+      <h2>{title}</h2>
       <ul className="library-online">
         {items.map((item, index) => (
           // A catalog can list the same book two times.
-          <OnlineItem
-            key={index}
-            item={item}
-            onOpen={onOpen}
-            onFolder={() => setSteps([...steps, { title: item.title, url: item.catalogUrl }])}
-          />
+          <OnlineItem key={index} item={item} onOpen={onOpen} onFolder={() => onFolder(item)} />
         ))}
       </ul>
-      {!loading && !error && items.length === 0 && (
-        <p className="library-wait muted">{step.query ? text.findEmpty : text.catalogEmpty}</p>
-      )}
       {loading && (
         <p className="library-wait muted" role="status">
           {text.loading}
         </p>
       )}
-      {error && !loading && (
+      {error && (
         <div className="library-failed">
           <p className="error" role="alert">
             {errorText(text, error)}
           </p>
           {error.code !== "noSearch" && (
-            <button
-              type="button"
-              onClick={() => (result?.next ? load({ url: result.next }, items) : load({ query: step.query, url: step.url }, []))}
-            >
+            <button type="button" onClick={() => loadPage(request)}>
               {text.retry}
             </button>
           )}
         </div>
       )}
-      {!loading && !error && result?.next && (
-        <button type="button" className="library-next" onClick={() => load({ url: result.next }, items)}>
+      {!loading && !error && next && (
+        <button type="button" className="library-next" onClick={() => loadPage(request)}>
           {text.nextPage}
         </button>
       )}
-    </>
+    </section>
   );
 }
 
-function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: OpenBook; onFolder?: () => void }) {
+function OnlineItem(props: { item: OnlineBook; page?: string; onOpen: OpenBook; onFolder?: () => void }) {
+  const { item, page, onOpen, onFolder } = props;
   const text = useText(texts);
   const { received, error, book } = useDownloads().find((download) => isSame(download.item, item)) ?? {};
   const { sourceId, title, author, description, coverUrl, downloadUrl, catalogUrl } = item;
@@ -248,6 +276,11 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
       <div>
         <strong>{title}</strong>
         {author && <span className="muted">{author}</span>}
+        {page && (
+          <a className="small" href={page} target="_blank" rel="noreferrer">
+            {text.webSource(host(page))}
+          </a>
+        )}
         {description && (
           <details>
             <summary className="small library-clamp">{description}</summary>
@@ -256,7 +289,7 @@ function OnlineItem({ item, onOpen, onFolder }: { item: OnlineBook; onOpen: Open
         )}
         {error && (
           <p className="error small" role="alert">
-            {errorText(text, error)}
+            {sourceId === web && error.code === "loginNeeded" ? text.webRefused : errorText(text, error)}
           </p>
         )}
       </div>

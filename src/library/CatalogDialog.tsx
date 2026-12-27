@@ -7,10 +7,10 @@ import { useAction } from "./dialogs";
 import "./library.css";
 import { errorText, texts } from "./text";
 
-/** Adds or changes a catalog of the user. The settings page and the search page use it. */
-export function CatalogDialog(props: { source?: Source; onClose: () => void; onSaved?: (source: Source) => void }) {
+/** Adds or changes a catalog of the user. The settings page uses it. */
+export function CatalogDialog(props: { source?: Source; onClose: () => void }) {
   const text = useText(texts);
-  const { onClose, onSaved } = props;
+  const { onClose } = props;
   const [source, setSource] = useState(props.source);
   const [name, setName] = useState(source?.name ?? "");
   const [url, setUrl] = useState(source?.url ?? "");
@@ -29,7 +29,6 @@ export function CatalogDialog(props: { source?: Source; onClose: () => void; onS
       const saved = await call("sources.save", { id: source?.id, name, url, ...login });
       setSource(saved);
       setUrl(saved.url);
-      onSaved?.(saved);
       try {
         await call("sources.search", { sourceId: saved.id });
       } catch (reason) {

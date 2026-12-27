@@ -1,4 +1,5 @@
 import { expect, test } from "./device";
+import { makeEpub } from "./library-epub";
 
 test("the user sees the three pages", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
@@ -43,6 +44,7 @@ test("the back button of Android closes a dialog, then goes to the shelf, then l
 
 test("the back button of Android goes from the notes and the book search to the shelf first", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
+  await fetch(`${url}/core/import/a.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: "边城" })) });
   await page.goto(url);
   const back = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
   const view = (name: string) => page.getByRole("button", { name, exact: true });
@@ -55,13 +57,10 @@ test("the back button of Android goes from the notes and the book search to the 
       await isShown("我的书");
     }
     // An open dialog closes first, and the page behind it stays.
-    await view("找书").click();
-    await page.getByRole("button", { name: "添加书库" }).click();
+    await page.getByRole("button", { name: "“边城”的详细信息" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     expect(await back()).toBe(false);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await isShown("找书");
-    expect(await back()).toBe(false);
     await isShown("我的书");
     expect(await back()).toBe(true);
     await isShown("我的书");
