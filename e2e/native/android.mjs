@@ -175,6 +175,8 @@ try {
 
   await app.evaluate(OPEN_LINK);
   await until("the link opens in the browser", () => /chrome|browser/i.test(resumed()));
+  // A new browser opens its second window a moment later. That window would cover the app again.
+  await sleep(3000);
   await comeBack();
   assert.match(await app.evaluate("location.href"), /tauri\.localhost/);
   console.log("ok a web link opens in the browser");
