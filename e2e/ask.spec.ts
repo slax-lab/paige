@@ -182,6 +182,8 @@ test("a question without selected text says that it is about the whole book", as
   const here = await device({ testLibrary: true, firstRun: true, packs, programs: claude.directory });
   await here.call("ai.select", { source: { type: "claude" } });
   await page.goto(here.url);
+  // The question contains the chapter only after the first page shows. The bars cover the percentage.
+  await expect(page.locator(".reader-foot")).toContainText("%");
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await expect(async () => {
     if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");

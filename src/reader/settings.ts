@@ -6,6 +6,8 @@ export interface Typesetting {
   font: "book" | "serif" | "sans" | "kai" | HanFont;
   /** The font for Latin letters. `auto` takes the letters that belong to `font`. */
   latin: "auto" | LatinFont;
+  /** The fonts in the app have all these weights. Other fonts use the nearest one that they have. */
+  weight: number;
   size: number;
   lineHeight: number;
   /** The space at the sides, in pixels. */
@@ -26,15 +28,21 @@ export interface Typesetting {
   translation: boolean;
 }
 
+/** Bold words stay heavier than the text around them. */
+export const boldOf = (weight: number) => (weight < 600 ? 700 : 900);
+
+/** Each step is a node on the line of the slider. */
 export const limits = {
+  weight: { min: 300, max: 700, step: 100 },
   size: { min: 14, max: 40, step: 1 },
   lineHeight: { min: 1.3, max: 2.4, step: 0.1 },
-  margin: { min: 12, max: 84, step: 12 },
+  margin: { min: 12, max: 84, step: 6 },
 };
 
 export const defaults: Typesetting = {
   font: "book",
   latin: "auto",
+  weight: 500,
   size: 19,
   lineHeight: 1.8,
   margin: 24,
@@ -61,8 +69,10 @@ export function readSettings(text: string | null): Typesetting {
   const one = <T extends string>(value: unknown, options: readonly T[], other: T) =>
     options.includes(value as T) ? (value as T) : other;
   return {
-    font: one(saved.font, ["book", "serif", "sans", "kai", ...(Object.keys(hanFonts) as HanFont[])], defaults.font),
+    // An older version had Noto Serif SC as a font of its own. Now the serif font is Noto Serif SC.
+    font: one(saved.font === "notoSerif" ? "serif" : saved.font, ["book", "serif", "sans", "kai", ...(Object.keys(hanFonts) as HanFont[])], defaults.font),
     latin: one(saved.latin, ["auto", ...(Object.keys(latinFonts) as LatinFont[])], defaults.latin),
+    weight: number("weight"),
     mode: one(saved.mode, ["paged", "scroll"], defaults.mode),
     size: number("size"),
     lineHeight: number("lineHeight"),

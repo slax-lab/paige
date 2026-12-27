@@ -151,12 +151,12 @@ test("the place stays when the window, the text size and the mode change", async
 
   await showBars(page);
   await clickTool(page, "排版");
-  for (let count = 0; count < 5; count++) await page.getByRole("button", { name: "字号 增大" }).click();
+  for (let count = 0; count < 5; count++) await page.getByRole("slider", { name: "字号" }).press("ArrowRight");
   await expect.poll(() => visibleText(page)).toContain(first.slice(0, 8));
   await page.getByRole("radio", { name: "上下滚动" }).click();
   await expect.poll(() => visibleText(page)).toContain(first.slice(0, 8));
   await page.getByRole("radio", { name: "左右翻页" }).click();
-  for (let count = 0; count < 5; count++) await page.getByRole("button", { name: "字号 减小" }).click();
+  for (let count = 0; count < 5; count++) await page.getByRole("slider", { name: "字号" }).press("ArrowLeft");
   await page.getByRole("button", { name: "关闭" }).click();
   await expect.poll(async () => (await visibleText(page)).startsWith(first)).toBe(true);
 });

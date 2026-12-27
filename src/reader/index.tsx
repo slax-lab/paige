@@ -29,7 +29,7 @@ import { type Anchor, anchorAt, ExternalLink, Footnote, ImageZoom, NoteEditor, P
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import { useReadingTime } from "./time";
 import "./reader.css";
-import { showsTranslation, showTranslation, useSettings } from "./settings";
+import { boldOf, showsTranslation, showTranslation, useSettings } from "./settings";
 import { texts } from "./text";
 import { watchTouch } from "./touchSelection";
 import { openTranslation, TranslationPanel } from "./translation";
@@ -160,7 +160,7 @@ function OpenBook(props: {
   const settings = useSettings();
   const language = useLanguage();
   const installed = useInstalledFonts();
-  useEffect(() => findFonts([settings.font, settings.latin]), [settings.font, settings.latin]);
+  useEffect(() => findFonts(["sourceSerif", settings.font, settings.latin]), [settings.font, settings.latin]);
   const family = families(settings);
   const host = useRef<HTMLDivElement>(null);
   const engine = useRef<Engine>(null);
@@ -1016,6 +1016,8 @@ function OpenBook(props: {
           data-latin={settings.latin}
           style={{
             ["--book-size" as string]: `${settings.size}px`,
+            ["--book-weight" as string]: settings.weight,
+            ["--book-bold" as string]: boldOf(settings.weight),
             ["--book-line" as string]: settings.lineHeight,
             ["--book-font" as string]: family.han,
             ["--book-font-latin" as string]: family.latin,

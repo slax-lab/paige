@@ -97,16 +97,16 @@ test("fonts that are not on the device are hidden", async ({ page, device }) => 
   await importBook(one, book("Snail", english, "en"));
   await openLayout(page, one, "蜗牛");
   const fonts = (name: string) => page.getByRole("radiogroup", { name, exact: true }).getByRole("radio");
-  // The app contains only Noto Sans SC and Ubuntu.
+  // The app contains these fonts.
   await expect(fonts("中文字体")).toHaveText(["书中字体", "宋体", "黑体", "楷体", "Noto Sans SC"]);
-  await expect(fonts("英文字体")).toHaveText(["跟随中文字体", "Ubuntu"]);
-  for (const name of ["Brela", "Inter", "Source Serif 4", "Literata", "仓耳玄三", "仓耳云黑", "Noto Serif SC", "霞鹜文楷"]) {
+  await expect(fonts("英文字体")).toHaveText(["跟随中文字体", "Source Serif 4", "Ubuntu"]);
+  for (const name of ["Brela", "Inter", "Literata", "仓耳玄三", "仓耳云黑", "霞鹜文楷"]) {
     await expect(page.getByRole("radio", { name })).toHaveCount(0);
   }
   await expect(page.getByText("灰色的字体没有安装在这台设备上")).toHaveCount(0);
 
   await openLayout(page, one, "Snail");
-  await expect(fonts("字体")).toHaveText(["书中字体", "衬线体", "无衬线体", "Ubuntu"]);
+  await expect(fonts("字体")).toHaveText(["书中字体", "衬线体", "无衬线体", "Source Serif 4", "Ubuntu"]);
 });
 
 test("only installed device fonts appear alongside the built-in fonts", async ({ page, device }) => {
@@ -118,7 +118,7 @@ test("only installed device fonts appear alongside the built-in fonts", async ({
   const latin = page.getByRole("radiogroup", { name: "英文字体" });
   await expect(han.getByRole("radio", { name: "仓耳玄三" })).toBeVisible();
   await expect(han.getByRole("radio")).toHaveText(["书中字体", "宋体", "黑体", "楷体", "Noto Sans SC", "仓耳玄三"]);
-  await expect(latin.getByRole("radio")).toHaveText(["跟随中文字体", "Ubuntu"]);
+  await expect(latin.getByRole("radio")).toHaveText(["跟随中文字体", "Source Serif 4", "Ubuntu"]);
 });
 
 test("an English book uses the English font, also over the font of the book", async ({ page, device }) => {
@@ -157,7 +157,7 @@ test("the fonts in the app draw the text without other fonts on the device", asy
   // The shelf already uses some of the files of Noto Sans SC.
   const notoFiles = () =>
     page.evaluate(() => [...document.fonts].filter(({ family, status }) => family.includes("Noto Sans SC") && status === "loaded").length);
-  expect(await loaded()).toEqual(["Noto Sans SC Variable"]);
+  await expect.poll(loaded).toEqual(expect.arrayContaining(["Noto Sans SC Variable", "Noto Serif SC Variable"]));
   await page.getByRole("radio", { name: "Ubuntu" }).click();
   await expect.poll(loaded).toContain("paige-ubuntu-letters");
   const before = await notoFiles();
@@ -226,4 +226,78 @@ test("a Chinese paragraph in an English book has Chinese quotation marks", async
   const fontOf = (selector: string) => page.locator(selector).first().evaluate((item) => getComputedStyle(item).fontFamily);
   expect(await fontOf(".reader-latin-mark")).toMatch(/^"?paige-brela"?,/);
   expect(await fontOf(".reader-han")).toMatch(/^"?paige-brela-letters"?,/);
+});
+
+test("the weight uses the real weights of the font, also over the style of a book, and stays after a restart", async ({ page, device }) => {
+  await install(page, []);
+  const one = await device({ testLibrary: true });
+  const css = 'p { font-family: "宋体", serif; font-weight: normal } b { font-weight: bold } i { font: normal 1em Mine }';
+  await importBook(one, book("蜗牛", `${chinese}<b>粗体</b><i>别的</i>`, "zh", css));
+  await openLayout(page, one, "蜗牛");
+  const look = () =>
+    page.locator(".book-text p").first().evaluate((item) => {
+      const style = (selector?: string) => getComputedStyle(selector ? (item.querySelector(selector) as Element) : item);
+      return { text: style().fontWeight, bold: style("b").fontWeight, other: style("i").fontWeight };
+    });
+  const weight = page.getByRole("slider", { name: "字重" });
+  await expect(weight).toHaveValue("500");
+  expect(await look()).toEqual({ text: "500", bold: "700", other: "500" });
+  // The font of the app stands before the thin font of the system.
+  expect(await page.locator(".book-text p").first().evaluate((item) => getComputedStyle(item).fontFamily)).toMatch(
+    /^paige-none, "?b-宋体"?, "?Noto Serif SC Variable"?, "?宋体"?, /,
+  );
+  await expect
+    .poll(() => page.evaluate(() => [...document.fonts].some(({ family, status }) => family.includes("Noto Serif SC") && status === "loaded")))
+    .toBe(true);
+  // The browser draws more ink for a heavier font.
+  const ink = () =>
+    page.locator(".book-text p").first().evaluate((item) => {
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas, { width: 800, height: 120 });
+      const context = canvas.getContext("2d") as CanvasRenderingContext2D;
+      const { fontWeight, fontFamily } = getComputedStyle(item);
+      context.font = `${fontWeight} 60px ${fontFamily}`;
+      context.fillText("从前有一只蜗牛", 0, 80);
+      return context.getImageData(0, 0, 800, 120).data.reduce((sum, value) => sum + value, 0);
+    });
+  const normal = await ink();
+  await weight.press("ArrowLeft");
+  await expect.poll(look).toEqual({ text: "400", bold: "700", other: "400" });
+  expect(await ink()).toBeLessThan(normal * 0.97);
+  await weight.press("ArrowRight");
+  await weight.press("ArrowRight");
+  await expect.poll(look).toEqual({ text: "600", bold: "900", other: "600" });
+  expect(await ink()).toBeGreaterThan(normal * 1.03);
+  await open(page, one, "蜗牛");
+  expect((await look()).text).toBe("600");
+});
+
+test("a drag along the line changes the margin in small steps, and the thumb follows", async ({ page, device }) => {
+  await install(page, []);
+  const one = await device({ testLibrary: true });
+  await importBook(one, book("蜗牛", chinese));
+  await openLayout(page, one, "蜗牛");
+  const margin = page.getByRole("slider", { name: "边距" });
+  await expect(margin).toHaveValue("24");
+  await margin.press("ArrowRight");
+  await expect(margin).toHaveValue("30");
+  const thumb = page.locator('.reader-slider[data-name="margin"] .reader-slider-thumb');
+  const box = async (item: typeof margin) => (await item.boundingBox()) as { x: number; y: number; width: number; height: number };
+  // On a phone, the panel moves up when it opens. The pointer would miss the thumb.
+  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  const [line, from] = [await box(margin), await box(thumb)];
+  const y = from.y + from.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(line.x + line.width / 2, y, { steps: 5 });
+  await page.mouse.up();
+  await expect(margin).toHaveValue("48");
+  // The visible thumb stands where the pointer is.
+  const to = await box(thumb);
+  expect(Math.abs(to.x + to.width / 2 - (line.x + line.width / 2))).toBeLessThan(6);
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("reader") ?? "{}").margin)).toBe(48);
+  await open(page, one, "蜗牛");
+  await page.locator(".reader-stage").click();
+  await clickTool(page, "排版");
+  await expect(margin).toHaveValue("48");
 });

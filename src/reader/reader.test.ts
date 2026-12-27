@@ -239,7 +239,7 @@ test("knows Chinese text from English text", () => {
 
 test("damaged settings become the default settings", () => {
   const defaults = readSettings(null);
-  for (const text of ["{", "null", "1", '{"size":900,"font":"x","latin":"x","mode":1,"align":true,"pages":2}']) {
+  for (const text of ["{", "null", "1", '{"size":900,"font":"x","latin":"x","weight":950,"mode":1,"align":true,"pages":2}']) {
     expect(readSettings(text)).toEqual(defaults);
   }
   expect(readSettings('{"size":22,"mode":"scroll","sepia":true}')).toMatchObject({ size: 22, mode: "scroll", sepia: true });
@@ -247,6 +247,10 @@ test("damaged settings become the default settings", () => {
   expect(readSettings('{"justify":true}').align).toBe("auto");
   expect(readSettings('{"justify":false}').align).toBe("start");
   expect(readSettings('{"font":"xuansan","latin":"ubuntu"}')).toMatchObject({ font: "xuansan", latin: "ubuntu" });
+  expect(readSettings('{"weight":400}').weight).toBe(400);
+  // Settings from before this choice get the heavier default.
+  expect(readSettings('{"size":22}').weight).toBe(500);
+  expect(readSettings('{"font":"notoSerif"}').font).toBe("serif");
   // The choice of an older version counts for books without their own choice.
   const old = readSettings('{"translation":true,"translations":{"a":false,"b":7}}');
   expect([showsTranslation(old, "a"), showsTranslation(old, "b")]).toEqual([false, true]);
