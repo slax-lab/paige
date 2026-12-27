@@ -172,7 +172,7 @@ async fn pins_at_most_five_books() {
 
     let before = shelf.list().await[0]["pinnedAt"].clone();
     let again = pin(&shelf, &ids[0], true).await.unwrap();
-    assert_eq!(again["pinnedAt"], before, "a pinned book keeps its position");
+    assert_eq!(again["pinnedAt"], before, "a pinned book keeps the time of its first pin");
     let renamed = shelf
         .call("library.update", json!({"id": ids[0], "title": "New"}))
         .await

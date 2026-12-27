@@ -24,8 +24,9 @@ export const anchorAt = ({ left, right, top, bottom }: Pick<DOMRect, "left" | "r
 });
 
 /** A small window next to a part of the text. */
-export function Popover(props: { anchor: Anchor; label: string; className?: string; gap?: number; children: ReactNode }) {
-  const { anchor, label, className = "", gap = 10, children } = props;
+export function Popover(props: { anchor: Anchor; label: string; className?: string; gap?: number; room?: number; children: ReactNode }) {
+  // `room` keeps the text below the anchor visible, if the window has enough space.
+  const { anchor, label, className = "", gap = 10, room = 0, children } = props;
   const box = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number; side?: "above" | "below"; arrow: number }>();
 
@@ -44,6 +45,10 @@ export function Popover(props: { anchor: Anchor; label: string; className?: stri
       const left = limit(middle - width / 2, 8, frame.width - width - 8);
       // Long text leaves no space above and below it. In the middle, the window does not cover the ends of the text.
       const top = side === "above" ? above : side === "below" ? below : limit((frame.height - height) / 2, 8, frame.height);
+      if (room && side === "below" && below + room + height <= frame.height - 8) {
+        // An arrow would point to other text.
+        return setPosition({ left, top: below + room, arrow: 0 });
+      }
       setPosition({ left, top, side, arrow: limit(middle - left, 18, width - 18) });
     };
     place();
@@ -51,7 +56,7 @@ export function Popover(props: { anchor: Anchor; label: string; className?: stri
     observer.observe(element);
     observer.observe(parent);
     return () => observer.disconnect();
-  }, [anchor, gap]);
+  }, [anchor, gap, room]);
 
   return (
     <div
@@ -112,6 +117,8 @@ export function SelectionMenu(props: {
   word?: string;
   /** The text has handles, which need more space. */
   handles?: boolean;
+  /** The space for the text after the selection. */
+  room?: number;
   /** The note of a saved highlight. */
   note?: string;
   onCopy: () => void;
@@ -120,25 +127,28 @@ export function SelectionMenu(props: {
   onRemove?: () => void;
   onNote: () => void;
   onAsk: () => void;
+  /** The selection can continue on the next page. */
+  onNextPage?: () => void;
 }) {
   const text = useText(texts);
-  const { anchor, word, handles, note, onCopy, onHighlight, onRemove, onNote, onAsk } = props;
+  const { anchor, word, handles, room, note, onCopy, onHighlight, onRemove, onNote, onAsk, onNextPage } = props;
   const items: [IconName, string, (() => void) | undefined][] = [
     ["copy", text.copy, onCopy],
     ["highlight", text.highlight, onHighlight],
     ["remove", text.removeHighlight, onRemove],
     ["write", text.writeNote, onNote],
     ["ask", text.ask, onAsk],
+    ["nextPage", text.nextPage, onNextPage],
   ];
   return (
-    <Popover anchor={anchor} label={text.highlight} className="reader-menu" gap={handles ? 24 : 10}>
+    <Popover anchor={anchor} label={text.highlight} className="reader-menu" gap={handles ? 24 : 10} room={room}>
       {note && <p className="reader-note-preview">{note}</p>}
       <div className="reader-menu-items">
         {items.map(
           ([icon, label, run]) =>
             run && (
               // The press must not remove the selection.
-              <button type="button" className="plain" key={icon} onPointerDown={(event) => event.preventDefault()} onClick={run}>
+              <button type="button" className="plain" data-item={icon} key={icon} onPointerDown={(event) => event.preventDefault()} onClick={run}>
                 <Icon name={icon} />
                 <span>{label}</span>
               </button>

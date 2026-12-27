@@ -32,7 +32,7 @@ pub fn open_library_covers(app: &App) -> Result<Url> {
     address(app, "https://covers.openlibrary.org")
 }
 
-/// Searches the OPDS feed of Project Gutenberg. Without a query it lists the popular books.
+/// Searches the OPDS feed of Project Gutenberg.
 ///
 /// The feed gives one page for each request, and the interface asks for the next page only when the user wants it.
 /// debt: Project Gutenberg plans to replace this feed with OPDS 2.0 in 2027. The new address is not public yet.
@@ -41,7 +41,6 @@ pub async fn search_gutenberg(app: &App, query: &str, url: Option<Url>) -> Resul
     let url = match url {
         Some(url) if url.origin() == base.origin() => url,
         Some(_) => return Err(Error::new("addressBlocked", "the page is not from Project Gutenberg")),
-        None if query.is_empty() => join(&base, "/ebooks/search.opds/?sort_order=downloads")?,
         None => join(&base, &format!("/ebooks/search.opds/?query={}", opds::encode(query)))?,
     };
     let reply = Fetcher::new(base.clone(), None).metadata(url).await?;

@@ -7,7 +7,7 @@ import { singleWord } from "./popups";
 import { ChapterEnds } from "./progress";
 import { readSettings, showsTranslation } from "./settings";
 import { locate, TextMap } from "./textMap";
-import { nearLine, offsetAt, settled, wordAt } from "./touchSelection";
+import { nearLine, offsetAt, paragraphAt, sentenceEnd, settled, wordAt } from "./touchSelection";
 import { isHanText, typeset } from "./typeset";
 
 function element(html: string): HTMLElement {
@@ -82,6 +82,28 @@ test("a long press selects a word", () => {
   expect(word("She said doubtfully that", 12)).toBe("doubtfully");
   expect(word("今天晚上，很好的月光。", 8)).toBe("月光");
   expect(word(`${"a ".repeat(500)}pigeon`, 1003)).toBe("pigeon");
+});
+
+test("a word does not continue in the paragraph before", () => {
+  const map = new TextMap(element("<p>words here.</p><p><b>Para</b>graph one</p>"));
+  const at = map.text.indexOf("graph");
+  const { start, end } = wordAt(map.text, at, paragraphAt(map, at));
+  expect(map.text.slice(start, end)).toBe("Paragraph");
+});
+
+test("a sentence ends at its sign or at the end of the paragraph", () => {
+  const map = new TextMap(element("<p>走了。</p>\n<h2>第二<b>章</b></h2>\n<p>“好。”他说。月光很好。</p>"));
+  const from = (start: string, limit = map.text.length) => {
+    const at = map.text.indexOf(start);
+    return map.text.slice(at, sentenceEnd(map, at, limit));
+  };
+  expect(from("走")).toBe("走了。");
+  expect(from("第")).toBe("第二章");
+  expect(from("月")).toBe("月光很好。");
+  // The page can end before the sentence.
+  expect(from("月", map.text.indexOf("很"))).toBe("月光");
+  // Space before the text does not count.
+  expect(sentenceEnd(map, 3, map.text.length)).toBe(map.text.indexOf("章") + 1);
 });
 
 test("a range ends in the paragraph of its last character", () => {
