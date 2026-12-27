@@ -68,7 +68,9 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
     setType(next);
     setState(undefined);
     if (next === "none") void save(null);
-    if (next === "claude" || next === "codex") void save({ type: next });
+    // The model that the user chose for this program stays.
+    const last = sources.recent.find((source) => source.type === next);
+    if (next === "claude" || next === "codex") void save(last ?? { type: next });
   };
 
   const submit = (event: FormEvent<HTMLFormElement>) => {

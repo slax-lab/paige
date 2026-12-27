@@ -6,7 +6,7 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use super::{Prompt, claude, codex, http, program};
+use super::{Prompt, claude, codex, http, models, program};
 use crate::{App, Error, Result};
 
 /// The longest time for one answer.
@@ -15,17 +15,51 @@ const LIMIT: Duration = Duration::from_secs(5 * 60);
 const MAX_ANSWER: usize = 200_000;
 /// The choice stays on this computer, because the programs and the keys are here.
 const SELECTED: &str = "ai.source";
+/// The last choice of each type, so that a change to another source and back keeps the model and the address.
+const RECENT: &str = "ai.recent";
+/// The levels that the user can choose, from the shortest thinking to the longest. The programs also have levels that
+/// start other agents. They make no sense for one answer.
+pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 const CLAUDE_API: &str = "Claude API";
 /// The names of the keys in the key store.
 const ANTHROPIC_KEY: &str = "ai.anthropic";
 const OPENAI_KEY: &str = "ai.openai.";
 
+/// The model of a program and how long it thinks. Without a value, the program decides.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl Choice {
+    /// The values become arguments of a program, so a model name cannot look like an option.
+    fn check(&self) -> Result<()> {
+        let good = |model: &String| {
+            model.len() <= 200
+                && model.starts_with(|first: char| first.is_ascii_alphanumeric())
+                && model
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._:/@[]".contains(c))
+        };
+        if !self.model.as_ref().is_none_or(good) {
+            return Err(Error::new("badModel", "the model name is not usable"));
+        }
+        if !self.effort.as_deref().is_none_or(|effort| EFFORTS.contains(&effort)) {
+            return Err(Error::new("badEffort", "the level is not known"));
+        }
+        Ok(())
+    }
+}
+
 /// The same shape as `AiSource` in src/commands.ts.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum AiSource {
-    Claude,
-    Codex,
+    Claude(Choice),
+    Codex(Choice),
     Anthropic { model: String },
     Openai { base_url: String, model: String },
 }
@@ -34,8 +68,8 @@ impl AiSource {
     /// The name that the user sees. It tells where the question goes.
     pub fn name(&self) -> String {
         match self {
-            Self::Claude => "Claude".into(),
-            Self::Codex => "ChatGPT".into(),
+            Self::Claude(_) => "Claude".into(),
+            Self::Codex(_) => "ChatGPT".into(),
             Self::Anthropic { .. } => CLAUDE_API.into(),
             Self::Openai { base_url, .. } => host(base_url).unwrap_or_else(|| "API".into()),
         }
@@ -44,8 +78,8 @@ impl AiSource {
     /// The name in the log. It has no address and no model name, because the user types them.
     fn kind(&self) -> &'static str {
         match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
+            Self::Claude(_) => "claude",
+            Self::Codex(_) => "codex",
             Self::Anthropic { .. } => "anthropic",
             Self::Openai { .. } => "openai",
         }
@@ -54,7 +88,7 @@ impl AiSource {
     /// The name of the key in the key store. A key belongs to one server, so a new address cannot get an old key.
     fn key_name(&self) -> Option<String> {
         match self {
-            Self::Claude | Self::Codex => None,
+            Self::Claude(_) | Self::Codex(_) => None,
             Self::Anthropic { .. } => Some(ANTHROPIC_KEY.into()),
             Self::Openai { base_url, .. } => {
                 let origin = Url::parse(base_url).ok()?.origin().ascii_serialization();
@@ -65,7 +99,7 @@ impl AiSource {
 
     fn check(&self) -> Result<()> {
         let model = match self {
-            Self::Claude | Self::Codex => return Ok(()),
+            Self::Claude(choice) | Self::Codex(choice) => return choice.check(),
             Self::Anthropic { model } => model,
             Self::Openai { base_url, model } => {
                 check_address(base_url)?;
@@ -109,6 +143,18 @@ pub fn selected(app: &App) -> Result<Option<AiSource>> {
     app.store()?.local(SELECTED).map(Option::flatten)
 }
 
+/// The last choice of each type, with the source that is selected now.
+fn recent(app: &App) -> Result<Vec<AiSource>> {
+    let mut recent: Vec<AiSource> = app.store()?.local(RECENT)?.unwrap_or_default();
+    // An older app saved only the selected source.
+    if let Some(selected) = selected(app)?
+        && !recent.iter().any(|source| source.kind() == selected.kind())
+    {
+        recent.push(selected);
+    }
+    Ok(recent)
+}
+
 pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) -> Result<()> {
     if !app.config().computer {
         return Err(Error::new("notComputer", "only a computer has an AI source"));
@@ -120,6 +166,12 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
             app.secrets()?.set(&name, key).await?;
         }
     }
+    let mut recent = recent(app)?;
+    if let Some(source) = &source {
+        recent.retain(|old| old.kind() != source.kind());
+        recent.push(source.clone());
+    }
+    app.store()?.set_local(RECENT, &recent)?;
     app.store()?.set_local(SELECTED, &source)
 }
 
@@ -151,8 +203,14 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     }
     app.secrets()?.delete(id).await?;
     // The Claude API needs a key. Without a source, questions go to another computer or wait.
-    if id == ANTHROPIC_KEY && matches!(selected(app)?, Some(AiSource::Anthropic { .. })) {
-        app.store()?.set_local(SELECTED, &None::<AiSource>)?;
+    if id == ANTHROPIC_KEY {
+        let is_api = |source: &AiSource| matches!(source, AiSource::Anthropic { .. });
+        let mut recent = recent(app)?;
+        recent.retain(|source| !is_api(source));
+        app.store()?.set_local(RECENT, &recent)?;
+        if selected(app)?.as_ref().is_some_and(is_api) {
+            app.store()?.set_local(SELECTED, &None::<AiSource>)?;
+        }
     }
     Ok(())
 }
@@ -166,6 +224,7 @@ pub struct Sources {
     codex: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected: Option<AiSource>,
+    recent: Vec<AiSource>,
     has_key: bool,
     keys: Vec<Key>,
 }
@@ -182,6 +241,7 @@ pub async fn sources(app: &App) -> Result<Sources> {
         claude: computer && program::find(app, "claude").await.is_some(),
         codex: computer && program::find(app, "codex").await.is_some(),
         selected,
+        recent: if computer { recent(app)? } else { Vec::new() },
         has_key,
         keys: keys(app).await?,
     })
@@ -249,8 +309,18 @@ async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effo
     let mut output = Output { text, sent: 0 };
     let answer = async {
         match &source {
-            AiSource::Claude => claude::answer(app, &prompt, &mut output, effort).await,
-            AiSource::Codex => codex::answer(app, &prompt, &mut output).await,
+            AiSource::Claude(choice) => {
+                let choice = models::complete(app, |models| &models.claude, choice);
+                claude::answer(app, &prompt, &mut output, effort, &choice).await
+            }
+            // The choice is for questions. A long thinking for each part of a book would use up the quota.
+            AiSource::Codex(choice) => {
+                let choice = match effort {
+                    Effort::Normal => models::complete(app, |models| &models.codex, choice),
+                    Effort::Translation => Choice::default(),
+                };
+                codex::answer(app, &prompt, &mut output, &choice).await
+            }
             AiSource::Anthropic { model } => {
                 let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;
                 http::anthropic(app, model, &key, &prompt, &mut output).await

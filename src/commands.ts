@@ -157,9 +157,24 @@ export interface DictionaryEntry {
 
 // ---- AI ----
 
+/** How long a model thinks. */
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+/** A model of a program on this computer. */
+export interface AiModel {
+  /** Not set if the program did not tell its models. The program then decides. */
+  id?: string;
+  name: string;
+  isDefault: boolean;
+  efforts: Effort[];
+  /** The level without a choice. Not set for a model without levels. */
+  effort?: Effort;
+}
+
+/** Without `model` or `effort`, the program decides. They are only for questions, not for translations. */
 export type AiSource =
-  | { type: "claude" }
-  | { type: "codex" }
+  | { type: "claude"; model?: string; effort?: Effort }
+  | { type: "codex"; model?: string; effort?: Effort }
   | { type: "anthropic"; model: string }
   | { type: "openai"; baseUrl: string; model: string };
 
@@ -397,11 +412,15 @@ export interface Commands {
       claude: boolean;
       codex: boolean;
       selected?: AiSource;
+      /** The last choice of each type. */
+      recent: AiSource[];
       hasKey: boolean;
       /** All saved keys, also of sources that are not selected now. */
       keys: { id: string; name: string }[];
     };
   };
+  /** Starts the programs to read their models. A program that is not installed has none. */
+  "ai.models": { args: None; result: { claude: AiModel[]; codex: AiModel[] } };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
   /** Without its key, the Claude API is not selected any more. */

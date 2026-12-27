@@ -15,7 +15,7 @@ beforeEach(() => {
   calls.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   questions = [];
-  replies = { "ai.route": { via: "local", name: "Claude" }, "ai.sources": { computer: true } };
+  replies = { "ai.route": { via: "local", name: "Claude" }, "ai.sources": { computer: true, recent: [] } };
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
     const name = url.split("/").at(-1) ?? "";
     calls.push([name, JSON.parse(init.body)]);
@@ -98,7 +98,7 @@ test("the panel tells where the question goes", async () => {
     [{ via: "none" }, true, "这台电脑还没有选择 AI。可以在“设置”里选择，问题会先排队。"],
   ] as const) {
     replies["ai.route"] = route;
-    replies["ai.sources"] = { computer };
+    replies["ai.sources"] = { computer, recent: [] };
     render(<AskPanel bookId="b" onGoTo={() => {}} />);
     await screen.findByText(expected);
     cleanup();
@@ -168,4 +168,104 @@ test("shows a piece of the first answer that arrives before the list of question
   questions = [question];
   act(() => send("records.changed", { kinds: ["qa"] }));
   expect(await screen.findByText("因为它")).toBeTruthy();
+});
+
+const efforts = ["low", "medium", "high", "xhigh", "max"];
+const models = {
+  claude: [
+    { id: "opus", name: "Opus 5.5", isDefault: true, efforts, effort: "medium" },
+    { id: "older", name: "Opus 4.8", isDefault: false, efforts, effort: "high" },
+    { id: "old", name: "Haiku 4.5", isDefault: false, efforts: [] },
+  ],
+  codex: [{ id: "gpt-a", name: "GPT-A", isDefault: true, efforts: ["low", "medium"], effort: "medium" }],
+};
+const selections = () => calls.filter(([name]) => name === "ai.select").map(([, args]) => args.source);
+const menu = (name: string) => screen.findByRole("button", { name });
+const pick = async (button: string, item: RegExp) => {
+  fireEvent.click(await menu(button));
+  fireEvent.click(screen.getByRole("menuitemradio", { name: item }));
+};
+
+const claude = { type: "claude" };
+const computer = { computer: true, claude: true, codex: true, selected: claude, recent: [claude] };
+
+test("a computer chooses the AI, the model and the level", async () => {
+  replies["ai.models"] = models;
+  replies["ai.sources"] = computer;
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("思考强度 Medium", /^XHigh/);
+  await menu("思考强度 XHigh");
+  await pick("AI Claude", /^ChatGPT/);
+  await menu("模型 GPT-A");
+  await menu("思考强度 Medium");
+  // The model of each AI comes back.
+  await pick("AI ChatGPT", /^Claude/);
+  await menu("模型 Opus 5.5");
+  // This model has no levels.
+  await pick("模型 Opus 5.5", /^Haiku 4.5/);
+  await menu("模型 Haiku 4.5");
+  expect(screen.queryByRole("button", { name: /^思考强度/ })).toBeNull();
+  expect(selections()).toEqual([
+    { type: "claude", model: "opus", effort: "xhigh" },
+    { type: "codex" },
+    { type: "claude" },
+    { type: "claude", model: "old" },
+  ]);
+});
+
+test("the menu hides old versions, but the user can type any model", async () => {
+  replies["ai.models"] = models;
+  replies["ai.sources"] = computer;
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 Opus 5.5"));
+  expect(screen.queryByRole("menuitemradio", { name: /Opus 4.8/ })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "输入模型名称" }));
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: " claude-opus-5-6 " } });
+  fireEvent.click(screen.getByText("使用"));
+  await menu("模型 claude-opus-5-6");
+  expect(selections()).toEqual([{ type: "claude", model: "claude-opus-5-6" }]);
+  expect(asked()).toEqual([]);
+});
+
+test("a choice that is not saved goes back and tells the problem", async () => {
+  replies["ai.models"] = models;
+  replies["ai.sources"] = computer;
+  replies["ai.select"] = { code: "storage", message: "x" };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("AI Claude", /^ChatGPT/);
+  await screen.findByText("没有保存成功。请检查磁盘空间。");
+  await menu("AI Claude");
+});
+
+test("the menu keeps an API that the user used before", async () => {
+  const api = { type: "openai", baseUrl: "http://localhost:1234/v1", model: "small" };
+  replies["ai.models"] = models;
+  replies["ai.sources"] = { ...computer, recent: [api, claude] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("AI Claude", /^localhost/);
+  await screen.findByText("small");
+  expect(selections()).toEqual([api]);
+});
+
+test("the user removes the quote and asks about the whole book", () => {
+  const remove = vi.fn();
+  render(<AskPanel bookId="b" place={place} chapter="二 上桥" onRemovePlace={remove} onGoTo={() => {}} />);
+  screen.getByText("二 上桥");
+  fireEvent.click(screen.getByRole("button", { name: "删除引用" }));
+  expect(remove).toHaveBeenCalledOnce();
+});
+
+test("a phone has no menus for the model", async () => {
+  replies["ai.route"] = { via: "computer", name: "书房" };
+  replies["ai.sources"] = { computer: false, recent: [] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("问题由你的电脑“书房”回答");
+  expect(screen.queryByRole("button", { name: /^(AI|模型|思考强度) / })).toBeNull();
+  expect(calls.some(([name]) => name === "ai.models")).toBe(false);
 });

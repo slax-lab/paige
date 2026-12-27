@@ -1,0 +1,183 @@
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { type CallError, call } from "../api";
+import type { AiModel, AiSource, Commands, Effort } from "../commands";
+import { Dialog, ignoreComposition } from "../ui/Dialog";
+import { Menu, type MenuItem } from "../ui/Menu";
+import { useText } from "../ui/text";
+import { useData } from "../ui/useData";
+import { newest } from "./models";
+import { errorText, texts } from "./text";
+
+const EFFORTS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
+const PROGRAMS = { claude: "Claude", codex: "ChatGPT" };
+
+type Program = Extract<AiSource, { type: keyof typeof PROGRAMS }>;
+
+const isProgram = (source?: AiSource): source is Program => source?.type === "claude" || source?.type === "codex";
+
+const nameOf = (source: AiSource) =>
+  isProgram(source) ? PROGRAMS[source.type] : source.type === "openai" ? hostOf(source.baseUrl) : "Claude API";
+
+/** The menus in the question field of a computer: who answers, with which model, and how long the model thinks. */
+export function ModelMenus({
+  sources,
+  onChange,
+}: {
+  sources: Commands["ai.sources"]["result"];
+  /** The choice is saved. */
+  onChange: () => void;
+}) {
+  const text = useText(texts);
+  const models = useData(() => call("ai.models"), []).data;
+  // The choice shows at once, and the saved one follows.
+  const [chosen, setChosen] = useState<AiSource>();
+  const [error, setError] = useState<string>();
+  const [typing, setTyping] = useState(false);
+  const selected = chosen ?? sources.selected;
+  const program = isProgram(selected) ? selected : undefined;
+
+  const choose = async (source: AiSource) => {
+    setChosen(source);
+    setError(undefined);
+    try {
+      await call("ai.select", { source });
+      onChange();
+    } catch (reason) {
+      setChosen(undefined);
+      setError((reason as CallError).code);
+    }
+  };
+
+  const list = program ? (models?.[program.type] ?? []) : [];
+  const model = list.find((one) => (program?.model ? one.id === program.model : one.isDefault));
+  // The program can have a level that this model does not have.
+  const effort = model?.efforts.find((level) => level === program?.effort) ?? model?.effort;
+
+  const programs = (["claude", "codex"] as const).filter((type) => sources[type] || selected?.type === type);
+  const apis = sources.recent.filter((source) => !isProgram(source));
+  // The order must not change with each choice.
+  apis.sort((a, b) => a.type.localeCompare(b.type));
+  const ais = [
+    ...programs.map((type): [AiSource, string] => [
+      sources.recent.find((source) => source.type === type) ?? { type },
+      text.subscription,
+    ]),
+    ...apis.map((source): [AiSource, string] => [source, "API"]),
+  ].map(
+    ([source, note]): MenuItem => ({
+      key: source.type,
+      label: nameOf(source),
+      note,
+      checked: selected?.type === source.type,
+      onSelect: () => selected?.type !== source.type && void choose(source),
+    }),
+  );
+  if (!ais.length) return null;
+
+  const setModel = (id: string, next?: AiModel) =>
+    program &&
+    void choose({ type: program.type, model: id, effort: next?.efforts.find((level) => level === program.effort) });
+  const names = newest(list).concat(list.filter((one) => one === model || one.isDefault));
+  const modelItems = list
+    .filter((one) => one.id && names.includes(one))
+    .map(
+      (one): MenuItem => ({
+        key: one.id ?? "",
+        label: one.name,
+        note: one.isDefault ? text.byDefault : undefined,
+        checked: one === model,
+        onSelect: () => setModel(one.id ?? "", one),
+      }),
+    );
+  if (program?.model && !model) modelItems.unshift({ key: "own", label: program.model, checked: true, onSelect: () => {} });
+
+  return (
+    <>
+      <Menu label={text.aiTitle} value={selected ? nameOf(selected) : text.chooseAi} groups={[ais]} />
+      {program && (
+        <Menu
+          label={text.model}
+          value={(program.model && !model ? program.model : model?.id && model.name) || text.defaultModel}
+          groups={[modelItems, [{ key: "type", label: text.typeModel, onSelect: () => setTyping(true) }]]}
+        />
+      )}
+      {selected && !isProgram(selected) && <span className="learn-model small muted">{selected.model}</span>}
+      {program && model && effort && (
+        <Menu
+          label={text.effort}
+          value={EFFORTS[effort]}
+          groups={[
+            model.efforts.map((level) => ({
+              key: level,
+              label: EFFORTS[level],
+              note: level === model.effort ? text.byDefault : undefined,
+              checked: level === effort,
+              onSelect: () => void choose({ ...program, model: program.model ?? model.id, effort: level }),
+            })),
+          ]}
+        />
+      )}
+      {error && (
+        <p className="error small" role="alert">
+          {errorText(text, error)}
+        </p>
+      )}
+      {typing && (
+        <ModelName
+          name={program?.model ?? ""}
+          onClose={() => setTyping(false)}
+          onDone={(name) => {
+            setTyping(false);
+            setModel(
+              name,
+              list.find((one) => one.id === name),
+            );
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** A program accepts models that it does not list, for example a model that is newer than the program. */
+function ModelName({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: (name: string) => void }) {
+  const text = useText(texts);
+  const [value, setValue] = useState(name);
+  // The page cannot have a form inside the form with the question.
+  return createPortal(
+    <Dialog title={text.modelName} onClose={onClose}>
+      <form
+        onKeyDown={ignoreComposition}
+        onSubmit={(event) => {
+          event.preventDefault();
+          // In React, the event still goes on to the form with the question.
+          event.stopPropagation();
+          if (value.trim()) onDone(value.trim());
+        }}
+      >
+        <label>
+          {text.model}
+          <input value={value} maxLength={200} spellCheck={false} onChange={(event) => setValue(event.target.value)} />
+        </label>
+        <div className="learn-row">
+          <button type="button" onClick={onClose}>
+            {text.cancel}
+          </button>
+          <button type="submit" className="primary" disabled={!value.trim()}>
+            {text.useModel}
+          </button>
+        </div>
+      </form>
+    </Dialog>,
+    document.body,
+  );
+}
+
+function hostOf(address: string): string {
+  try {
+    return new URL(address).hostname;
+  } catch {
+    return address;
+  }
+}

@@ -19,6 +19,8 @@ async function standIn() {
   await writeFile(
     path.join(directory, "claude"),
     `#!/bin/sh
+# The request for the models is not a question.
+case "$*" in *--input-format*) exit 1 ;; esac
 cat > '${directory}/prompt'
 printf '%s\\n' '${delta("线**弯**，")}'
 while [ ! -e '${finish}' ]; do sleep 0.05; done
@@ -103,6 +105,75 @@ test("the user selects text in the book and asks about it", async ({ page, devic
   const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
   for (const text of ["它怕风吗？", "蜗牛缩进壳里", "蜗牛过桥", "二 上桥"]) expect(prompt).toContain(text);
   expect(prompt).not.toContain("菜园里的露水");
+});
+
+test("the user chooses a model and a level next to the question", async ({ page, device }) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const efforts = ["low", "medium", "high", "xhigh", "max"];
+  const models = [
+    { value: "default", resolvedModel: "o", displayName: "Default" },
+    { value: "opus", resolvedModel: "o", displayName: "Opus 5.5", supportedEffortLevels: efforts },
+    { value: "fable", resolvedModel: "f", displayName: "Fable 5.2", supportedEffortLevels: efforts },
+  ];
+  const list = JSON.stringify({ type: "control_response", response: { response: { models } } });
+  const result = JSON.stringify({ type: "result", is_error: false, result: "不怕。" });
+  await writeFile(
+    path.join(directory, "claude"),
+    `#!/bin/sh
+case "$*" in
+*--input-format*) read -r line; printf '%s\\n' '${list}' ;;
+*) cat > /dev/null; printf '%s ' "$@" > '${directory}/arguments'; printf '%s\\n' '${result}' ;;
+esac
+`,
+  );
+  await chmod(path.join(directory, "claude"), 0o755);
+  const here = await device({ signedIn: true, firstRun: true, packs, programs: directory });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const open = async () => {
+    await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+    await expect(async () => {
+      if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+      await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+    }).toPass();
+    await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
+  };
+  await page.goto(here.url);
+  await open();
+
+  // Escape and the arrow keys belong to the open menu, not to the reader.
+  const model = page.getByRole("button", { name: /^模型/ });
+  await expect(model).toHaveText(/Opus 5\.5/);
+  await model.click();
+  await expect(page.getByRole("menuitemradio", { name: /^Opus 5\.5/ })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(model).toBeFocused();
+  await model.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(model).toHaveText(/Fable 5\.2/);
+
+  // The box is at the bottom of a wide window, and its menus open upwards inside the panel.
+  const level = page.getByRole("button", { name: /^思考强度/ });
+  await level.click();
+  const [menu, card] = await Promise.all(
+    [page.getByRole("menu"), page.locator(".learn-composer")].map((part) => part.boundingBox()),
+  );
+  if (!menu || !card) throw new Error("the menu is not open");
+  expect(menu.x >= card.x && menu.x + menu.width <= card.x + card.width).toBe(true);
+  const size = page.viewportSize() ?? { width: 0, height: 0 };
+  if (size.width >= 720) {
+    expect(size.height - card.y - card.height).toBeLessThan(20);
+    expect(menu.y).toBeGreaterThan(0);
+    expect(menu.y + menu.height).toBeLessThan(card.y + card.height - 34);
+  }
+  await page.getByRole("menuitemradio", { name: "XHigh" }).click();
+  await expect(level).toHaveText(/XHigh/);
+
+  await page.getByLabel("想问什么").fill("它怕风吗？");
+  await page.locator(".learn-composer").getByRole("button", { name: "提问" }).click();
+  await expect(page.locator(".learn-question")).toContainText("不怕。");
+  expect(await readFile(path.join(directory, "arguments"), "utf8")).toContain("--model fable --effort xhigh");
 });
 
 test("a question without selected text says that it is about the whole book", async ({ page, device }) => {

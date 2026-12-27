@@ -89,7 +89,7 @@ test("a stop on the phone ends the work of the computer", async ({ page, device,
   await send(page, "它为什么慢？");
   const answer = panel.locator(".learn-question");
   await expect(answer).toContainText("因为它");
-  await answer.getByRole("button", { name: "停止" }).click();
+  await panel.locator(".learn-composer").getByRole("button", { name: "停止" }).click();
   await expect(answer).toContainText("已停止。");
   await expect.poll(() => model.cancelled).toBe(1);
 });

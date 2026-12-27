@@ -8,6 +8,7 @@ use crate::{App, Place, Result};
 mod claude;
 mod codex;
 mod http;
+mod models;
 mod program;
 mod prompt;
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use source::{answer_locally, translate_locally};
 pub struct State {
     login_path: program::LoginPath,
     running: questions::Running,
+    models: models::Cache,
 }
 
 impl State {
@@ -82,6 +84,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             app.translation().wake.notify_one();
             reply(())
         }
+        "models" => reply(models::models(app).await),
         "deleteKey" => reply(source::delete_key(app, &args::<Id>(value)?.id).await?),
         "test" => {
             let prompt = Prompt {
