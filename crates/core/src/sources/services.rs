@@ -10,6 +10,8 @@ use crate::{App, Error, Result};
 
 pub const GUTENBERG: &str = "gutenberg";
 pub const OPEN_LIBRARY: &str = "openLibrary";
+/// The source of a book that the AI found.
+pub const WEB: &str = "web";
 
 fn address(app: &App, public: &str) -> Result<Url> {
     let stand_ins = app.stand_ins();
@@ -19,6 +21,11 @@ fn address(app: &App, public: &str) -> Result<Url> {
 
 pub fn gutenberg(app: &App) -> Result<Url> {
     address(app, "https://www.gutenberg.org")
+}
+
+/// The web has no catalog address. With this name, which never exists, a download can reach only public addresses.
+pub fn web(app: &App) -> Result<Url> {
+    address(app, "https://web.invalid")
 }
 
 pub fn open_library_covers(app: &App) -> Result<Url> {

@@ -1,5 +1,8 @@
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { expect, test as base } from "./device";
 import { makeEpub } from "./library-epub";
 
@@ -77,7 +80,7 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
   expect(online.requests).toEqual([]);
-  await page.getByRole("button", { name: "找一本公版书" }).click();
+  await page.getByRole("button", { name: "找一本书" }).click();
   await expect(page.getByText("Pride and Prejudice").first()).toBeVisible();
   const search = page.getByRole("searchbox");
   await search.fill("alice");
@@ -220,7 +223,7 @@ test("cancels a running download", async ({ page, device, online }) => {
 test("adds a catalog with a password, and browses, searches and downloads", async ({ page, device, online }) => {
   const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("button", { name: "设置" }).click();
   await page.getByRole("button", { name: "添加书库" }).click();
   await page.getByLabel("地址", { exact: true }).fill(`${online.url}/opds`);
   await page.getByLabel("名称", { exact: true }).fill("家里的书");
@@ -233,15 +236,13 @@ test("adds a catalog with a password, and browses, searches and downloads", asyn
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await phone.call("sources.list")).toMatchObject([{ name: "家里的书", hasPassword: true }]);
-  // On a phone, the button for the catalog must not take the place of the search text.
-  const size = page.viewportSize()!;
-  await page.setViewportSize({ width: 320, height: 640 });
-  expect((await page.getByRole("searchbox").boundingBox())!.width).toBeGreaterThanOrEqual(200);
-  await page.setViewportSize(size);
 
+  await page.getByRole("button", { name: "书架" }).click();
+  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("button", { name: "家里的书" }).click();
   await page.getByRole("button", { name: "中国小说" }).click();
-  const results = page.locator(".library-result");
-  await expect(results).toContainText("边城");
+  const results = page.locator(".library-result", { hasText: "边城" });
+  await expect(results).toHaveCount(1);
   await expect(results.locator("img")).toHaveAttribute("src", /^data:image\/png/);
   await expect(results).toContainText("茶峒的故事");
   await expect(results).not.toContainText("window.bad");
@@ -337,4 +338,153 @@ test("the about page has the full licences", async ({ page, device }) => {
   }
   // Tools that only build or test the app are not a part of it.
   await expect(parts.getByText(/^(vite|vitest|jsdom|tauri-build)$/)).toHaveCount(0);
+});
+
+/** Installs a `claude` that keeps the words of the search and then runs `body`. */
+async function program(body: string): Promise<string> {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  await writeFile(path.join(directory, "claude"), `#!/bin/sh\ncat > '${directory}/prompt'\n${body}\n`);
+  await chmod(path.join(directory, "claude"), 0o755);
+  return directory;
+}
+
+const answer = (value: object) =>
+  `cat <<'END'\n${JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(value) })}\nEND`;
+
+test("the AI finds a book on the web, and the user downloads it", async ({ page, device, online }) => {
+  const book = { kind: "epub", title: "Alice", author: "Lewis Carroll", language: "en" };
+  const programs = await program(answer({ ...book, url: `${online.url}/ebooks/11.epub3.images`, sourcePage: "https://books.example.org/11" }));
+  const here = await device({ testLibrary: true, online: online.url, programs });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await expect(page.getByText("搜索的文字会发给 Claude")).toBeVisible();
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("searchbox").press("Enter");
+  const found = page.locator("section", { hasText: "网上找到的" });
+  await expect(found.getByRole("link")).toHaveAttribute("href", "https://books.example.org/11");
+  await expect(found.getByRole("link")).toHaveText("来自 books.example.org");
+  expect(await readFile(path.join(programs, "prompt"), "utf8")).toBe("alice");
+  // The direct search is there too.
+  await expect(page.locator("section", { hasText: "古登堡计划" })).toContainText("Alice in Wonderland");
+  await found.getByRole("button", { name: "下载" }).click();
+  await found.getByRole("button", { name: "阅读" }).click();
+  await page.locator(".reader-host p").first().waitFor();
+});
+
+test("the AI shows where to buy or borrow a book", async ({ page, device, online }) => {
+  const programs = await program(answer({ kind: "store", title: "新书", author: "某人", url: "https://shop.example.org/1" }));
+  const here = await device({ testLibrary: true, online: online.url, programs });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("searchbox").fill("nothing");
+  await page.getByRole("searchbox").press("Enter");
+  const link = page.getByRole("link", { name: "在 shop.example.org 购买或借阅" });
+  await expect(link).toHaveAttribute("href", "https://shop.example.org/1");
+  await expect(page.getByText("没有找到书。换一个词试试。")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test("the direct search stays when the AI finds nothing or fails", async ({ page, device, online }) => {
+  const programs = await program(`grep -q alice "$(dirname "$0")/prompt" && exit 1\n${answer({ kind: "none" })}`);
+  const here = await device({ testLibrary: true, online: online.url, programs });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("AI 没有完成这次搜索。 这个程序出了问题。请在终端里运行它，看看它能不能用。");
+  await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
+  await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
+  await page.getByRole("searchbox").fill("nothing");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("a phone searches only the catalogs", async ({ page, device, online }) => {
+  const phone = await device({ phone: true, testLibrary: true, online: online.url });
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.locator(".library-result")).toHaveCount(1);
+  await expect(page.getByText("正在全网找这本书…")).toHaveCount(0);
+  await expect(page.getByText("搜索的文字会发给")).toHaveCount(0);
+});
+
+test("the same words search again, also after the user chooses an AI", async ({ page, device, online }) => {
+  const programs = await program(`echo x >> "$(dirname "$0")/runs"\n${answer({ kind: "store", title: "新书", url: "https://shop.example.org/1" })}`);
+  const runs = async () => (await readFile(path.join(programs, "runs"), "utf8")).split("x").length - 1;
+  const here = await device({ testLibrary: true, online: online.url, programs });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const search = page.getByRole("searchbox");
+  await search.fill("nothing");
+  await search.press("Enter");
+  await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
+  // The old result was without an AI, so it does not count any more.
+  await here.call("ai.select", { source: { type: "claude" } });
+  const link = page.getByRole("link", { name: "在 shop.example.org 购买或借阅" });
+  await expect(link).toBeVisible();
+  expect(await runs()).toBe(1);
+  // Another model for the questions does not start a good search again.
+  await here.call("ai.select", { source: { type: "claude", model: "opus" } });
+  await expect(link).toBeVisible();
+  expect(await runs()).toBe(1);
+  await search.press("Enter");
+  await expect.poll(runs).toBe(2);
+  await expect(link).toBeVisible();
+});
+
+test("the user stops the search of the AI", async ({ page, device, online }) => {
+  const programs = await program(`echo $$ > "$(dirname "$0")/running"; sleep 600`);
+  const here = await device({ testLibrary: true, online: online.url, programs });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  /** Waits for a new run of the program and returns a check that tells if it still runs. */
+  let last = "";
+  const started = async () => {
+    const id = () => readFile(path.join(programs, "running"), "utf8").catch(() => "");
+    await expect.poll(async () => !["", last].includes(await id())).toBe(true);
+    last = await id();
+    const process_ = Number(last);
+    return () => {
+      try {
+        return process.kill(process_, 0);
+      } catch {
+        return false;
+      }
+    };
+  };
+  await page.getByRole("searchbox").fill("alice");
+  await page.getByRole("searchbox").press("Enter");
+  let runs = await started();
+  await page.getByRole("button", { name: "停止", exact: true }).click();
+  await expect(page.getByText("已停止在网上找书。")).toBeVisible();
+  await expect.poll(runs).toBe(false);
+  await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
+
+  await page.getByRole("button", { name: "重试" }).click();
+  runs = await started();
+  await page.getByRole("button", { name: "← 返回" }).click();
+  await expect.poll(runs).toBe(false);
+});
+
+test("a website that refuses a download does not ask for a password", async ({ page, device, online }) => {
+  // The catalog at this address answers with status 401.
+  const book = { kind: "epub", title: "边城", url: `${online.url}/1.epub`, sourcePage: "https://books.example.org/1" };
+  const programs = await program(answer(book));
+  const here = await device({ testLibrary: true, online: online.url, programs });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await page.getByRole("searchbox").fill("nothing");
+  await page.getByRole("searchbox").press("Enter");
+  await page.getByRole("button", { name: "下载" }).click();
+  await expect(page.getByRole("alert")).toContainText("这个网站拒绝了下载。请打开来源页面");
+  await expect(page.getByRole("link", { name: "来自 books.example.org" })).toBeVisible();
 });
