@@ -46,7 +46,7 @@ const rules = document.createElement("style");
 rules.textContent = [...pairs]
   .map(([name, [first]]) => `.reader-${name}{margin-inline-${closes(first) ? "end" : "start"}:var(--${name})}`)
   .join("");
-rules.textContent += ".reader-feed{display:none}";
+rules.textContent += ".reader-feed,.reader-indent{display:none}";
 document.head.append(rules);
 
 interface Font {
@@ -264,6 +264,89 @@ function hideGuides(root: HTMLElement) {
   for (const box of guides) box.style.display = "none";
 }
 
+/** The width in characters of the spaces that books type as an indent. Browsers do not remove them. */
+const indentSpaces: Record<string, number> = { "\u3000": 1, "\u2003": 1, "\u2002": 0.5, "\u00a0": 0.25 };
+/** More space than this is not an indent. It moves a line, such as a signature, to the side. */
+const MAX_INDENT = 2.5;
+const BLOCKS = "p, div, section, article, aside, blockquote, li, dd, dt, td, th, figcaption, h1, h2, h3, h4, h5, h6";
+
+interface Line {
+  /** The node of the line break before this line. */
+  after?: Element;
+  /** The text nodes with the spaces at the start, and the number of these spaces. */
+  spaces: [Text, number][];
+  width: number;
+  text: string;
+}
+
+/** Returns the lines of a paragraph that have text. Only line breaks of the book count. */
+function linesOf(block: Element): Line[] {
+  const lines: Line[] = [{ spaces: [], width: 0, text: "" }];
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const line = lines[lines.length - 1] as Line;
+    if (node.nodeName === "BR") lines.push({ after: node as Element, spaces: [], width: 0, text: "" });
+    else if (node instanceof Text) {
+      if (!line.text) {
+        const count = node.data.length - node.data.trimStart().length;
+        if (count) line.spaces.push([node, count]);
+        for (const space of node.data.slice(0, count)) line.width += indentSpaces[space] ?? 0;
+      }
+      line.text += line.text ? node.data : node.data.trimStart();
+    }
+  }
+  return lines.filter(({ text }) => text);
+}
+
+/**
+ * Removes the indent of the first line of all paragraphs. A small space between the paragraphs shows where each one starts.
+ * Poems keep the spaces of their lines, and a hanging indent stays. Returns the typed spaces to hide.
+ */
+function removeIndents(root: HTMLElement): Map<Text, number> {
+  const hidden = new Map<Text, number>();
+  const flat = new Set<Element>();
+  /** The paragraphs without enough space before them. */
+  const low = new Set<Element>();
+  const breaks: Element[] = [];
+  // All styles are read before the first change, because each change makes the next style slow to read.
+  // WebKit lays out the whole chapter to give a margin, but not for hidden text.
+  root.style.display = "none";
+  for (const block of [root, ...root.querySelectorAll(BLOCKS)]) {
+    if (block.closest("pre")) continue;
+    const { textIndent, marginTop, fontSize } = getComputedStyle(block);
+    if (textIndent && !/^(-|0(px|%)?$)/.test(textIndent)) flat.add(block);
+    if (block.querySelector(`${BLOCKS}, pre, table, ul, ol`)) continue;
+    const lines = linesOf(block);
+    if (lines.length && block.matches("p, div") && Number.parseFloat(marginTop) < Number.parseFloat(fontSize) * 0.6) low.add(block);
+    const text = lines.map((line) => line.text).join("");
+    if (lines.length > 1 && text.length / lines.length <= (isHanText(text) ? 20 : 60)) continue;
+    for (const { after, spaces, width } of lines) {
+      if (!width || width > MAX_INDENT) continue;
+      for (const [node, count] of spaces) hidden.set(node, count);
+      if (!after) flat.add(block);
+      // An empty line already separates the paragraphs.
+      else if (after.previousSibling?.nodeName !== "BR" && after.previousSibling?.textContent?.trim()) breaks.push(after);
+    }
+  }
+  root.style.display = "";
+  for (const block of low) {
+    // Some books put each paragraph in its own box.
+    let outer = block;
+    while (!outer.previousElementSibling && outer.parentElement && outer.parentElement !== root) outer = outer.parentElement;
+    const before = outer.previousElementSibling;
+    // An empty paragraph is a space of the book.
+    if (!before || !(before.textContent?.trim() || before.querySelector("img, svg"))) continue;
+    if (flat.has(block) || flat.has(before)) block.classList.add("reader-gap");
+  }
+  for (const block of flat) block.classList.add("reader-flat");
+  for (const line of breaks) {
+    const gap = document.createElement("span");
+    gap.className = "reader-line-gap";
+    line.after(gap);
+  }
+  return hidden;
+}
+
 const wide = "[\\u2e80-\\u2fff\\u3001-\\u312f\\u3400-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef]";
 const wideOrMark = `(?:${wide}|[“”‘’—…])`;
 /** A line feed of the file between two Chinese characters. Browsers show it as a space. */
@@ -275,6 +358,7 @@ const feeds = new RegExp(
 export function typeset(root: HTMLElement, space: boolean) {
   joinStart(root);
   hideGuides(root);
+  const indents = removeIndents(root);
   markPoems(root);
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -291,7 +375,8 @@ export function typeset(root: HTMLElement, space: boolean) {
   }
   for (const node of nodes) {
     const text = node.data;
-    if (!text.trim() || node.parentElement?.closest("pre, code, svg, math, rt")) continue;
+    const indent = indents.get(node);
+    if ((!text.trim() && !indent) || node.parentElement?.closest("pre, code, svg, math, rt")) continue;
     let quotes = false;
     let latin = false;
     if (/[“”‘’—…]/.test(text)) {
@@ -304,6 +389,7 @@ export function typeset(root: HTMLElement, space: boolean) {
       latin = !quotes && root.dataset.script === "han";
     }
     const found = feedsOf.get(node) ?? [];
+    if (indent) found.push([0, indent, "indent"]);
     for (let index = 0; index < text.length; index++) {
       const sign = text.charAt(index);
       const name =

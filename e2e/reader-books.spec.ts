@@ -127,3 +127,36 @@ test("a place before hidden text opens the page before it, and not the first pag
   await expect(page.locator(".reader-foot")).toContainText(/第 (\d+) \/ \1 页/);
   await expect(page.locator(".reader-foot")).not.toContainText("第 1 /");
 });
+
+test("no paragraph has an indent, and a space separates the paragraphs", async ({ page, device }) => {
+  const text = "天色已经很晚了，他慢慢走回家去。".repeat(5);
+  const typed = `\u3000\u3000${text}`;
+  await openPage(page, await device({ testLibrary: true }), {
+    language: "zh",
+    css:
+      "p { margin: 0 } .own { text-indent: 2em !important } .far { text-indent: 2em; margin-top: 3em } .box { text-indent: 10% }" +
+      " .hang { text-indent: -2em; padding-left: 2em } .verse { text-indent: 0 }",
+    body:
+      `<p class="plain">${text}</p><p class="plain">${text}</p><p class="own">${text}</p><p class="own" style="text-indent: 32px">${text}</p>` +
+      `<p class="typed">${typed}</p><div class="box"><p class="boxed" style="text-indent: inherit">${text}</p></div><p class="far">${text}</p>` +
+      `<p class="hang">${text}</p><p class="verse">床前明月光</p><p class="verse">疑是地上霜</p><div class="lines">${typed}<br/>${typed}</div>`,
+  });
+  const items = await page.locator(".book-body :is(p, .b-lines)").evaluateAll((all) =>
+    all.map((item) => {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      const lines = [...range.getClientRects()].filter(({ width }) => width > 1);
+      const box = item.getClientRects()[0] as DOMRect;
+      const { fontSize, marginTop } = getComputedStyle(item);
+      const size = Number.parseFloat(fontSize);
+      return { name: item.className.split(" ")[0], start: ((lines[0]?.left ?? 0) - box.left) / size, space: Number.parseFloat(marginTop) / size };
+    }),
+  );
+  expect(items.map(({ name, start }) => [name, Math.round(start * 10) / 10 + 0])).toEqual([
+    ["b-plain", 0], ["b-plain", 0], ["b-own", 0], ["b-own", 0], ["b-typed", 0], ["b-boxed", 0], ["b-far", 0],
+    ["b-hang", 0], ["b-verse", 0], ["b-verse", 0], ["b-lines", 0],
+  ]);
+  // The lines of a poem stay together, and a larger space of the book stays.
+  expect(items.map(({ space }) => Math.round(space * 10) / 10)).toEqual([0, 0.6, 0.6, 0.6, 0.6, 0.6, 3, 0.6, 0, 0, 0.6]);
+  await expect(page.locator(".reader-line-gap")).toHaveCount(1);
+});

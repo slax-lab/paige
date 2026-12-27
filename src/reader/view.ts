@@ -138,10 +138,6 @@ export class UnitView {
       const block = image.closest("p, div, figure");
       if (block && !block.textContent?.trim()) block.classList.add("reader-figure");
     }
-    for (const paragraph of this.content.querySelectorAll("p")) {
-      // Many Chinese books write the indent as two wide spaces.
-      if (/^\s*\u3000/.test(paragraph.textContent?.slice(0, 8) ?? "")) paragraph.classList.add("reader-indented");
-    }
     this.tables = [...this.content.querySelectorAll("table")];
     typeset(this.content, space);
     this.map = new TextMap(this.content);
