@@ -50,9 +50,12 @@
     const activity = window.PaigeActivity;
     if (!activity) return;
     const root = document.documentElement;
-    const report = () =>
-      activity.update(root.dataset.reading === "true", getComputedStyle(root).getPropertyValue("--paper").trim());
-    new MutationObserver(report).observe(root, { attributeFilter: ["data-reading", "data-theme"] });
+    const report = () => {
+      const paper = getComputedStyle(root).getPropertyValue("--paper").trim();
+      // Android cannot read the short form `#fff`.
+      activity.update(root.dataset.reading === "true", paper.replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3"));
+    };
+    new MutationObserver(report).observe(root, { attributeFilter: ["data-reading", "data-theme", "data-paper"] });
     window.addEventListener("load", report);
     // A long press selects text some time after this event, so the activity knows the place before the menu opens.
     const touch = ({ target }) => activity.touch(target instanceof Element && !!target.closest("[data-own-menu]"));

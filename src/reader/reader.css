@@ -12,7 +12,7 @@
   color: var(--ink);
 }
 
-:root:not([data-theme]) .reader[data-paper="sepia"] {
+:root[data-paper="sepia"]:not([data-theme]) {
   --paper: #f5ecd9;
   --panel: #fbf5e8;
   --sunken: #ebdfc6;
@@ -395,7 +395,7 @@
   filter: brightness(0.85);
 }
 
-.reader[data-paper="sepia"] .book-text *:not(svg, svg *, pre) {
+:root[data-paper="sepia"] .book-text *:not(svg, svg *, pre) {
   background-color: transparent !important;
 }
 
