@@ -446,6 +446,25 @@ async fn a_book_that_is_imported_and_deleted_at_the_same_time_keeps_its_file() {
 }
 
 #[tokio::test]
+async fn a_second_import_counts_as_a_visit_and_changes_no_record() {
+    let shelf = shelf();
+    let bytes = crate::book::tests::titled("Twice");
+    let first = shelf.app.import("a.epub", bytes.clone()).await.unwrap();
+    let before = shelf.app.store().unwrap().changes(0, 100).unwrap().len();
+    assert_eq!(shelf.list().await[0].get("openedAt"), None);
+
+    // The content pack of a first book is not an action of the user.
+    import_default(&shelf.app, "a.epub", bytes.clone()).await.unwrap();
+    assert_eq!(shelf.list().await[0].get("openedAt"), None);
+
+    let start = now_ms();
+    let second = shelf.app.import("a.epub", bytes).await.unwrap();
+    assert_eq!(second["addedAt"], first["addedAt"]);
+    assert!(shelf.list().await[0]["openedAt"].as_u64().unwrap() >= start);
+    assert_eq!(shelf.app.store().unwrap().changes(0, 100).unwrap().len(), before);
+}
+
+#[tokio::test]
 async fn an_old_deleted_record_does_not_remove_the_file_of_a_new_import() {
     let shelf = shelf();
     let bytes = crate::book::tests::titled("Again");
