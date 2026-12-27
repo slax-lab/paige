@@ -23,7 +23,6 @@ impl Computer {
         let directory = tempfile::tempdir().unwrap();
         let app = App::new(Config {
             data: directory.path().join("data"),
-            server: "http://127.0.0.1:9".into(),
             device_name: "Test computer".into(),
             computer: true,
             key_store: false,
@@ -674,7 +673,6 @@ async fn a_phone_cannot_select_a_source() {
     let directory = tempfile::tempdir().unwrap();
     let app = App::new(Config {
         data: directory.path().into(),
-        server: String::new(),
         device_name: "Test phone".into(),
         computer: false,
         key_store: false,

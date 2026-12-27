@@ -1,5 +1,7 @@
 # 验收
 
+> 本页记录有账号的第一版。2026-12-27 去掉了账号、批准、注销和试用额度，这些行不再适用。新的证据见[变更说明](../changes/pairing-code-v1/README.md)。
+
 本页记录第一版的证据。状态有三种：
 
 - **已测**：自动测试在 Chromium 和 WebKit 里通过，使用真实的内核。
@@ -40,7 +42,7 @@
 | 新设备由电脑批准 | 已测 | a computer approves a new device without the settings |
 | 多设备同步 | 已测 | books and notes go in both directions；a removed device signs out and cannot sync again |
 | 电脑提供 AI 和同步 | 已测 | the computer answers a question from the phone |
-| 在外面连接家里的电脑 | 部分 | 一台 Mac 上的两个进程经过公共中继同步成功，见[账号服务](server.md#设备同步使用的外部服务器)。中继限速，大文件很慢。手测：一台 Fedora 电脑和一部安卓手机在另一个网络，都和这台 Mac 同步成功。当时三台设备都开着 Tailscale，同步可能走了这条线路，所以没有 Tailscale 的情况还没有测试 |
+| 在外面连接家里的电脑 | 部分 | 一台 Mac 上的两个进程经过公共中继同步成功，见[网络](network.md#使用的外部服务器)。中继限速，大文件很慢。手测：一台 Fedora 电脑和一部安卓手机在另一个网络，都和这台 Mac 同步成功。当时三台设备都开着 Tailscale，同步可能走了这条线路，所以没有 Tailscale 的情况还没有测试 |
 | 没有网络也能读书 | 已测 | the app opens without the account server；edits without a connection meet later |
 | 注销账号 | 已测 | a deleted account leaves nothing on this device；断网注销失败后，本机数据保留 |
 | 选中文字提问 | 已测 | the user selects text in the book and asks about it；`claude` 和 `codex` 各用真实账号核对过 |

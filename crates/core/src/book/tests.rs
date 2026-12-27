@@ -84,7 +84,6 @@ fn app() -> (tempfile::TempDir, App) {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
         data: dir.path().into(),
-        server: "http://127.0.0.1:9".into(),
         device_name: "test".into(),
         computer: true,
         ..Config::default()

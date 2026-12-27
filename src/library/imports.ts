@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { CallError, importBook, on } from "../api";
+import { CallError, importBook } from "../api";
 import { reportError } from "../log/report";
 import { isPhone } from "../ui/device";
 import type { OpenBook } from "../ui/types";
@@ -23,10 +23,7 @@ let state = idle;
 let queue: File[] = [];
 let started = false;
 let running = false;
-let watching = false;
 let lastId = 0;
-/** Increases with each sign-out, so an import that still runs then adds nothing to the next list. */
-let account = 0;
 let openBook: OpenBook | undefined;
 const listeners = new Set<() => void>();
 
@@ -39,7 +36,6 @@ async function run() {
   if (running || !started) return;
   running = true;
   for (let file = queue.shift(); file; file = queue.shift()) {
-    const owner = account;
     const start = Date.now();
     let code: string | undefined;
     let known = 0;
@@ -54,7 +50,6 @@ async function run() {
       code = (error as CallError).code;
       reportError(error);
     }
-    if (owner !== account) continue;
     // On a phone, a share means "read this book". The shelf shows the result of more than one file.
     if (bookId && state.total === 1 && isPhone()) {
       update(idle);
@@ -79,22 +74,12 @@ export function addFiles(files: Iterable<File>) {
 }
 
 /**
- * The library calls this when an account is open. Files that arrive earlier wait.
+ * The library calls this when it is open. Files that arrive earlier wait.
  * `onOpen` stays after the library closes, because the first book of a new user can open during an import.
  */
 export function startImports(onOpen: OpenBook) {
   started = true;
   openBook = onOpen;
-  if (!watching) {
-    watching = true;
-    // The next account must not see the file names of this one.
-    on("account.changed", ({ status }) => {
-      if (status !== "signedOut") return;
-      account++;
-      queue = [];
-      update(idle);
-    });
-  }
   void run();
   return () => {
     started = false;

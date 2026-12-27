@@ -37,7 +37,7 @@ const saved = async (device: Device) => {
 };
 
 test("an empty note stays empty after a click on the page", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await openNote(page, one);
   await page.locator(".reader-note-editor textarea").fill("");
   await page.keyboard.press("Escape");
@@ -46,7 +46,7 @@ test("an empty note stays empty after a click on the page", async ({ page, devic
 });
 
 test("a note that the user deletes in the text comes back with the undo", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await openMark(page, one);
   await page.locator(".reader-popover").getByRole("button", { name: "删除" }).click();
   await expect.poll(() => saved(one)).toEqual([]);
@@ -66,7 +66,7 @@ test("a note that the user deletes in the text comes back with the undo", async 
 });
 
 test("the undo in the text goes away after some seconds, and does not stop reading", async ({ page, device }) => {
-  await openMark(page, await device({ signedIn: true }));
+  await openMark(page, await device({ testLibrary: true }));
   await page.locator(".reader-popover").getByRole("button", { name: "删除" }).click();
   const undo = page.locator(".reader-undo");
   await expect(undo).toBeVisible();
@@ -82,7 +82,7 @@ test("the undo in the text goes away after some seconds, and does not stop readi
 
 test("the way back leads to the page from before the panel", async ({ page, device }) => {
   await page.setViewportSize({ width: page.viewportSize()?.width === 1280 ? 900 : 390, height: 700 });
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await importBook(one, epub({ title: "往返", chapters: { "a.xhtml": { title: "一", body: long } } }));
   await openBook(page, one, "往返");
   const foot = page.locator(".reader-foot");
@@ -107,7 +107,7 @@ test("the way back leads to the page from before the panel", async ({ page, devi
 });
 
 test("a click in the middle of a cover shows the toolbar, and a second one opens the picture", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const chapters = { "a.xhtml": { title: "", body: `<div><img src="p.png" alt="封面"/></div>` }, "b.xhtml": { title: "一", body: long } };
   await importBook(one, epub({ title: "封面书", chapters, files: { "p.png": png(600, 800) } }));
   await openBook(page, one, "封面书");
@@ -121,7 +121,7 @@ test("a click in the middle of a cover shows the toolbar, and a second one opens
 });
 
 test("a new user sees the way back to the shelf, until the first page turn", async ({ page, device }) => {
-  const one = await device({ signedIn: true, firstRun: true, packs: path.resolve("tests/fixtures/packs") });
+  const one = await device({ testLibrary: true, firstRun: true, packs: path.resolve("tests/fixtures/packs") });
   await page.goto(one.url);
   await expect(page.locator(".reader-foot")).toContainText("%");
   const back = page.locator(".reader-bar").getByRole("button", { name: "返回书架" });

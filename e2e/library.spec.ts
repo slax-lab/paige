@@ -34,7 +34,7 @@ const card = (page: Page, title: string) => page.locator(".library-book-open", {
 
 test("imports many files and gives the reason for a bad one", async ({ page, device }, { project }) => {
   test.skip(project.name === "phone", "A phone has no button for files.");
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
@@ -54,7 +54,7 @@ test("imports many files and gives the reason for a bad one", async ({ page, dev
 
 test("says that a book is already on the shelf", async ({ page, device }, { project }) => {
   test.skip(project.name === "phone", "A phone has no button for files.");
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   const choose = async (button: string, ...files: ReturnType<typeof file>[]) => {
     const chooser = page.waitForEvent("filechooser");
@@ -73,7 +73,7 @@ test("says that a book is already on the shelf", async ({ page, device }, { proj
 
 test("takes files from a drop and from the system, also on another page", async ({ page, device }, { project }) => {
   test.skip(project.name === "phone", "A phone opens the book. See the next tests.");
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await page.getByRole("button", { name: "设置" }).click();
   await receive(page, file("分享来的书"));
@@ -93,7 +93,7 @@ test("takes files from a drop and from the system, also on another page", async 
 
 test("a phone has no button for files, and the empty shelf explains the share", async ({ page, device }, { project }) => {
   test.skip(project.name !== "phone");
-  const phone = await device({ signedIn: true, phone: true });
+  const phone = await device({ testLibrary: true, phone: true });
   await page.goto(phone.url);
   await expect(page.getByRole("heading", { name: "从第一本书开始" })).toBeVisible();
   await expect(page.locator(".library-empty")).toContainText("分享");
@@ -108,7 +108,7 @@ test("a phone has no button for files, and the empty shelf explains the share", 
 test("a narrow window on a computer keeps the button for files", async ({ page, device }, { project }) => {
   test.skip(project.name === "phone");
   await page.setViewportSize({ width: 400, height: 700 });
-  const computer = await device({ signedIn: true });
+  const computer = await device({ testLibrary: true });
   await add(computer, "呐喊");
   await page.goto(computer.url);
   await expect(page.getByRole("button", { name: "导入", exact: true })).toBeVisible();
@@ -116,7 +116,7 @@ test("a narrow window on a computer keeps the button for files", async ({ page, 
 
 test("a book that is shared to a phone opens and stays on the shelf", async ({ page, device }, { project }) => {
   test.skip(project.name !== "phone");
-  const phone = await device({ signedIn: true, phone: true });
+  const phone = await device({ testLibrary: true, phone: true });
   await page.goto(phone.url);
   const text = page.locator(".reader-host");
   const goBack = () => page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
@@ -139,7 +139,7 @@ test("a book that is shared to a phone opens and stays on the shelf", async ({ p
 
 test("a phone stays on the shelf for many files and for a bad one", async ({ page, device }, { project }) => {
   test.skip(project.name !== "phone");
-  const phone = await device({ signedIn: true, phone: true });
+  const phone = await device({ testLibrary: true, phone: true });
   await page.goto(phone.url);
   const status = page.locator(".library-import");
   await receive(page, { name: "照片.epub", buffer: Buffer.from("not a book") });
@@ -151,7 +151,7 @@ test("a phone stays on the shelf for many files and for a bad one", async ({ pag
 
 test("a shared book wins over the first book of a new user", async ({ page, device }, { project }) => {
   test.skip(project.name !== "phone");
-  const phone = await device({ signedIn: true, firstRun: true, phone: true, packs: path.resolve("tests/fixtures/packs") });
+  const phone = await device({ testLibrary: true, firstRun: true, phone: true, packs: path.resolve("tests/fixtures/packs") });
   // The import ends after the first book is open.
   await page.route("**/core/import/**", async (route) => {
     await expect(page.locator(".reader-host")).toBeVisible();
@@ -169,14 +169,16 @@ test("a shared book wins over the first book of a new user", async ({ page, devi
   await expect(page.locator(".reader-host")).toContainText("分享来的书");
 });
 
-test("files that arrive before the sign-in wait", async ({ page, device }) => {
+test("files wait while the data does not open", async ({ page, device }) => {
   const { url } = await device();
+  await page.route("**/devices.state", (route) => route.fulfill({ json: { status: "closed" } }));
   let imports = 0;
   await page.route("**/core/import/**", (route) => {
     imports++;
     return route.abort();
   });
   await page.goto(url);
+  await expect(page.getByRole("alert")).toBeVisible();
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent("paige:open-files", { detail: [new File(["PK"], "a.epub")] })),
   );
@@ -185,7 +187,7 @@ test("files that arrive before the sign-in wait", async ({ page, device }) => {
 });
 
 test("searches, sorts and groups books", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   for (const [title, author] of [["呐喊", "鲁迅"], ["Alice", "Lewis Carroll"], ["边城", "沈从文"]]) {
     await add(phone, title, author);
   }
@@ -224,7 +226,7 @@ test("searches, sorts and groups books", async ({ page, device }) => {
 });
 
 test("deletes books only after a confirmation, and the records stay", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   await add(phone, "呐喊");
   await add(phone, "边城");
   await page.goto(phone.url);
@@ -254,7 +256,7 @@ test("deletes books only after a confirmation, and the records stay", async ({ p
 });
 
 test("the notes of a deleted book stay, and the same file brings the book back", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   const { id } = await add(phone, "呐喊", "鲁迅");
   const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };
   await phone.call("notes.saveHighlight", { bookId: id, place, color: "green", note: "想到了自己" });
@@ -281,7 +283,7 @@ test("the notes of a deleted book stay, and the same file brings the book back",
 });
 
 test("the user can delete the records with the book, or later", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };
   const [first, second] = [await add(phone, "呐喊"), await add(phone, "边城")];
   for (const { id } of [first, second]) await phone.call("notes.saveBookmark", { bookId: id, place, title: "" });
@@ -313,7 +315,7 @@ test("the user can delete the records with the book, or later", async ({ page, d
 });
 
 test("changes the information of a book", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   await add(phone, "a_scan_01");
   await page.goto(phone.url);
   await page.getByRole("button", { name: "“a_scan_01”的详细信息" }).click();
@@ -327,7 +329,7 @@ test("changes the information of a book", async ({ page, device }) => {
 test("pins at most five books to the front of the shelf", async ({ page, device }) => {
   // WebKit draws shadows without a GPU on the CI machine. Each of the many clicks then takes about one second.
   test.setTimeout(90_000);
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   for (const title of ["1", "2", "3", "4", "5", "6"]) await add(phone, `书${title}`);
   await page.goto(phone.url);
   await page.getByLabel("排序").selectOption({ label: "书名" });
@@ -363,7 +365,7 @@ test("pins at most five books to the front of the shelf", async ({ page, device 
 });
 
 test("the button for the details is on the line of the title", async ({ page, device }, { project }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   await add(phone, "短", "鲁迅");
   await add(phone, "城南旧事：一本关于童年的很长很长的回忆录，书名有很多行", "林海音");
   await page.goto(phone.url);
@@ -380,7 +382,7 @@ test("the button for the details is on the line of the title", async ({ page, de
 });
 
 test("a phone shows at least three books in a row", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   for (const title of ["呐喊", "边城", "The Adventures of Sherlock Holmes", "城南旧事：一本关于童年的很长的回忆录"]) {
     await add(phone, title, "Arthur Conan Doyle");
   }
@@ -401,7 +403,7 @@ test("a phone shows at least three books in a row", async ({ page, device }) => 
 });
 
 test("a book whose file is on another device explains the wait", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   const book = await add(phone, "呐喊");
   await page.route("**/core/call/library.list", (route) => route.fulfill({ json: [{ ...book, ready: false }] }));
   await page.goto(phone.url);
@@ -413,7 +415,7 @@ test("a book whose file is on another device explains the wait", async ({ page, 
 });
 
 test("the notes of all books are in one place and open the book", async ({ page, device }) => {
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   const [first, second] = [await add(phone, "呐喊"), await add(phone, "边城")];
   const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };
   const highlight = (bookId: string, note: string) =>
@@ -436,7 +438,7 @@ test("the notes of all books are in one place and open the book", async ({ page,
 });
 
 test("a failed load offers another try", async ({ page, device }) => {
-  const { url } = await device({ signedIn: true });
+  const { url } = await device({ testLibrary: true });
   await page.route("**/core/call/library.list", (route) => route.fulfill({ status: 400, json: { code: "storage" } }));
   await page.goto(url);
   await expect(page.getByText("没有加载成功。")).toBeVisible();
@@ -447,7 +449,7 @@ test("a failed load offers another try", async ({ page, device }) => {
 
 test("nothing is wider than a small phone", async ({ page, device }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  const phone = await device({ signedIn: true });
+  const phone = await device({ testLibrary: true });
   await add(phone, "一个非常非常非常非常非常非常非常非常长的书名AndAVeryLongWordWithoutAnySpaceInTheMiddle", "作者");
   await add(phone, "呐喊");
   await phone.call("library.saveGroup", { name: "一个名字很长很长很长很长很长的分组" });

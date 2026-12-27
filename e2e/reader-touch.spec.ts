@@ -78,7 +78,7 @@ async function saved(page: Page, device: Device) {
 }
 
 test("the end of a selection follows the finger to each character", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await open(page, one);
   const start = await letter(page, 1, 5);
   await press(page, start);
@@ -112,7 +112,7 @@ test("the end of a selection follows the finger to each character", async ({ pag
 });
 
 test("a finger next to a handle takes it, drifts on the line, and sees the text in the magnifier", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await open(page, one);
   const word = await letter(page, 1, 5);
   await press(page, word);
@@ -137,7 +137,7 @@ test("a finger next to a handle takes it, drifts on the line, and sees the text 
 });
 
 test("one end can go past the other end", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   await open(page, one);
   const word = await letter(page, 1, 15);
   await press(page, word);
@@ -150,7 +150,7 @@ test("one end can go past the other end", async ({ page, device }) => {
 });
 
 test("a finger that moves or lifts early selects nothing, and a tap closes the menu", async ({ page, device }) => {
-  await open(page, await device({ signedIn: true }));
+  await open(page, await device({ testLibrary: true }));
   const point = await letter(page, 1, 5);
   await touch(page, "touchstart", point);
   await touch(page, "touchend", point);
@@ -185,7 +185,7 @@ const gapError = (page: Page, selector: string, expected: number) =>
   }, [selector, expected] as const);
 
 test("the menu stays next to the visible part of a text that starts on the page before", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
+  const one = await device({ testLibrary: true });
   const id = await open(page, one);
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(300);
@@ -215,7 +215,7 @@ test("the menu stays next to the visible part of a text that starts on the page 
 });
 
 test("the menu follows the text in scroll mode", async ({ page, device }) => {
-  await open(page, await device({ signedIn: true }), "scroll");
+  await open(page, await device({ testLibrary: true }), "scroll");
   const point = await letter(page, 1, 5);
   await press(page, point);
   await touch(page, "touchend", point);
@@ -230,7 +230,7 @@ test("the menu follows the text in scroll mode", async ({ page, device }) => {
 });
 
 test("a copy has all paragraphs of a long selection", async ({ page, device }) => {
-  await open(page, await device({ signedIn: true }));
+  await open(page, await device({ testLibrary: true }));
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => Object.assign(window, { copied: text }) } });
   });

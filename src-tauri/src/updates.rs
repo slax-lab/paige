@@ -186,6 +186,9 @@ pub fn install(handle: &AppHandle) -> Result<Value, Error> {
     std::thread::spawn(move || {
         let updates = task.state::<Updates>();
         let package = updates.state().package.clone();
+        let data = crate::data_directory(&task).unwrap_or_default();
+        // Before the installation, because on Windows this process ends there.
+        crate::startup::show_next(&data, true);
         let result = match package {
             None => Ok(true),
             Some((update, bytes)) => install_package(&update, &bytes),
@@ -198,6 +201,7 @@ pub fn install(handle: &AppHandle) -> Result<Value, Error> {
                 updates.state().status = Status::Failed;
             }
         }
+        crate::startup::show_next(&data, false);
         changed(&task);
     });
     Ok(updates.value())

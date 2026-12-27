@@ -1,5 +1,5 @@
 // Checks the iOS app in a simulator. Usage: node e2e/native/ios.mjs <Paige.app>. Build it with
-// `npx tauri ios build --debug --target aarch64-sim --features e2e`. It also needs `cargo build -p paige-server`.
+// `npx tauri ios build --debug --target aarch64-sim --features e2e`.
 // It creates its own simulator "Paige test", deletes it at the end and does not touch the others.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -8,9 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { connect, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
-import { checkPlace, checkTables, closeBook, read, signIn, waitForShared } from "./reading.mjs";
-import { checkSecrets } from "./secrets.mjs";
-import { startServer } from "./server.mjs";
+import { checkPlace, checkTables, closeBook, firstBook, read, waitForShared } from "./reading.mjs";
+import { checkSecrets, saveSecrets } from "./secrets.mjs";
 import { checkShell, OPEN_LINK, receiveFiles, shareLog } from "./shell.mjs";
 
 const bundle = path.resolve(process.argv[2]);
@@ -58,16 +57,12 @@ try {
   assert.match(await app.wait("document.visibilityState === 'visible' && location.href"), /^tauri:/);
   console.log("ok a web link opens in the browser");
 
-  // A new user with the real account server. The file replaces the local test account with the sign-in page.
-  const server = await startServer(work);
-  fs.writeFileSync(path.join(data, "Library/Application Support", id, "no-test-account"), "");
+  // A new user. The file selects the normal library, which has the books of the app.
+  fs.writeFileSync(path.join(data, "Library/Application Support", id, "no-test-library"), "");
   launch();
-  await app.wait(`!!document.querySelector(".account-card")`);
-  await sleep(500);
-  screenshot("sign-in.png");
-  const [card, area] = await distance(app, ".account-card");
-  assert.ok(area > 20 && card >= area, `the sign-in page starts at ${card}, the safe area at ${area}`);
-  console.log(`ok the sign-in page is in the safe area (${card} ≥ ${area})`);
+  await firstBook(app);
+  screenshot("first-book.png");
+  await closeBook(app);
   await shareLog(app);
   await sleep(3000);
   screenshot("share-log.png");
@@ -75,10 +70,8 @@ try {
   assert.deepEqual(await app.evaluate(`[document.querySelector("dialog .primary").disabled, !!document.querySelector("dialog .error")]`), [true, false]);
   console.log("ok the share sheet opens with the log");
   launch();
-  await app.wait(`!!document.querySelector(".account-card")`);
-  await signIn(app, server);
-  screenshot("first-book.png");
-  await closeBook(app);
+  await app.wait(`!!document.querySelector("nav")`);
+  await saveSecrets(app, { computer: false });
   share(books.sample);
   await waitForShared(app);
   await closeBook(app);

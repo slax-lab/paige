@@ -11,7 +11,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "paige-link-"));
 const port = await freePort();
 const app = connect(port);
 const running = spawn(path.resolve(process.argv[2] ?? "target/debug/paige"), [], {
-  env: { ...process.env, PAIGE_DATA: path.join(work, "data"), PAIGE_SIGNED_IN: "1", PAIGE_E2E_PORT: String(port) },
+  env: { ...process.env, PAIGE_DATA: path.join(work, "data"), PAIGE_TEST_LIBRARY: "1", PAIGE_E2E_PORT: String(port) },
   stdio: "inherit",
 });
 try {

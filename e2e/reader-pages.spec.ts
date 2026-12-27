@@ -68,7 +68,7 @@ const visible = (page: Page) =>
 for (const [name, { body, words }] of Object.entries(contents)) {
   test(`${name} continues on the next page`, async ({ page, device }) => {
     await page.setViewportSize({ width: page.viewportSize()?.width === 1280 ? 1200 : 390, height: 800 });
-    await open(page, await device({ signedIn: true }), body);
+    await open(page, await device({ testLibrary: true }), body);
     let text = "";
     let pages = 0;
     for (; pages < 60 && !text.includes("全文到此。"); pages++) {
@@ -83,7 +83,7 @@ for (const [name, { body, words }] of Object.entries(contents)) {
 }
 
 test("a very low window does not stop a page with a table", async ({ page, device }) => {
-  await open(page, await device({ signedIn: true }), table(30));
+  await open(page, await device({ testLibrary: true }), table(30));
   // On a phone in landscape, the keyboard leaves almost no space.
   for (const height of [120, 90, 88, 60, 20, 700]) {
     await page.setViewportSize({ width: 700, height });
@@ -96,7 +96,7 @@ test("a very low window does not stop a page with a table", async ({ page, devic
 test("a footnote opens next to a chapter with a table", async ({ page, device }) => {
   await page.setViewportSize({ width: page.viewportSize()?.width === 1280 ? 1200 : 390, height: 800 });
   const note = `<p>他说<a epub:type="noteref" href="#n">[1]</a>话。</p><aside epub:type="footnote" id="n">注释的文字。</aside>`;
-  await open(page, await device({ signedIn: true }), note + table(30, 9));
+  await open(page, await device({ testLibrary: true }), note + table(30, 9));
   await page.locator("a[data-note]").first().click();
   await expect(page.locator(".reader-footnote-text")).toHaveText("注释的文字。");
 });
@@ -104,7 +104,7 @@ test("a footnote opens next to a chapter with a table", async ({ page, device })
 test("the wheel scrolls a table that is wider and longer than the page", async ({ page, device }, info) => {
   await onePage(page);
   test.skip(info.project.name === "phone", "phones have no wheel");
-  await open(page, await device({ signedIn: true }), table(60, 24));
+  await open(page, await device({ testLibrary: true }), table(60, 24));
   // The table is as high as a page, so it starts on the next one.
   await page.keyboard.press("ArrowRight");
   await expect(page.locator(".reader-foot")).toContainText("第 2 /");
@@ -127,7 +127,7 @@ test("the wheel scrolls a table that is wider and longer than the page", async (
 test("the page number counts the whole book, not one chapter", async ({ page, device }) => {
   const text = (name: string) => range(80).map((index) => `<p>${name}${index}。${"今天晚上，很好的月光。".repeat(8)}</p>`).join("");
   const chapters = Object.fromEntries(["甲", "乙", "丙"].map((name, index) => [`c${index}.xhtml`, { title: name, body: text(name) }]));
-  const reader = await device({ signedIn: true });
+  const reader = await device({ testLibrary: true });
   await importBook(reader, epub({ title: "全书页码", chapters }));
   await page.goto(reader.url);
   await page.getByText("全书页码").first().click();

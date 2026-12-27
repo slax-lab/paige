@@ -41,3 +41,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xdg-utils && rm -rf /var/lib/apt/lists/*
 COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 WORKDIR /work
+
+# A computer with systemd and without a desktop. The check of paige-host restarts it. systemd does not work in an emulator.
+FROM ubuntu:24.04 AS host
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates dbus-user-session systemd && \
+    rm -rf /var/lib/apt/lists/* && useradd -m -u 1500 -s /bin/bash reader
+CMD ["/lib/systemd/systemd"]

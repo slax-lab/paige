@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Bookmark, Highlight } from "../src/commands";
-import { eventually, expect, pair, test } from "./accounts";
+import { eventually, expect, pair, test } from "./devices";
 import type { Device } from "./device";
 import { epub, importBook } from "./epub";
 import { clickTool } from "./select";
@@ -21,8 +21,8 @@ async function openPanel(page: Page, device: Device, title: string, panel: strin
   else await page.getByRole("button", { name: panel, exact: true }).click();
 }
 
-test("a deleted note comes back with the undo, on all devices", async ({ page, device, server }) => {
-  const { computer, phone } = await pair(device, server);
+test("a deleted note comes back with the undo, on all devices", async ({ page, device }) => {
+  const { computer, phone } = await pair(device);
   const bookId = await importBook(computer, book("蜗牛", "zh", text));
   await computer.call("notes.saveHighlight", { bookId, place, color: "green", note: "很慢" });
   await computer.call("notes.saveBookmark", { bookId, place: { ...place, start: 20, end: 24 }, title: "书签一" });
@@ -43,8 +43,8 @@ test("a deleted note comes back with the undo, on all devices", async ({ page, d
   expect(await notes(computer)).toEqual(before);
 });
 
-test("the undo goes away after some seconds", async ({ page, device, server }) => {
-  const { computer } = await pair(device, server);
+test("the undo goes away after some seconds", async ({ page, device }) => {
+  const { computer } = await pair(device);
   const bookId = await importBook(computer, book("蜗牛", "zh", text));
   await computer.call("notes.saveHighlight", { bookId, place, color: "green", note: "" });
   await page.clock.install();
@@ -56,8 +56,8 @@ test("the undo goes away after some seconds", async ({ page, device, server }) =
   await expect(page.getByText("还没有笔记。")).toBeVisible();
 });
 
-test("only a Chinese book offers the Chinese fonts", async ({ page, device, server }) => {
-  const { computer } = await pair(device, server);
+test("only a Chinese book offers the Chinese fonts", async ({ page, device }) => {
+  const { computer } = await pair(device);
   await importBook(computer, book("蜗牛", "en", text));
   await importBook(computer, book("Snail", "en", "The snail walks slowly. ".repeat(20)));
   const fonts = (name: string) => page.getByRole("radiogroup", { name, exact: true }).getByRole("radio");

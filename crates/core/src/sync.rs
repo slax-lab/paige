@@ -1,10 +1,10 @@
-//! Sync between the approved devices of one account. See docs/spec.md section 6.
+//! Sync between the devices of the user. See docs/spec.md section 6.
 //!
 //! Each device reads the new records of the other devices and merges them. It keeps a cursor per device.
 
 mod books;
-mod network;
-mod protocol;
+pub mod network;
+pub mod protocol;
 #[cfg(test)]
 mod tests;
 
@@ -14,20 +14,19 @@ use std::time::Duration;
 
 use iroh::endpoint::{Connection, ConnectionError, Incoming, RecvStream, SendStream};
 use iroh::{Endpoint, PublicKey};
-use paige_wire::DeviceInfo;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::sync::{Notify, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
-use crate::account::{Session, lock, session_of};
 use crate::ai::{AiSource, Offer, Prompt, answer_locally};
 use crate::app::{reply, unknown};
+use crate::devices::{self, DeviceInfo, Session, lock, session_of};
 use crate::library::BookRecord;
 use crate::log::short;
 use crate::store::{Cursor, now_ms};
-use crate::{AccountState, App, Error, Result, ai};
+use crate::{App, Error, Result, ai};
 use books::{BookProgress, Download};
 use protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, read, read_reply, unexpected, write};
 
@@ -45,6 +44,15 @@ const MAX_ANSWERS: usize = 4;
 /// How often the interface gets the progress of a download.
 const SHOW_INTERVAL: Duration = Duration::from_secs(2);
 const LAST_SYNC: &str = "lastSyncAt";
+/// The starts of the names of all local values of this module.
+pub const LOCAL: &[&str] = &[LAST_SYNC, "cursor ", "seen "];
+/// Two clocks that differ by less than this agree.
+const SAME_TIME_MS: u64 = 2 * 60 * 1000;
+
+/// The name of the local value with the time when another device was last online.
+pub fn seen(device_id: &str) -> String {
+    format!("seen {device_id}")
+}
 
 /// The same shape as `SyncState` in src/commands.ts.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -64,11 +72,10 @@ enum Status {
     Idle,
     Syncing,
     Offline,
-    Pending,
     Failed,
 }
 
-/// The connections of the open account to its other devices.
+/// The connections to the other devices.
 pub struct Engine {
     app: App,
     endpoint: Endpoint,
@@ -90,7 +97,7 @@ struct Progress {
     sent: Option<SyncState>,
 }
 
-/// Another approved device.
+/// Another device of the user.
 struct Peer {
     info: DeviceInfo,
     key: PublicKey,
@@ -134,9 +141,6 @@ pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
             reply(books.unwrap_or_default())
         }
         "now" => {
-            if let Some(session) = session_of(app) {
-                session.retry();
-            }
             if let Some(engine) = engine(app) {
                 engine.endpoint.network_change().await;
                 let _busy = engine.busy();
@@ -156,15 +160,14 @@ fn state(app: &App) -> SyncState {
     if let Some(engine) = engine(app) {
         return engine.state(&lock(&engine.progress));
     }
-    let pending = matches!(app.account(), AccountState::SignedIn { approved: false, .. });
     SyncState {
-        status: if pending { Status::Pending } else { Status::Idle },
+        status: Status::Idle,
         last_sync_at: app.store().ok().and_then(|store| store.local(LAST_SYNC).ok().flatten()),
         error_code: None,
     }
 }
 
-/// Looks for an approved computer that is online and has an AI source.
+/// Looks for a computer that is online and has an AI source.
 pub async fn computer_online(app: &App) -> Computer {
     let Some(engine) = engine(app) else {
         return Computer::Offline;
@@ -176,7 +179,7 @@ pub async fn computer_online(app: &App) -> Computer {
     }
 }
 
-/// Asks an approved computer. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
+/// Asks a computer of the user. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
 /// The name is the name of the service. The code `noComputer` means that no computer got the question.
 pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let none = || Error::new("noComputer", "no computer is online");
@@ -235,18 +238,12 @@ pub async fn select_remote(app: &App, source: AiSource) -> Result<()> {
     }
 }
 
-/// Runs the sync of one account until the account closes. A pending device waits here for the approval.
+/// Runs the sync until this device leaves the group or the app ends.
 pub async fn run(session: &Arc<Session>) {
-    let mut known = session.devices.subscribe();
-    if !known.borrow().approved {
-        session.app.emit("sync.changed", state(&session.app));
-    }
-    if known.wait_for(|known| known.approved).await.is_err() {
-        return;
-    }
+    let known = session.devices.subscribe();
     let local = session.app.stand_ins().network.clone();
     let endpoint = loop {
-        match network::open(session.key.clone(), local.as_deref()).await {
+        match network::open(session.key.clone(), protocol::ALPN, local.as_deref()).await {
             Ok(endpoint) => break endpoint,
             Err(error) => {
                 session.app.log().failure("sync network", &error);
@@ -275,12 +272,13 @@ pub async fn run(session: &Arc<Session>) {
 }
 
 impl Engine {
-    async fn schedule(self: &Arc<Self>, session: &Session, mut known: watch::Receiver<crate::account::Known>) {
+    async fn schedule(self: &Arc<Self>, session: &Arc<Session>, mut known: watch::Receiver<Vec<DeviceInfo>>) {
         let mut events = self.app.subscribe();
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut write_at = None;
         known.mark_changed();
+        let own_id = session.key.public().to_string();
         loop {
             tokio::select! {
                 incoming = self.endpoint.accept() => match incoming {
@@ -291,11 +289,17 @@ impl Engine {
                     None => return,
                 },
                 event = events.recv() => {
-                    let local = match event {
-                        Ok(event) => event.name == "records.changed" && event.data["remote"] == false,
-                        // The lost events can contain a write.
-                        Err(_) => true,
+                    // The lost events can contain a write and a new device.
+                    let (local, group) = match event {
+                        Ok(event) if event.name == "records.changed" => {
+                            (event.data["remote"] == false, devices::is_about_devices(&event.data["kinds"]))
+                        }
+                        Ok(_) => (false, false),
+                        Err(_) => (true, true),
                     };
+                    if group && let Err(error) = devices::refresh(session) {
+                        self.app.log().failure("the list of devices", &error);
+                    }
                     if local {
                         write_at.get_or_insert_with(|| Instant::now() + AFTER_WRITE);
                     }
@@ -309,8 +313,8 @@ impl Engine {
                     if changed.is_err() {
                         return;
                     }
-                    let devices = known.borrow_and_update().devices.clone();
-                    if self.use_devices(devices, &session.device_id) {
+                    let devices = known.borrow_and_update().clone();
+                    if self.use_devices(devices, &own_id) {
                         // The other device gets the same list at almost the same time, so the first try can be too early.
                         self.start_exchange(true);
                     }
@@ -340,16 +344,16 @@ impl Engine {
 
     // ---- The other devices ----
 
-    /// Keeps the connections of devices that are still approved, and closes the others. Returns `true` for a new device.
+    /// Keeps the connections of devices that are still in the list, and closes the others. Returns `true` for a new device.
     fn use_devices(&self, devices: Vec<DeviceInfo>, own_id: &str) -> bool {
         let mut peers = lock(&self.peers);
         let old = std::mem::take(&mut *peers);
         let mut is_new = false;
-        for info in devices.into_iter().filter(|info| info.approved && info.id != own_id) {
-            let Ok(key) = info.key.parse::<PublicKey>() else {
+        for info in devices.into_iter().filter(|info| info.id != own_id) {
+            let Ok(key) = info.id.parse::<PublicKey>() else {
                 continue;
             };
-            match old.iter().find(|peer| peer.key == key && peer.info.id == info.id) {
+            match old.iter().find(|peer| peer.key == key && peer.info == info) {
                 Some(peer) => peers.push(peer.clone()),
                 None => {
                     is_new = true;
@@ -371,7 +375,7 @@ impl Engine {
             if !peers.iter().any(|kept| Arc::ptr_eq(kept, &peer)) {
                 lock(&peer.connections)
                     .drain(..)
-                    .for_each(|connection| refuse(&connection));
+                    .for_each(|connection| self.refuse(&connection));
             }
         }
         drop(peers);
@@ -383,7 +387,7 @@ impl Engine {
         lock(&self.peers).clone()
     }
 
-    fn is_approved(&self, peer: &Arc<Peer>) -> bool {
+    fn is_member(&self, peer: &Arc<Peer>) -> bool {
         lock(&self.peers).iter().any(|known| Arc::ptr_eq(known, peer))
     }
 
@@ -398,7 +402,7 @@ impl Engine {
         // The lock of the list stays until the end, so a removal at the same time finds the connection.
         let peers = lock(&self.peers);
         if connection.remote_id() != peer.key || !peers.iter().any(|known| Arc::ptr_eq(known, peer)) {
-            refuse(&connection);
+            self.refuse(&connection);
             return Err(gone(()));
         }
         let mut connections = lock(&peer.connections);
@@ -436,7 +440,7 @@ impl Engine {
                     let _ = ask(&connection, &Request::Status, FIND_LIMIT).await;
                 }
             }
-            None => refuse(&connection),
+            None => self.refuse(&connection),
         }
     }
 
@@ -462,7 +466,7 @@ impl Engine {
         if let Some(connection) = peer.live() {
             return Ok(connection);
         }
-        match network::connect(&self.endpoint, peer.key, self.local.as_deref()).await {
+        match network::connect(&self.endpoint, peer.key, protocol::ALPN, self.local.as_deref()).await {
             Ok(connection) => {
                 self.adopt(peer, connection.clone())?;
                 *failed_at = None;
@@ -501,10 +505,17 @@ impl Engine {
             let connection = self.connect(peer).await;
             let result = async {
                 let connection = connection.as_ref().map_err(gone)?;
-                let (pulled, pushed) = tokio::join!(self.pull(peer, connection), push(connection));
+                let (pulled, mut pushed) = tokio::join!(self.pull(peer, connection), push(connection));
+                if matches!(&pushed, Err(error) if error.code == "clockAhead") && self.repair_clocks(connection).await?
+                {
+                    pushed = push(connection).await;
+                }
                 pulled.and(pushed)
             }
             .await;
+            if connection.as_ref().is_ok_and(says_removed) {
+                return devices::was_removed(&self.app, self.endpoint.id());
+            }
             let was_there = connection.is_ok_and(|connection| !is_refused(&connection));
             let again = matches!(&result, Err(error) if error.code == "deviceOffline") && (was_there || patient);
             self.finish_exchange(peer, result);
@@ -514,11 +525,35 @@ impl Engine {
         }
     }
 
+    /// Repairs the records of this device after its clock was wrong for some time. The clock is good again only if the
+    /// other device has the same time. Otherwise the user must correct one of them.
+    async fn repair_clocks(&self, connection: &Connection) -> Result<bool> {
+        let (Reply::Status { time: Some(time), .. }, _) = ask(connection, &Request::Status, REPLY_LIMIT).await? else {
+            return Ok(false);
+        };
+        if time.abs_diff(now_ms()) > SAME_TIME_MS {
+            return Ok(false);
+        }
+        self.app.log().info("records with a wrong time get the time of now");
+        self.app.store()?.repair_clocks()?;
+        Ok(true)
+    }
+
+    /// Tells the devices that are online to read the new records now.
+    pub async fn tell_all(&self) {
+        let mut tasks = JoinSet::new();
+        for connection in self.all().iter().filter_map(|peer| peer.live()) {
+            tasks.spawn(async move { push(&connection).await });
+        }
+        while tasks.join_next().await.is_some() {}
+    }
+
     fn finish_exchange(&self, peer: &Peer, result: Result<()>) {
         if result.is_ok() {
             let now = now_ms();
             if let Ok(store) = self.app.store() {
                 let _ = store.set_local(LAST_SYNC, &now);
+                let _ = store.set_local(&seen(&peer.info.id), &now);
             }
             self.update(|progress| progress.last_sync_at = Some(now));
         }
@@ -744,6 +779,15 @@ impl Engine {
         Busy(self.clone())
     }
 
+    /// Closes a connection to a device that is not in the list, and says if the user removed it.
+    fn refuse(&self, connection: &Connection) {
+        if devices::is_removed(&self.app, &connection.remote_id().to_string()) {
+            connection.close(REMOVED.into(), b"removed");
+        } else {
+            connection.close(UNKNOWN.into(), b"unknown");
+        }
+    }
+
     // ---- Answers to other devices ----
 
     async fn serve(self: Arc<Self>, peer: Arc<Peer>, connection: Connection) {
@@ -765,7 +809,13 @@ impl Engine {
             let name = short(&peer.info.id);
             self.app.log().info(&format!("sync {name} disconnected"));
             *lock(&peer.result) = Some(Err(gone(()).code));
+            if let Ok(store) = self.app.store() {
+                let _ = store.set_local(&seen(&peer.info.id), &now_ms());
+            }
             self.update(|_| {});
+            if says_removed(&connection) {
+                devices::was_removed(&self.app, self.endpoint.id());
+            }
         }
     }
 
@@ -773,8 +823,8 @@ impl Engine {
         let (mut send, mut receive) = (send, receive);
         let request = timeout(REPLY_LIMIT, read(&mut receive)).await;
         // The removal closes the connections. This check does not depend on that.
-        if !self.is_approved(peer) {
-            return refuse(connection);
+        if !self.is_member(peer) {
+            return self.refuse(connection);
         }
         let result = match request {
             Ok(Ok(request)) => self.handle(peer, connection, request, &mut send).await,
@@ -818,7 +868,8 @@ impl Engine {
             Request::Book { file, offset } => books::send(&self.app, send, &file, offset).await,
             Request::Status => {
                 let answers = ai::has_source(&self.app);
-                write(send, &Reply::Status { answers }).await
+                let time = Some(now_ms());
+                write(send, &Reply::Status { answers, time }).await
             }
             Request::Offer => {
                 let offer = ai::offer(&self.app).await?;
@@ -919,7 +970,7 @@ impl Engine {
         }
         let connection = self.connect(peer).await.ok()?;
         match ask(&connection, &Request::Status, REPLY_LIMIT).await.ok()? {
-            (Reply::Status { answers }, _) => Some((connection, answers)),
+            (Reply::Status { answers, .. }, _) => Some((connection, answers)),
             _ => None,
         }
     }
@@ -935,7 +986,7 @@ impl Drop for Busy {
 
 impl Peer {
     fn live(&self) -> Option<Connection> {
-        // Older connections stay in the list only for the end of the approval. When a device stops, all of them are dead.
+        // Older connections stay in the list only for the removal. When a device stops, all of them are dead.
         let newest = lock(&self.connections).last().cloned();
         newest.filter(|connection| connection.close_reason().is_none())
     }
@@ -950,15 +1001,22 @@ async fn push(connection: &Connection) -> Result<()> {
     }
 }
 
-const NOT_APPROVED: u32 = 403;
+/// The device is not in the list. It can be new, and then this device hears about it soon.
+const UNKNOWN: u32 = 403;
+/// The user removed the device.
+const REMOVED: u32 = 410;
 
-/// The device is not in the list of this account.
-fn refuse(connection: &Connection) {
-    connection.close(NOT_APPROVED.into(), b"not approved");
+fn closed_with(connection: &Connection, code: u32) -> bool {
+    matches!(connection.close_reason(), Some(ConnectionError::ApplicationClosed(close)) if close.error_code == code.into())
 }
 
 fn is_refused(connection: &Connection) -> bool {
-    matches!(connection.close_reason(), Some(ConnectionError::ApplicationClosed(close)) if close.error_code == NOT_APPROVED.into())
+    closed_with(connection, UNKNOWN)
+}
+
+/// Only a device of the group can say this, because the connection proves its key.
+fn says_removed(connection: &Connection) -> bool {
+    closed_with(connection, REMOVED)
 }
 
 fn stopped() -> Error {

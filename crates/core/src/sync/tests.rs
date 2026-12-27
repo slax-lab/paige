@@ -4,7 +4,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::account::tests::{Device, EMAIL, World, until};
+use crate::devices::tests::{Device, World, until};
 use crate::library::file_path;
 use crate::store::{Page, Record};
 
@@ -20,10 +20,9 @@ fn read_note(device: &Device, id: &str) -> Option<Value> {
     device.app.store().unwrap().get("note", id).unwrap()
 }
 
-/// A computer and a phone of one account.
+/// A computer and a phone of one user.
 async fn pair(world: &World) -> (Device, Device) {
     let (a, b) = (world.device("a", true), world.device("b", false));
-    world.sign_in(&a, EMAIL).await;
     world.join(&b, &a).await;
     until("the connection", || connected(&a, &b) && connected(&b, &a)).await;
     (a, b)
@@ -75,13 +74,13 @@ impl Fake {
 
     async fn with_key(world: &World, key: iroh::SecretKey) -> Self {
         let network = world.directory.path().join("network");
-        let endpoint = network::open(key, Some(&network)).await.unwrap();
+        let endpoint = network::open(key, protocol::ALPN, Some(&network)).await.unwrap();
         Self { endpoint, network }
     }
 
     async fn connect(&self, to: &Device) -> Connection {
         let key = engine(&to.app).unwrap().endpoint.id();
-        network::connect(&self.endpoint, key, Some(Path::new(&self.network)))
+        network::connect(&self.endpoint, key, protocol::ALPN, Some(Path::new(&self.network)))
             .await
             .unwrap()
     }
@@ -95,10 +94,9 @@ async fn raw(stream: &mut SendStream, value: Value) {
 }
 
 #[tokio::test]
-async fn a_new_device_gets_everything_after_the_approval() {
-    let world = World::new().await;
+async fn a_new_device_gets_everything_after_the_pairing() {
+    let world = World::new();
     let a = world.device("a", true);
-    world.sign_in(&a, EMAIL).await;
     for id in 0..1200 {
         note(&a, &format!("{id:04}"), id);
     }
@@ -113,7 +111,7 @@ async fn a_new_device_gets_everything_after_the_approval() {
 
 #[tokio::test]
 async fn edits_go_in_both_directions_and_the_last_one_wins() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     note(&a, "from a", 1);
     note(&b, "from b", 1);
@@ -132,7 +130,7 @@ async fn edits_go_in_both_directions_and_the_last_one_wins() {
 
 #[tokio::test]
 async fn a_write_arrives_without_a_command() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     note(&a, "1", 1);
     until("the write", || b.notes() == ["1"]).await;
@@ -142,7 +140,7 @@ async fn a_write_arrives_without_a_command() {
 
 #[tokio::test]
 async fn edits_without_a_connection_merge_later() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, mut b) = pair(&world).await;
     note(&a, "same", "old");
     sync(&a).await;
@@ -156,8 +154,6 @@ async fn edits_without_a_connection_merge_later() {
     .await;
     assert_eq!(sync(&a).await["status"], "offline");
 
-    // The phone starts without the account server. The last list is enough.
-    world.stop_server().await;
     world.restart(&mut b).await;
     note(&b, "same", "b");
     note(&b, "b", 1);
@@ -168,7 +164,7 @@ async fn edits_without_a_connection_merge_later() {
 
 #[tokio::test]
 async fn three_devices_agree_when_two_of_them_never_meet() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let mut c = world.device("c", true);
     world.join(&c, &a).await;
@@ -186,12 +182,12 @@ async fn three_devices_agree_when_two_of_them_never_meet() {
 
 #[tokio::test]
 async fn a_device_with_a_lost_database_gets_everything_again() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, mut b) = pair(&world).await;
     note(&a, "from a", 1);
     note(&b, "from b", 1);
     sync(&a).await;
-    let directory = b.app.account_directory().unwrap();
+    let directory = b.app.library_directory().unwrap();
     b.app.close().await;
     // The app makes no database at the start, so a restore puts an empty one there.
     for name in ["paige.db", "paige.db-wal", "paige.db-shm"] {
@@ -199,13 +195,15 @@ async fn a_device_with_a_lost_database_gets_everything_again() {
     }
     drop(crate::Store::open(&directory.join("paige.db"), "x").unwrap());
     world.restart(&mut b).await;
+    // The list of the devices was in the database.
+    world.join(&b, &a).await;
     note(&b, "new", 1);
     until("the records", || b.notes().len() == 3 && a.notes().len() == 3).await;
 }
 
 #[tokio::test]
 async fn an_unknown_key_gets_nothing() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, _b) = pair(&world).await;
     note(&a, "secret", 1);
     let stranger = Fake::with_key(&world, iroh::SecretKey::generate()).await;
@@ -214,34 +212,40 @@ async fn an_unknown_key_gets_nothing() {
     let result = ask(&connection, &request, REPLY_LIMIT).await;
     assert_eq!(result.unwrap_err().code, "deviceOffline");
     let reason = connection.closed().await.to_string();
-    assert!(reason.contains("not approved"), "{reason}");
+    assert!(reason.contains("unknown"), "{reason}");
 }
 
+/// The clock of a device was ahead for some time. Its records are good again when both devices have the same time.
 #[tokio::test]
-async fn a_pending_device_gets_nothing() {
-    let world = World::new().await;
-    let (a, b) = (world.device("a", true), world.device("b", false));
-    world.sign_in(&a, EMAIL).await;
-    note(&a, "secret", 1);
-    world.sign_in(&b, EMAIL).await;
-    assert_eq!(sync(&b).await["status"], "pending");
-    // The key is correct, but the approval is missing.
-    let fake = Fake::new(&world, &b).await;
-    let connection = fake.connect(&a).await;
-    assert!(ask(&connection, &Request::Status, REPLY_LIMIT).await.is_err());
+async fn records_from_a_wrong_clock_get_a_new_time() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let clock = format!("{:013}-000000-b", now_ms() + 3_600_000);
+    b.app
+        .store()
+        .unwrap()
+        .put_with_clock("note", "1", &json!(1), &clock)
+        .unwrap();
+    sync(&b).await;
+    until("the record", || {
+        // The other device says that the time is wrong only when it reads the record.
+        a.notes() == ["1"]
+    })
+    .await;
+    assert_eq!(sync(&b).await["status"], "idle");
 }
 
 #[tokio::test]
 async fn a_removed_device_loses_the_connection_at_once() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let id = b.id();
     let fake = Fake::new(&world, &b).await;
     let connection = fake.connect(&a).await;
     let (reply, _) = ask(&connection, &Request::Status, REPLY_LIMIT).await.unwrap();
-    assert!(matches!(reply, Reply::Status { answers: false }));
+    assert!(matches!(reply, Reply::Status { answers: false, .. }));
 
-    a.call("account.removeDevice", json!({ "deviceId": id })).await.unwrap();
+    a.call("devices.remove", json!({ "deviceId": id })).await.unwrap();
     timeout(REPLY_LIMIT, connection.closed())
         .await
         .expect("the connection closes");
@@ -251,7 +255,7 @@ async fn a_removed_device_loses_the_connection_at_once() {
 
 #[tokio::test]
 async fn refuses_messages_of_another_version() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let fake = Fake::new(&world, &b).await;
 
@@ -276,7 +280,7 @@ async fn refuses_messages_of_another_version() {
 
 #[tokio::test]
 async fn wrong_messages_do_not_stop_a_device() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let fake = Fake::new(&world, &b).await;
     let connection = fake.connect(&a).await;
@@ -299,7 +303,7 @@ async fn wrong_messages_do_not_stop_a_device() {
 
 #[tokio::test]
 async fn a_record_from_the_future_is_an_error_that_the_user_can_see() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let fake = Fake::new(&world, &b).await;
     let connection = fake.connect(&a).await;
@@ -335,7 +339,7 @@ async fn a_record_from_the_future_is_an_error_that_the_user_can_see() {
 
 #[tokio::test]
 async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let bytes: Vec<u8> = (0..1_000_000).map(|index| (index % 253) as u8).collect();
     let file: String = Sha256::digest(&bytes)
@@ -424,9 +428,8 @@ async fn a_book_continues_after_a_break_and_a_wrong_file_is_refused() {
 
 #[tokio::test]
 async fn only_old_downloads_are_removed() {
-    let world = World::new().await;
+    let world = World::new();
     let a = world.device("a", true);
-    world.sign_in(&a, EMAIL).await;
     let (file, _) = add_book(&a, 10);
     let path = file_path(&a.app, &file).unwrap();
     // The library writes a new file under this name first.
@@ -455,12 +458,14 @@ fn use_packs(device: &Device) {
 
 #[tokio::test]
 async fn a_default_book_stays_one_book_and_a_decision_of_the_user_wins() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = (world.device("a", true), world.device("b", false));
     use_packs(&a);
     use_packs(&b);
-    world.sign_in(&a, EMAIL).await;
-    world.sign_in(&b, EMAIL).await;
+    for device in [&a, &b] {
+        // The first command starts the work.
+        device.call("devices.state", json!({})).await.unwrap();
+    }
     until("the books of the packs", || {
         shelf(&a).len() > 1 && shelf(&a) == shelf(&b)
     })
@@ -476,8 +481,7 @@ async fn a_default_book_stays_one_book_and_a_decision_of_the_user_wins() {
     let expected = shelf(&a);
     assert!(expected.len() == books.len() - 1 && expected.contains(&"My title".into()));
 
-    let args = json!({ "deviceId": b.id() });
-    a.call("account.approve", args).await.unwrap();
+    world.join(&b, &a).await;
     until("the decisions on the second device", || shelf(&b) == expected).await;
     // The file goes after the record.
     until("the removal of the file", || content(&b, &deleted.1.file).is_none()).await;
@@ -498,7 +502,7 @@ async fn a_default_book_stays_one_book_and_a_decision_of_the_user_wins() {
 
 #[tokio::test]
 async fn a_deleted_book_leaves_no_files() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let (file, _) = add_book(&a, 50_000);
     until("the book", || content(&b, &file).is_some()).await;
@@ -548,7 +552,7 @@ fn prompt() -> Prompt {
 
 #[tokio::test]
 async fn a_computer_answers_the_question_of_a_phone() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let (send, _pieces) = mpsc::channel(10);
     assert_eq!(computer_online(&b.app).await, Computer::NoSource("a".into()));
@@ -575,7 +579,7 @@ async fn a_computer_answers_the_question_of_a_phone() {
 
 #[tokio::test]
 async fn a_phone_chooses_only_what_the_computer_offers() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     // The programs of the developer must not run.
     a.app.use_stand_ins(crate::StandIns {
@@ -622,7 +626,7 @@ async fn a_phone_chooses_only_what_the_computer_offers() {
 
 #[tokio::test]
 async fn a_stopped_question_stops_the_model() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let gone = give_source(&a, Arc::new(Notify::new())).await;
     let (send, mut pieces) = mpsc::channel(10);
@@ -635,7 +639,7 @@ async fn a_stopped_question_stops_the_model() {
 
 #[tokio::test]
 async fn a_phone_does_not_answer_and_a_computer_that_goes_away_is_an_error() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     give_source(&a, Arc::new(Notify::new())).await;
     let connection = engine(&a.app).unwrap().all()[0].live().unwrap();
@@ -655,18 +659,18 @@ async fn a_phone_does_not_answer_and_a_computer_that_goes_away_is_an_error() {
 
 #[tokio::test]
 async fn a_removed_device_loses_all_its_connections() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let id = b.id();
     let fake = Fake::new(&world, &b).await;
     let records = Request::Records { after: None };
-    // The key is still approved, so the computer takes both connections.
+    // The key is still in the list, so the computer takes both connections.
     let first = fake.connect(&a).await;
     ask(&first, &records, REPLY_LIMIT).await.unwrap();
     let second = fake.connect(&a).await;
     ask(&second, &records, REPLY_LIMIT).await.unwrap();
 
-    a.call("account.removeDevice", json!({ "deviceId": id })).await.unwrap();
+    a.call("devices.remove", json!({ "deviceId": id })).await.unwrap();
     until("the end of the second connection", || second.close_reason().is_some()).await;
     note(&a, "secret", "written after the removal");
     for connection in [&second, &first] {
@@ -682,7 +686,7 @@ async fn a_removed_device_loses_all_its_connections() {
 /// newest one counts.
 #[tokio::test]
 async fn an_older_connection_does_not_replace_a_closed_one() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let id = b.id();
     let fake = Fake::new(&world, &b).await;
@@ -699,7 +703,7 @@ async fn an_older_connection_does_not_replace_a_closed_one() {
 
 #[tokio::test]
 async fn a_book_record_with_a_wrong_id_does_not_download_the_file_again_and_again() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let (file, _) = add_book(&a, 100_000);
     a.app.delete("book", &file[..32]).unwrap();
@@ -740,7 +744,7 @@ async fn soon(what: &str, seconds: u64, check: impl Fn() -> bool) {
 
 #[tokio::test]
 async fn a_failed_exchange_runs_again_while_the_device_is_there() {
-    let world = World::new().await;
+    let world = World::new();
     let (mut a, b) = pair(&world).await;
     let id = a.id();
     let fake = Fake::new(&world, &a).await;
@@ -760,7 +764,7 @@ async fn a_failed_exchange_runs_again_while_the_device_is_there() {
 
 #[tokio::test]
 async fn a_start_does_not_need_the_first_try() {
-    let world = World::new().await;
+    let world = World::new();
     let (mut a, b) = pair(&world).await;
     let id = a.id();
     a.app.close().await;
@@ -783,7 +787,7 @@ async fn a_start_does_not_need_the_first_try() {
 
 #[tokio::test]
 async fn a_new_connection_ends_the_wait_for_the_old_one() {
-    let world = World::new().await;
+    let world = World::new();
     let (mut a, b) = pair(&world).await;
     let id = a.id();
     // This connection stays open, but nobody answers. The app of the computer stopped without a goodbye.
@@ -803,7 +807,7 @@ async fn a_new_connection_ends_the_wait_for_the_old_one() {
 
 #[tokio::test]
 async fn the_state_follows_the_connection() {
-    let world = World::new().await;
+    let world = World::new();
     let (mut a, b) = pair(&world).await;
     let id = a.id();
     soon("the first sync", 5, || state(&b.app).status == Status::Idle).await;
@@ -821,7 +825,7 @@ async fn the_state_follows_the_connection() {
 
 #[tokio::test]
 async fn many_questions_wait_only_once_for_a_silent_computer() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let id = a.id();
     let fake = Fake::new(&world, &a).await;
@@ -841,7 +845,7 @@ async fn many_questions_wait_only_once_for_a_silent_computer() {
 
 #[tokio::test]
 async fn a_device_that_is_refused_does_not_connect_again_and_again() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     // The computer does not know the phone any more, and the phone did not hear about it.
     engine(&a.app).unwrap().use_devices(Vec::new(), &a.id());
@@ -859,7 +863,7 @@ async fn a_device_that_is_refused_does_not_connect_again_and_again() {
 /// The interface asks for the way of a question again at each `sync.changed`, while the panel for questions is open.
 #[tokio::test]
 async fn a_computer_with_a_wrong_clock_does_not_start_an_endless_loop() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let id = a.id();
     let fake = Fake::new(&world, &a).await;
@@ -887,7 +891,10 @@ async fn a_computer_with_a_wrong_clock_does_not_start_an_endless_loop() {
                         },
                     }
                 }
-                Request::Status => Reply::Status { answers: true },
+                Request::Status => Reply::Status {
+                    answers: true,
+                    time: None,
+                },
                 _ => Reply::Done { name: String::new() },
             };
             write(&mut send, &reply).await.unwrap();
@@ -929,7 +936,10 @@ fn answer_late(connection: &Connection, delay: Duration) {
                             },
                         }
                     }
-                    Request::Status => Reply::Status { answers: false },
+                    Request::Status => Reply::Status {
+                        answers: false,
+                        time: None,
+                    },
                     _ => Reply::Done { name: String::new() },
                 };
                 let _ = write(&mut send, &reply).await;
@@ -940,7 +950,7 @@ fn answer_late(connection: &Connection, delay: Duration) {
 
 #[tokio::test]
 async fn a_late_answer_does_not_stop_a_download() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let (file, bytes) = add_book(&a, 7_000_000);
     let fake = Fake::new(&world, &b).await;
@@ -962,7 +972,7 @@ async fn a_late_answer_does_not_stop_a_download() {
 
 #[tokio::test]
 async fn a_silent_device_loses_its_connection_without_a_download() {
-    let world = World::new().await;
+    let world = World::new();
     let (a, b) = pair(&world).await;
     let fake = Fake::new(&world, &b).await;
     let connection = fake.connect(&a).await;

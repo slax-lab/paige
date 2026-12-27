@@ -21,7 +21,7 @@ impl Error {
         }
     }
 
-    /// An error that the account server or another device sent. The text of the other side does not go into a log.
+    /// An error that another device sent. The text of the other side does not go into a log.
     pub fn remote(code: &str) -> Self {
         Self::new(keep(code), "the other side reported this error")
     }

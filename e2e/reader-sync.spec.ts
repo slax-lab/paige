@@ -1,12 +1,12 @@
 import type { Page } from "@playwright/test";
-import { type AccountServer, eventually, expect, pair, signIn, test } from "./accounts";
+import { eventually, expect, pair, test } from "./devices";
 import type { Device } from "./device";
 import { epub, importBook } from "./epub";
 import { onePage, select } from "./select";
 
-test("an open book goes to the newer place of another device until the user moves", async ({ page, device, server }) => {
+test("an open book goes to the newer place of another device until the user moves", async ({ page, device }) => {
   await onePage(page);
-  const { computer, phone } = await pair(device, server);
+  const { computer, phone } = await pair(device);
   const body = Array.from({ length: 200 }, (_, index) => `<p>第${index}段。今天晚上，很好的月光。</p>`).join("");
   const id = await importBook(computer, epub({ title: "位置", chapters: { "a.xhtml": { title: "一", body } } }));
   await eventually(async () => (await phone.call<{ ready: boolean }[]>("library.list"))[0]?.ready).toBe(true);
@@ -40,51 +40,14 @@ test("an open book goes to the newer place of another device until the user move
   await expect(percent).toHaveText(here ?? "");
 });
 
-test("an unsaved note stays with its account", async ({ page, device, server }) => {
-  const one = await device();
-  // Two users have the same file, for example a book of the app.
-  const book = epub({ title: "同一本书", chapters: { "a.xhtml": { title: "一", body: "<p>今天晚上，很好的月光。</p>" } } });
-  await page.goto(one.url);
-  const open = async (email: string) => {
-    await signIn(one, server, email);
-    const id = await importBook(one, book);
-    await page.getByText("同一本书").first().click();
-    await expect(page.locator(".reader-foot")).toContainText("%");
-    return id;
-  };
-  const offer = page.getByRole("button", { name: "继续写批注" });
-  const field = page.locator(".reader-note-editor textarea");
-  const bookId = await open("first@example.com");
-  await select(page, "很好的月光");
-  await page.getByRole("button", { name: "写批注" }).click();
-  await field.pressSequentially("我的私人批注");
-  // The app stores the text while the user writes. No user signs out before the last letter is stored.
-  await expect.poll(async () => (await one.call<{ note: string }[]>("notes.drafts", { bookId })).map(({ note }) => note)).toEqual(["我的私人批注"]);
-  // The save starts after the account is closed, so it fails.
-  await one.call("account.signOut");
-  await expect(page.locator(".account-page")).toBeVisible();
-
-  const id = await open("second@example.com");
-  await page.waitForTimeout(500);
-  await expect(offer).toHaveCount(0);
-  expect(await one.call("notes.drafts", { bookId: id })).toEqual([]);
-  expect(await one.call("notes.list", {})).toEqual({ highlights: [], bookmarks: [] });
-
-  await one.call("account.signOut");
-  await expect(page.locator(".account-page")).toBeVisible();
-  await open("first@example.com");
-  await offer.click();
-  await expect(field).toHaveValue("我的私人批注");
-});
-
 const paragraphs = Array.from({ length: 300 }, (_, index) => `<p>第${index}段。今天晚上，很好的月光。</p>`).join("");
 const chapters = Object.fromEntries(
   ["第一章", "第二章", "第三章"].map((title, index) => [`${index}.xhtml`, { title, body: `<h1>${title}</h1>${paragraphs}` }]),
 );
 
 /** One book is open on the phone. The computer reads the same book. */
-async function readOnTwo(page: Page, device: (options?: { phone?: boolean }) => Promise<Device>, server: AccountServer) {
-  const { computer, phone } = await pair(device, server);
+async function readOnTwo(page: Page, device: (options?: { phone?: boolean }) => Promise<Device>) {
+  const { computer, phone } = await pair(device);
   const id = await importBook(computer, epub({ title: "两处读", chapters }));
   await eventually(async () => (await phone.call<{ ready: boolean }[]>("library.list"))[0]?.ready).toBe(true);
   await page.goto(phone.url);
@@ -103,8 +66,8 @@ async function readOnTwo(page: Page, device: (options?: { phone?: boolean }) => 
   };
 }
 
-test("after a movement, one tap goes to the newer place of another device", async ({ page, device, server }) => {
-  const { computer, phone, foot, head, offer, read, saved } = await readOnTwo(page, device, server);
+test("after a movement, one tap goes to the newer place of another device", async ({ page, device }) => {
+  const { computer, phone, foot, head, offer, read, saved } = await readOnTwo(page, device);
   await page.keyboard.press("PageDown");
   await expect(foot).toContainText("第 2 /");
   await eventually(async () => (await saved(computer))?.start).toBeGreaterThan(0);
@@ -130,8 +93,8 @@ test("after a movement, one tap goes to the newer place of another device", asyn
   await expect(offer).toHaveCount(0);
 });
 
-test("the offer of another device goes away after 5 pages", async ({ page, device, server }) => {
-  const { phone, foot, offer, read, saved } = await readOnTwo(page, device, server);
+test("the offer of another device goes away after 5 pages", async ({ page, device }) => {
+  const { phone, foot, offer, read, saved } = await readOnTwo(page, device);
   await page.keyboard.press("PageDown");
   await expect(foot).toContainText("第 2 /");
   // The place of the computer must be the newer one.
@@ -149,8 +112,8 @@ test("the offer of another device goes away after 5 pages", async ({ page, devic
   await expect(offer).toHaveCount(0);
 });
 
-test("a newer place does not move the page under a menu", async ({ page, device, server }) => {
-  const { phone, foot, offer, read, saved } = await readOnTwo(page, device, server);
+test("a newer place does not move the page under a menu", async ({ page, device }) => {
+  const { phone, foot, offer, read, saved } = await readOnTwo(page, device);
   await select(page, "很好的月光");
   const menu = page.getByRole("button", { name: "写批注" });
   await menu.click();
@@ -168,8 +131,8 @@ test("a newer place does not move the page under a menu", async ({ page, device,
   await expect(page.locator(".reader-head")).toHaveText("第二章");
 });
 
-test("reading another book on another device brings no offer", async ({ page, device, server }) => {
-  const { computer, phone, foot, offer } = await readOnTwo(page, device, server);
+test("reading another book on another device brings no offer", async ({ page, device }) => {
+  const { computer, phone, foot, offer } = await readOnTwo(page, device);
   const other = await importBook(computer, epub({ title: "另一本书", chapters }));
   await page.keyboard.press("PageDown");
   await expect(foot).toContainText("第 2 /");

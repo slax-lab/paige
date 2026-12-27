@@ -1,0 +1,153 @@
+const zh = {
+  wait: "请稍候…",
+  cancel: "取消",
+  retry: "重试",
+  loading: "正在加载…",
+
+  devices: "我的设备",
+  aloneText: "把手机和电脑连起来，书、进度和笔记就会互相同步，手机也能用电脑上的 AI 提问。不用注册。",
+  removedNote: "这台设备已被你的另一台设备移除。书和笔记还在这里，只是不再同步。",
+  connect: "连接设备",
+  connectText: "在另一台设备上打开小舒，进入“设置”，点“连接设备”。然后在任意一台上，输入另一台显示的配对码。",
+  ownCode: "这台设备的配对码",
+  ownCodeNote: "5 分钟内有效，只能用一次。",
+  newCode: "换一个配对码",
+  otherCode: "输入另一台设备的配对码",
+  connecting: "正在连接…",
+  connectNote: "只连接你自己的设备。连接后，两边的书、笔记和提问会合在一起。",
+  connectedTitle: "已连接",
+  connected: (name: string) => `已和“${name}”连接，正在同步书和笔记。`,
+  done: "完成",
+  leave: "断开这台设备",
+  leaveTitle: "断开这台设备？",
+  leaveAction: "断开",
+  leaveText: "这台设备不再和其他设备同步。书和笔记会留在这里。以后可以用新的配对码再连接。",
+
+  sync: "同步",
+  syncStates: {
+    idle: "已同步。",
+    never: "还没有同步过。",
+    syncing: "正在同步…",
+    offline: "其他设备现在不在线。它们打开小舒后会自动同步。",
+    failed: "上次同步没有完成。小舒会自动再试。",
+  },
+  lastSync: (time: string) => `上次同步：${time}`,
+  syncNote: "你的设备直接互相同步，内容全程加密。没有服务器保存你的书和笔记。",
+  booksMissing: "笔记和进度已同步，还有书没有传到这台设备。",
+  booksHere: (here: number, total: number) => `${total} 本书中，${here} 本已在这台设备上。`,
+  bookFrom: (name: string, done: string, size: string, speed: string) => `正在从“${name}”下载一本书：${done} / ${size}，每秒 ${speed}。`,
+  bookPaused: (name: string, done: string, size: string) => `从“${name}”下载一本书时中断：${done} / ${size}。连接恢复后会自动继续。`,
+  syncNow: "现在同步",
+  justNow: "刚刚",
+
+  computer: "电脑",
+  phone: "手机或平板",
+  thisDevice: "这台设备",
+  online: "在线",
+  notOnline: "不在线",
+  lastSeen: (time: string) => `上次在线：${time}`,
+  remove: "移除",
+  removeName: (name: string) => `移除“${name}”`,
+  removeTitle: (name: string) => `移除“${name}”？`,
+  removeText: "它不能再和你的设备同步。已经保存在它上面的内容不会从远处删除。现在关着的设备，会在下次联网时知道这件事。",
+
+  errors: {
+    wrongCode: "配对码不对。请检查这 8 位数字。",
+    noDevice: "没有找到显示这个配对码的设备。请检查数字和网络，或者在那台设备上换一个配对码。",
+    codeEnded: "这个配对码已经失效。",
+    sameDevice: "这是这台设备自己的配对码。请输入另一台设备显示的配对码。",
+    otherRemoved: "那台设备以前被移除过。请先在那台设备上断开连接，再重新配对。",
+    deviceOffline: "连接中断了。请换一个配对码再试。",
+    network: "没有连上网络。请检查网络后再试。",
+    keyStore: "系统的钥匙串没有打开。请解锁后再试。",
+    storage: "这台设备不能保存数据。请检查剩余空间。",
+    notFound: "这台设备已经不在列表里。",
+    clockAhead: "有一台设备的时间不对。请在系统设置里打开自动设置时间。",
+    deviceVersion: "有一台设备上的小舒版本不同。请把所有设备更新到最新版。",
+    badBook: "有一本书的文件没有完整传过来。小舒会再试。",
+  } as Record<string, string>,
+  unknownError: "没有成功，请再试一次。",
+};
+
+export type DeviceText = typeof zh;
+
+const en: DeviceText = {
+  wait: "Please wait…",
+  cancel: "Cancel",
+  retry: "Try again",
+  loading: "Loading…",
+
+  devices: "My devices",
+  aloneText:
+    "Connect your phone and your computer to sync books, reading places and notes. Your phone can then also ask the AI on your computer. You do not need an account.",
+  removedNote: "Another device of yours removed this one. Your books and notes are still here, but they do not sync any more.",
+  connect: "Connect a device",
+  connectText:
+    "Open Paige on your other device, go to “Settings” and select “Connect a device”. Then, on one of the two, type the code that the other one shows.",
+  ownCode: "The code of this device",
+  ownCodeNote: "Good for 5 minutes and for one device.",
+  newCode: "Get a new code",
+  otherCode: "Type the code of the other device",
+  connecting: "Connecting…",
+  connectNote: "Connect only your own devices. The books, notes and questions of both come together.",
+  connectedTitle: "Connected",
+  connected: (name) => `This device is connected to “${name}”. Your books and notes sync now.`,
+  done: "Done",
+  leave: "Disconnect this device",
+  leaveTitle: "Disconnect this device?",
+  leaveAction: "Disconnect",
+  leaveText: "This device does not sync with your other devices any more. Your books and notes stay here. You can connect it again with a new code.",
+
+  sync: "Sync",
+  syncStates: {
+    idle: "Everything is in sync.",
+    never: "No sync yet.",
+    syncing: "Syncing…",
+    offline: "Your other devices are not online. Sync starts by itself when they open Paige.",
+    failed: "The last sync did not finish. Paige tries again by itself.",
+  },
+  lastSync: (time) => `Last sync: ${time}`,
+  syncNote: "Your devices sync directly with each other, and everything is encrypted. No server keeps your books or notes.",
+  booksMissing: "Your notes and reading places are in sync. Some books are not on this device yet.",
+  booksHere: (here, total) => `${here} of ${total} books are on this device.`,
+  bookFrom: (name, done, size, speed) => `Downloading a book from “${name}”: ${done} of ${size}, ${speed} per second.`,
+  bookPaused: (name, done, size) =>
+    `The download of a book from “${name}” stopped at ${done} of ${size}. It continues when the connection is back.`,
+  syncNow: "Sync now",
+  justNow: "just now",
+
+  computer: "Computer",
+  phone: "Phone or tablet",
+  thisDevice: "This device",
+  online: "Online",
+  notOnline: "Not online",
+  lastSeen: (time) => `Last online: ${time}`,
+  remove: "Remove",
+  removeName: (name) => `Remove “${name}”`,
+  removeTitle: (name) => `Remove “${name}”?`,
+  removeText:
+    "It cannot sync with your devices any more. The content that is already on it is not deleted from here. A device that is off now hears about this when it is online again.",
+
+  errors: {
+    wrongCode: "This code is not correct. Check the 8 digits.",
+    noDevice: "No device with this code was found. Check the digits and the network, or get a new code on that device.",
+    codeEnded: "This code is no longer good.",
+    sameDevice: "This is the code of this device. Type the code that the other device shows.",
+    otherRemoved: "That device was removed before. Disconnect it there first, then connect it again.",
+    deviceOffline: "The connection stopped. Get a new code and try again.",
+    network: "There is no connection. Check your network and try again.",
+    keyStore: "The key store of the system is locked. Unlock it and try again.",
+    storage: "This device cannot save data. Check the free space.",
+    notFound: "This device is no longer in the list.",
+    clockAhead: "The clock of one device is wrong. Set the time automatically in its system settings.",
+    deviceVersion: "One device has another version of Paige. Update Paige on all devices.",
+    badBook: "The file of one book did not arrive completely. Paige tries again.",
+  },
+  unknownError: "That did not work. Try again.",
+};
+
+export const texts = { zh, en };
+
+export function errorText(text: DeviceText, error: unknown): string {
+  return text.errors[(error as { code?: string } | undefined)?.code ?? ""] ?? text.unknownError;
+}

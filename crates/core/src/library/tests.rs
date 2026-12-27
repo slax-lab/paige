@@ -1,6 +1,6 @@
 use super::*;
 use crate::Config;
-use crate::account::open_for_test;
+use crate::devices::open_for_test;
 
 struct Shelf {
     app: App,
@@ -11,7 +11,6 @@ fn shelf() -> Shelf {
     let dir = tempfile::tempdir().unwrap();
     let app = App::new(Config {
         data: dir.path().into(),
-        server: String::new(),
         device_name: "Test".into(),
         computer: true,
         key_store: false,
@@ -57,7 +56,7 @@ impl Shelf {
     }
 
     fn files(&self) -> usize {
-        std::fs::read_dir(self.app.account_directory().unwrap().join("books"))
+        std::fs::read_dir(self.app.library_directory().unwrap().join("books"))
             .unwrap()
             .count()
     }
