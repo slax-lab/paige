@@ -62,8 +62,8 @@
 
 2026-12-27 在 macOS 上运行：
 
-- 界面测试 407 项通过，30 项跳过，1 项失败，包括 Chromium 桌面版和 WebKit 手机版。失败的是手机版的 `e2e/app.spec.ts`“the back button of Android goes from the notes…”。没有这次改动的 `main` 上，它同样失败，3 次都失败。
-- Rust 测试、`clippy`、格式检查、`npm run build` 和 `npm run check:docs` 通过。单元测试 99 项通过。
+- 合并 `main`（baebf70）后，界面测试 419 项通过，31 项跳过，0 项失败，包括 Chromium 桌面版和 WebKit 手机版。
+- Rust 测试、`clippy`、格式检查、`npm run build` 和 `npm run check:docs` 通过。单元测试 101 项通过。
 - 用截图检查了 393 像素宽的浅色和墨水屏、320 像素宽的浅色和桌面宽的深色。检查发现星期标签错行、选中框被裁掉，已经修复。
 
 ## 限制
