@@ -77,6 +77,8 @@ test("the ink of two signs never overlaps, in each font", async ({ page, device 
     await page.getByText(title).first().click();
     await expect(page.locator(".reader-foot")).toContainText("%");
     await page.addStyleTag({ content: ".book-text { color: transparent !important } ::highlight(seen) { color: #000 }" });
+    // WebKit draws no highlight in text that a finger selects without the system.
+    await page.locator(".reader-host").evaluate((host) => host.removeAttribute("data-touch"));
     const last = await page.locator(".book-body p").last().boundingBox();
     expect((last?.y ?? 0) + (last?.height ?? 800)).toBeLessThan(800);
     const [first, second] = [await ink(page, 0), await ink(page, 1)];

@@ -13,6 +13,8 @@
   --shell: #a9652a;
   --shell-soft: #f3e6d8;
   --danger: #a8392c;
+  /* The line under highlighted text. */
+  --mark: #e8562a;
   --shadow: 0 1px 2px rgb(31 39 32 / 6%), 0 8px 24px rgb(31 39 32 / 10%);
 
   --sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
@@ -52,6 +54,7 @@
   --shell: #dc9e62;
   --shell-soft: #3a2b1d;
   --danger: #ec8d80;
+  --mark: #f27a50;
   --shadow: 0 8px 24px rgb(0 0 0 / 40%);
 }
 
@@ -68,6 +71,7 @@
   --shell: #000;
   --shell-soft: #fff;
   --danger: #000;
+  --mark: #000;
   --shadow: none;
   --border: 2px;
   --motion: 0s;

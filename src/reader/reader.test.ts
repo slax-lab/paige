@@ -7,6 +7,7 @@ import { singleWord } from "./popups";
 import { ChapterEnds, ReadingTime } from "./progress";
 import { readSettings } from "./settings";
 import { locate, TextMap } from "./textMap";
+import { nearLine, offsetAt, settled, wordAt } from "./touchSelection";
 import { isHanText, typeset } from "./typeset";
 
 function element(html: string): HTMLElement {
@@ -40,6 +41,47 @@ test("only one English word goes to the dictionary", () => {
     "don't",
   ]);
   for (const text of ["two words", "one—two", "月光", "月light", "1st", "café", "...", ""]) expect(singleWord(text), text).toBeUndefined();
+});
+
+test("a finger finds the nearest place between two letters", () => {
+  // Two lines: "abcd", and "ef" with empty space after it.
+  const text = "abcdef";
+  const letters = [...text].map((_, index) => {
+    const left = (index % 4) * 10;
+    const top = index < 4 ? 0 : 30;
+    return { start: index, end: index + 1, left, right: left + 10, top, bottom: top + 20 };
+  });
+  const at = (x: number, y: number) => offsetAt(letters, text, x, y);
+  expect([at(-50, 10), at(14, 10), at(16, 10), at(900, 10)]).toEqual([0, 1, 2, 4]);
+  // A finger next to the short line stays on it, and above and below the text the nearest line counts.
+  expect([at(39, 31), at(12, 24), at(12, 26), at(900, 900)]).toEqual([6, 1, 5, 6]);
+  expect(offsetAt([], "", 1, 1)).toBeUndefined();
+});
+
+test("a finger that drifts stays on its line, and a clear movement leaves it", () => {
+  const letter = (start: number, top: number) => ({ start, end: start + 1, left: 0, right: 10, top, bottom: top + 20 });
+  const letters = [letter(0, 0), letter(1, 30), letter(2, 60)];
+  const lines = (y: number) => nearLine(letters, { top: 30, bottom: 50 }, y).length;
+  expect([lines(40), lines(21), lines(59), lines(19), lines(61)]).toEqual([1, 1, 1, 3, 3]);
+});
+
+test("the small movement of a finger that lifts does not change the selection", () => {
+  const sample = (time: number, x: number, end: number) => ({ time, x, y: 0, start: 0, end });
+  // The finger rests, then it rolls 5 pixels.
+  expect(settled([sample(0, 0, 1), sample(100, 50, 6), sample(290, 55, 7)], 300)?.end).toBe(6);
+  // A fast movement counts to its end.
+  expect(settled([sample(0, 0, 1), sample(100, 50, 6), sample(290, 90, 11)], 300)?.end).toBe(11);
+  // A finger that goes away and comes back also moved.
+  expect(settled([sample(200, 50, 6), sample(240, 120, 14), sample(290, 55, 7)], 300)?.end).toBe(7);
+  expect(settled([sample(290, 5, 2)], 300)?.end).toBe(2);
+  expect(settled([], 300)).toBeUndefined();
+});
+
+test("a long press selects a word", () => {
+  const word = (text: string, offset: number) => text.slice(...(Object.values(wordAt(text, offset)) as [number, number]));
+  expect(word("She said doubtfully that", 12)).toBe("doubtfully");
+  expect(word("今天晚上，很好的月光。", 8)).toBe("月光");
+  expect(word(`${"a ".repeat(500)}pigeon`, 1003)).toBe("pigeon");
 });
 
 test("a range ends in the paragraph of its last character", () => {

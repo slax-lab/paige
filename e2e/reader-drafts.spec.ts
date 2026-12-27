@@ -57,7 +57,7 @@ test("the user sees both texts when the note changed after the unsaved text", as
   const { offer, field, save, notes } = await start(page, await device({ signedIn: true }), "已保存");
   // This arrives while the button is visible, as from another device.
   await save("另一台设备写的", "pink");
-  await expect(page.locator('.reader-mark[data-style="pink"]').first()).toBeVisible();
+  await expect(page.locator('.reader-mark[data-style="line"]').first()).toBeVisible();
   await offer.click();
   await expect(field).toHaveValue("另一台设备写的\n\n旧的草稿");
   await page.keyboard.press("Escape");

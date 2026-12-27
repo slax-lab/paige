@@ -117,7 +117,7 @@ export function NotesPanel(props: {
             <span className="muted small">{props.titleOf(item.place)}</span>
             {item.kind === "highlight" ? (
               <>
-                <span className="reader-quote" data-style={item.color}>
+                <span className="reader-quote">
                   {item.place.quote}
                 </span>
                 {item.note && <span className="reader-note-body">{item.note}</span>}

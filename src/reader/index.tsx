@@ -1,6 +1,6 @@
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { BookDetail, Highlight, HighlightColor, NoteDraft, Place, TocItem, UnitContent } from "../commands";
+import type { BookDetail, Highlight, NoteDraft, Place, TocItem, UnitContent } from "../commands";
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
 import { reportError } from "../log/report";
 import { closeTopDialog } from "../ui/Dialog";
@@ -23,26 +23,31 @@ import {
   type SearchState,
   UNDO_TIME,
 } from "./panels";
-import { type Anchor, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu, singleWord } from "./popups";
+import { type Anchor, anchorAt, ExternalLink, Footnote, ImageZoom, NoteEditor, SelectionMenu, singleWord } from "./popups";
 import { ChapterEnds, samePlace, useSavePlace } from "./progress";
 import "./reader.css";
 import { changeSettings, useSettings } from "./settings";
 import { texts } from "./text";
+import { watchTouch } from "./touchSelection";
 import { openTranslation, TranslationPanel } from "./translation";
 import type { Mark } from "./view";
 
 type PanelName = "contents" | "notes" | "chapter" | "ask" | "search" | "layout" | "translation";
 
 type Popup =
-  | { type: "selection"; place: Place; anchor: Anchor }
+  /** Without an anchor there is no menu, for example while the finger still moves. */
+  | { type: "selection"; place: Place; copy: string; anchor?: Anchor; touch: boolean }
   | { type: "highlight"; id: string; anchor: Anchor }
-  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; color?: HighlightColor; failed?: boolean }
+  | { type: "note"; place: Place; highlight?: Highlight; anchor: Anchor; draft?: string; failed?: boolean }
   | { type: "footnote"; content: HTMLElement | string; anchor: Anchor; target?: { unit: string; start: number } }
   | { type: "image"; src: string; alt: string }
   | { type: "link"; href: string };
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
+
+/** All highlights look the same. Older versions had four colors, and the data keeps the color for them. */
+const COLOR = "yellow";
 
 /** The box can still move in the direction of the wheel. */
 function canScroll(box: Element, { deltaX, deltaY }: WheelEvent): boolean {
@@ -141,7 +146,6 @@ function OpenBook(props: {
   /** The newer place of another device, and the pages that the user turned since it arrived. */
   const [elsewhere, setElsewhere] = useState<{ place: Place; progress: number; turns: number }>();
   const { returned, reading, close: closeReturn } = useReturn(detail.book.openedAt);
-  const lastColor = useRef<HighlightColor>("yellow");
   const latest = useRef({ position, popup, panel, bars, onClose });
   latest.current = { position, popup, panel, bars, onClose };
 
@@ -210,7 +214,9 @@ function OpenBook(props: {
       const short = turned && before?.pages === 1 && before.atEnd && next.index === before.index + 1;
       if (short) setPassed(detail.units[before.index]?.unit);
       else if (next.index !== before?.index || next.page > 0) setPassed(undefined);
-      setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
+      // In scroll mode, the menu of selected text moves with the text.
+      const kept = next.reason === "turn" && settings.mode === "scroll" && latest.current.popup?.type === "selection";
+      if (!kept) setPopup((old) => (old?.type === "note" || old?.type === "image" || old?.type === "link" ? old : undefined));
       const start = engine.current?.place(next.start);
       if (start && touched.current) save(start, next.progress);
     }
@@ -330,8 +336,8 @@ function OpenBook(props: {
 
   const marks = useMemo(() => {
     const all: Mark[] = [];
-    for (const { id, place, color, note } of notes.data?.highlights ?? []) {
-      all.push({ id, place, style: color, sign: note ? "note" : undefined });
+    for (const { id, place, note } of notes.data?.highlights ?? []) {
+      all.push({ id, place, style: "line", sign: note ? "note" : undefined });
     }
     for (const { id, place } of questions.data ?? []) {
       if (place) all.push({ id, place, style: "question", sign: "question" });
@@ -353,11 +359,10 @@ function OpenBook(props: {
     }
   };
 
-  const saveHighlight = (place: Place, color: HighlightColor, note: string, id?: string) => {
-    lastColor.current = color;
+  const saveHighlight = (place: Place) => {
     document.getSelection()?.removeAllRanges();
     setPopup(undefined);
-    void attempt(() => call("notes.saveHighlight", { id, bookId, place, color, note }));
+    void attempt(() => call("notes.saveHighlight", { bookId, place, color: COLOR, note: "" }));
   };
 
   const drafts = useMemo(() => new Drafts(bookId), [bookId]);
@@ -380,9 +385,9 @@ function OpenBook(props: {
   });
 
   const isAt = (draft: NoteDraft, place: Place) => samePlace(draft.place, place) && draft.place.end === place.end;
-  const draftOf = ({ place, highlight }: Popup & { type: "note" }, note: string, color: HighlightColor): NoteDraft => {
+  const draftOf = ({ place, highlight }: Popup & { type: "note" }, note: string): NoteDraft => {
     const saved = highlight && { note: highlight.note, color: highlight.color };
-    return { id: highlight?.id, place, color, note, saved };
+    return { id: highlight?.id, place, color: highlight?.color ?? COLOR, note, saved };
   };
 
   /** Opens the editor. It continues the unsaved text for this place, so no offer stays that could replace a newer note later. */
@@ -390,7 +395,7 @@ function OpenBook(props: {
     const draft = unsaved.find((item) => (highlight && item.id === highlight.id) || isAt(item, place));
     if (!draft) return setPopup({ type: "note", place, highlight, anchor });
     setUnsaved((old) => old.filter((item) => item !== draft));
-    const { note, color, saved } = draft;
+    const { note, saved } = draft;
     // The note can change after the user wrote this text, for example on another device. Then the user sees both texts.
     const newer = highlight?.note && highlight.note !== saved?.note && highlight.note !== note.trim();
     setPopup({
@@ -399,7 +404,6 @@ function OpenBook(props: {
       highlight,
       anchor,
       draft: newer ? `${highlight.note}\n\n${note}` : note,
-      color: highlight && color === saved?.color ? highlight.color : color,
     });
   };
 
@@ -415,12 +419,12 @@ function OpenBook(props: {
     const middle = { left: frame.left, right: frame.right, top: frame.top + frame.height / 2, bottom: frame.top + frame.height / 2 };
     // Another device can delete the highlight. Then the note becomes a new one.
     const highlight = highlights.find((item) => item.id === draft.id);
-    editNote(draft.place, engine.current?.boxOf(draft.place) ?? middle, highlight);
+    editNote(draft.place, engine.current?.anchorOf(draft.place) ?? anchorAt(middle), highlight);
   };
 
   /** The user must never write a note again, so an error opens the editor with the text. */
-  const saveNote = (from: Popup & { type: "note" }, note: string, color: HighlightColor) => {
-    lastColor.current = color;
+  const saveNote = (from: Popup & { type: "note" }, note: string) => {
+    const color = from.highlight?.color ?? COLOR;
     document.getSelection()?.removeAllRanges();
     const id = from.highlight?.id;
     drafts
@@ -433,9 +437,9 @@ function OpenBook(props: {
         },
         () => {
           setMessage(text.failed);
-          setPopup({ ...from, draft: note, color, failed: true });
+          setPopup({ ...from, draft: note, failed: true });
           // The user can leave the editor now, and continue later.
-          if (note.trim()) setUnsaved((old) => [...old.filter((item) => !isAt(item, from.place)), draftOf(from, note, color)]);
+          if (note.trim()) setUnsaved((old) => [...old.filter((item) => !isAt(item, from.place)), draftOf(from, note)]);
         },
       );
   };
@@ -479,7 +483,7 @@ function OpenBook(props: {
 
   const copy = (place: Place) => {
     // The quote of a long selection is shorter than the selection.
-    const chosen = popup?.type === "selection" ? document.getSelection()?.toString() : undefined;
+    const chosen = popup?.type === "selection" ? popup.copy : undefined;
     void attempt(() => navigator.clipboard.writeText(chosen || place.quote));
     document.getSelection()?.removeAllRanges();
     setPopup(undefined);
@@ -608,13 +612,14 @@ function OpenBook(props: {
   useEffect(() => {
     let timer = 0;
     const show = () => {
-      if (pressed.current) return;
+      if (pressed.current || engine.current?.selecting) return;
       const chosen = engine.current?.selection();
       if (!chosen) return;
       setBars(false);
-      setPopup({ type: "selection", place: chosen.place, anchor: chosen.rect });
+      setPopup({ type: "selection", ...chosen, anchor: engine.current?.anchorOf(chosen.place), touch: false });
     };
     const change = () => {
+      if (engine.current?.selecting) return;
       clearTimeout(timer);
       if (document.getSelection()?.isCollapsed !== false) {
         setPopup((old) => (old?.type === "selection" ? undefined : old));
@@ -654,6 +659,66 @@ function OpenBook(props: {
     };
   }, [settings.mode, detail, turn]);
 
+  // The selection of a finger. The menu waits until the finger is up.
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    const show = (anchored: boolean) => {
+      const reader = engine.current;
+      const chosen = reader?.selection();
+      if (!chosen) {
+        reader?.select();
+        return setPopup(undefined);
+      }
+      setPopup({ type: "selection", ...chosen, anchor: anchored ? reader?.anchorOf(chosen.place) : undefined, touch: true });
+    };
+    return watchTouch({
+      host: element,
+      textAt: (y) => engine.current?.textAt(y),
+      selected: () => engine.current?.selectedText(),
+      onStart: () => {
+        document.getSelection()?.removeAllRanges();
+        setBars(false);
+        show(false);
+      },
+      onEnd: () => show(true),
+    });
+  }, []);
+  const touching = popup?.type === "selection" && popup.touch;
+  useEffect(() => {
+    if (!touching) engine.current?.select();
+  }, [touching]);
+  // A handle at the start of a line is where Android starts its back gesture.
+  useEffect(() => {
+    const [first, last] = [...(host.current?.querySelectorAll(".reader-handle") ?? [])].map((handle) => {
+      const { top, bottom } = handle.getBoundingClientRect();
+      return (top + bottom) / 2;
+    });
+    window.PaigeActivity?.keepEdges?.(first ?? -1, last ?? -1);
+  }, [popup]);
+
+  // The menu follows the selected text when the text scrolls or the window changes.
+  const hasSelection = popup?.type === "selection";
+  useEffect(() => {
+    const element = host.current;
+    if (!element || !hasSelection) return;
+    let timer = 0;
+    const place = (anchored: boolean) =>
+      setPopup((old) => (old?.type === "selection" ? { ...old, anchor: anchored ? engine.current?.anchorOf(old.place) : undefined } : old));
+    const moved = () => {
+      place(false);
+      clearTimeout(timer);
+      timer = window.setTimeout(() => place(true), 150);
+    };
+    element.addEventListener("scroll", moved, { passive: true });
+    window.addEventListener("resize", moved);
+    return () => {
+      clearTimeout(timer);
+      element.removeEventListener("scroll", moved);
+      window.removeEventListener("resize", moved);
+    };
+  }, [hasSelection]);
+
   // Swipes. The listeners are not passive, because a horizontal swipe must not move the page of the browser.
   const swiped = useRef(false);
   useEffect(() => {
@@ -663,7 +728,7 @@ function OpenBook(props: {
     let moving = false;
     const down = (event: TouchEvent) => {
       const touch = event.touches[0];
-      const selecting = document.getSelection()?.isCollapsed === false;
+      const selecting = engine.current?.selecting || document.getSelection()?.isCollapsed === false;
       moving = false;
       swiped.current = false;
       start = touch && event.touches.length === 1 && !selecting
@@ -674,7 +739,7 @@ function OpenBook(props: {
       const touch = event.touches[0];
       if (!start || !touch) return;
       // A long press selects text.
-      if (document.getSelection()?.isCollapsed === false) {
+      if (engine.current?.selecting || document.getSelection()?.isCollapsed === false) {
         start = undefined;
         if (moving) engine.current?.settle();
         return;
@@ -744,7 +809,7 @@ function OpenBook(props: {
     if (!target) return;
     const goal = { unit: target, start: Number(start) };
     if (isNoteLink(link)) {
-      const anchor = link.getBoundingClientRect();
+      const anchor = anchorAt(link.getBoundingClientRect());
       const content = await loadUnit(target).then((unit) => footnote(unit, goal.start, bookId), () => undefined);
       if (content) return setPopup({ type: "footnote", content, anchor, target: goal });
     }
@@ -752,6 +817,11 @@ function OpenBook(props: {
   };
 
   const click = (event: MouseEvent<HTMLDivElement>) => {
+    // A tap next to the text of a finger closes the menu. A tap on a handle does nothing.
+    if (engine.current?.selecting) {
+      if (!(event.target as Element).closest(".reader-handle")) setPopup(undefined);
+      return;
+    }
     if (swiped.current || hadPopup.current || document.getSelection()?.isCollapsed === false) return;
     const target = event.target as Element;
     const link = target.closest<HTMLElement>("a[data-unit], a[data-href]");
@@ -761,14 +831,14 @@ function OpenBook(props: {
     const image = target.closest("img");
     if (image?.dataset.note !== undefined) {
       const content = image.dataset.note || image.alt;
-      if (content) return setPopup({ type: "footnote", content, anchor: image.getBoundingClientRect() });
+      if (content) return setPopup({ type: "footnote", content, anchor: anchorAt(image.getBoundingClientRect()) });
     }
 
     const mark = engine.current?.marksAt(event.clientX, event.clientY).find((item) => !["found", "chosen"].includes(item.style));
     if (mark) {
-      const { clientX: x, clientY: y } = event;
       if (mark.style === "question") return ask(mark.place);
-      return setPopup({ type: "highlight", id: mark.id, anchor: { left: x, right: x, top: y - 12, bottom: y + 12 } });
+      const anchor = engine.current?.anchorOf(mark.place);
+      return anchor && setPopup({ type: "highlight", id: mark.id, anchor });
     }
     // A cover fills the page, so a click on it is a click on the page. While the toolbar is open, a click opens the picture.
     const isPage = !bars && image?.closest(".reader-picture");
@@ -843,7 +913,8 @@ function OpenBook(props: {
             swiped.current = false;
             // The click that closes a menu does not turn the page.
             hadPopup.current = latest.current.popup !== undefined;
-            if (hadPopup.current) setPopup(undefined);
+            // The selection of a finger stays while the text scrolls. `click` closes it.
+            if (hadPopup.current && !engine.current?.selecting) setPopup(undefined);
           }}
           onClick={click}
         />
@@ -970,21 +1041,21 @@ function OpenBook(props: {
           </button>
         )}
 
-        {popup?.type === "selection" && (
+        {popup?.type === "selection" && popup.anchor && (
           <SelectionMenu
             anchor={popup.anchor}
             word={singleWord(popup.place.quote)}
-            onColor={(color) => saveHighlight(popup.place, color, "")}
-            onNote={() => editNote(popup.place, popup.anchor)}
+            handles={popup.touch}
             onCopy={() => copy(popup.place)}
+            onHighlight={() => saveHighlight(popup.place)}
+            onNote={() => popup.anchor && editNote(popup.place, popup.anchor)}
             onAsk={() => ask(popup.place)}
           />
         )}
         {popup?.type === "highlight" && chosen && (
           <SelectionMenu
             anchor={popup.anchor}
-            highlight={chosen}
-            onColor={(color) => saveHighlight(chosen.place, color, chosen.note, chosen.id)}
+            note={chosen.note}
             onNote={() => editNote(chosen.place, popup.anchor, chosen)}
             onCopy={() => copy(chosen.place)}
             onAsk={() => ask(chosen.place)}
@@ -998,14 +1069,13 @@ function OpenBook(props: {
             note={popup.highlight?.note ?? ""}
             draft={popup.draft}
             failed={popup.failed}
-            color={popup.color ?? popup.highlight?.color ?? lastColor.current}
-            savedColor={popup.highlight?.color}
-            onDraft={(note, color) => {
+            saved={popup.highlight !== undefined}
+            onDraft={(note) => {
               // The core replaces the old text for this place, or removes it.
               setUnsaved((old) => old.filter((item) => !isAt(item, popup.place)));
-              drafts.keep(draftOf(popup, note, color));
+              drafts.keep(draftOf(popup, note));
             }}
-            onSave={(note, color) => saveNote(popup, note, color)}
+            onSave={(note) => saveNote(popup, note)}
             onClose={() => setPopup(undefined)}
           />
         )}

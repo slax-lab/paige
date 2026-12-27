@@ -65,8 +65,8 @@ test("three devices share highlights, notes and the reading place", async ({ pag
     await expect(view.locator(".reader-head")).toHaveText("狂人日记");
   }
   await select(phonePage, "很好的月光");
-  await phonePage.getByRole("button", { name: "划线 · 绿色" }).click();
-  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(1);
+  await phonePage.getByRole("button", { name: "划线", exact: true }).click();
+  await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
   await select(page, "精神分外爽快");
   await page.getByRole("button", { name: "写批注" }).click();
   await page.getByPlaceholder("写下你的想法").fill("为什么爽快？");
@@ -88,7 +88,7 @@ test("three devices share highlights, notes and the reading place", async ({ pag
   await tablet.call("notes.saveHighlight", { id: mood.id, bookId: id, place: mood.place, color: mood.color, note: "因为月光。" });
   await tablet.call("notes.delete", { kind: "highlight", id: moon.id });
   for (const other of [computer, phone]) await eventually(() => notes(other)).toEqual([["精神分外爽快", "因为月光。"]]);
-  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(0);
+  await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
 
   // The place that the user reached on the tablet opens on the phone.
   await tablet.call("book.savePlace", { id, place: { unit: "text/two.xhtml", start: 0, end: 1, quote: "" }, progress: 0.5, seconds: 60 });
