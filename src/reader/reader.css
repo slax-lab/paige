@@ -463,6 +463,12 @@
   border-bottom: 2px dotted var(--moss);
 }
 
+.reader-mark[data-style="plugin"] {
+  border-bottom: 1px dashed var(--muted);
+  border-radius: 0;
+  mix-blend-mode: normal;
+}
+
 .reader-mark[data-style="found"],
 .reader-mark[data-style="chosen"] {
   background: color-mix(in srgb, var(--moss) 28%, transparent);
@@ -712,18 +718,31 @@
   color: var(--moss);
 }
 
+/* Each plugin adds a button. On a phone, the row scrolls when they do not fit. */
 .reader-tools {
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .reader-tool {
   display: grid;
-  flex: 1;
+  /* On a small phone, half of the sixth button shows that there are more. */
+  flex: 1 0 52px;
+  min-width: min-content;
   justify-items: center;
   gap: 2px;
   padding: var(--gap-2) 0;
   font-size: 12px;
   line-height: 1.3;
+}
+
+/* The name of a plugin can be long. */
+.reader-tool span {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .reader-progress {
@@ -1344,6 +1363,113 @@
   .reader-wide-only {
     display: none;
   }
+}
+
+/* ---- Plugins ---- */
+
+.book-text x-plugin {
+  display: block;
+  margin-top: 0.35em;
+  padding-inline-start: 0.75em;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font: 400 max(0.88em, 14px) / 1.6 var(--sans);
+  letter-spacing: normal;
+  text-align: start;
+  text-indent: 0;
+  text-transform: none;
+  white-space: pre-line;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.reader-plugins,
+.reader-plugin,
+.reader-plugin-list {
+  display: grid;
+  gap: var(--gap-4);
+  overflow-wrap: anywhere;
+}
+
+.reader-plugins p,
+.reader-plugin p {
+  margin: 0;
+}
+
+.reader-plugins ul,
+.reader-plugin-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reader-plugins li,
+.reader-plugin-list li {
+  display: grid;
+  gap: var(--gap-2);
+  padding: var(--gap-3) 0;
+  border-bottom: var(--border) solid var(--line);
+}
+
+.reader-plugins label {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--gap-3);
+  min-height: var(--touch);
+  cursor: pointer;
+}
+
+.reader-plugins label > span {
+  display: grid;
+}
+
+.reader-plugins input {
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  accent-color: var(--moss);
+}
+
+.reader-plugin progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--moss);
+}
+
+.reader-plugin > button,
+.reader-plugin .primary {
+  width: 100%;
+}
+
+.reader-plugin summary {
+  min-height: var(--touch);
+  align-content: center;
+  cursor: pointer;
+}
+
+.reader-plugin-list li > button,
+.reader-plugin-list li div > button {
+  justify-self: start;
+  padding-inline: 0;
+  color: var(--moss);
+}
+
+.reader-plugin-task {
+  white-space: pre-wrap;
+}
+
+.reader-plugin-note {
+  display: grid;
+  gap: var(--gap-2);
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--gap-3) var(--gap-4);
+  overflow-wrap: anywhere;
+}
+
+.reader-plugin-note p {
+  margin: 0;
 }
 
 /* ---- Translation ---- */

@@ -1,0 +1,244 @@
+import { useState } from "react";
+import { type CallError, call } from "../api";
+import type { BookPlugin, BookPlugins, Place, PluginItem } from "../commands";
+import { ConfirmButton } from "../learn/parts";
+import { texts as learnTexts } from "../learn/text";
+import { useLanguage, useText } from "../ui/text";
+import { Icon, type IconName } from "./icons";
+import { type Anchor, Popover } from "./popups";
+import { texts } from "./text";
+import { PARAGRAPHS, useWorker } from "./translation";
+
+const TRANSLATION = "paige.translation";
+
+/** Puts the text of a plugin at the end of the paragraph that contains the node. */
+export function addBelow(node: Text | undefined, { title, text }: PluginItem): Element | undefined {
+  const paragraph = node?.parentElement?.closest(PARAGRAPHS);
+  if (!paragraph) return undefined;
+  const element = document.createElement("x-plugin");
+  // The text comes from a model, so it is never HTML.
+  if (title) {
+    const name = document.createElement("strong");
+    name.textContent = title;
+    element.append(name, " ");
+  }
+  element.append(text);
+  paragraph.append(element);
+  return element;
+}
+
+/** The results up to the end of the page, so a list never tells what comes later. The order is the one of the book. */
+export function known(items: PluginItem[], units: string[], position: { index: number; end: number }): PluginItem[] {
+  const indexes = new Map(units.map((unit, index) => [unit, index]));
+  const indexOf = ({ place }: PluginItem) => indexes.get(place.unit) ?? Number.POSITIVE_INFINITY;
+  return items
+    .filter((item) => {
+      const index = indexOf(item);
+      return index < position.index || (index === position.index && item.place.start < position.end);
+    })
+    .sort((a, b) => indexOf(a) - indexOf(b) || a.place.start - b.place.start);
+}
+
+/** One entry for each title, the one with the latest place first. An item without a title has its own entry. */
+export function entries(items: PluginItem[]): PluginItem[][] {
+  const groups = new Map<unknown, PluginItem[]>();
+  for (const item of items) {
+    const key = item.title || item;
+    const group = groups.get(key) ?? [];
+    // The map keeps the order of the latest item.
+    groups.delete(key);
+    groups.set(key, [...group, item]);
+  }
+  return [...groups.values()].reverse();
+}
+
+/** All plugins that fit this book, each with its switch. */
+export function PluginsPanel(props: {
+  bookId: string;
+  data: BookPlugins;
+  hasTranslation: boolean;
+  onOpen: (panel: "translation" | `plugin:${string}`) => void;
+}) {
+  const { bookId, data, hasTranslation, onOpen } = props;
+  const text = useText(texts);
+  const language = useLanguage();
+  const [failed, setFailed] = useState(false);
+  const all: { id: string; icon: IconName; name: string; description: string; on: boolean }[] = data.plugins.map(({ id, icon, name, description, on }) => ({
+    id,
+    icon,
+    name: name[language],
+    description: description[language],
+    on,
+  }));
+  if (hasTranslation) {
+    const { translation: name, plugin } = text;
+    all.unshift({ id: TRANSLATION, icon: "translation", name, description: plugin.translation, on: data.translation });
+  }
+  const turn = (id: string, on: boolean) =>
+    void call("plugins.turn", { bookId, pluginId: id, on }).then(
+      () => setFailed(false),
+      () => setFailed(true),
+    );
+  return (
+    <div className="reader-plugins">
+      {all.length === 0 && <p>{text.plugin.none}</p>}
+      <ul>
+        {all.map(({ id, icon, name, description, on }) => (
+          <li key={id}>
+            <label>
+              <Icon name={icon} />
+              <span>
+                <strong>{name}</strong>
+                <span className="small muted">{description}</span>
+              </span>
+              <input type="checkbox" role="switch" aria-label={name} checked={on} onChange={(event) => turn(id, event.target.checked)} />
+            </label>
+            {on && (
+              <button type="button" onClick={() => onOpen(id === TRANSLATION ? "translation" : `plugin:${id}`)}>
+                {text.plugin.open(name)}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failed && (
+        <p className="error" role="alert">
+          {text.failed}
+        </p>
+      )}
+      <p className="small muted">{text.plugin.note}</p>
+      <p className="small muted">{text.plugin.more}</p>
+    </div>
+  );
+}
+
+/** The work and the results of one plugin in this book. `items` has only the results that the user can know. */
+export function PluginPanel(props: {
+  bookId: string;
+  plugin: BookPlugin;
+  items: PluginItem[];
+  here?: { unit: string; start: number };
+  onGoTo: (place: Place) => void;
+}) {
+  const { bookId, plugin, items, here, onGoTo } = props;
+  const { plugin: text } = useText(texts);
+  const { errors, unknownError } = useText(learnTexts);
+  const language = useLanguage();
+  const [error, setError] = useState<string>();
+  const by = useWorker(text.by, "bookPluginWork");
+  const { id: pluginId, status, done, total, computer = "", changed } = plugin;
+  const messageOf = (code: string) => errors[code] ?? unknownError;
+  const run = (action: Promise<null>) =>
+    void action.then(
+      () => setError(undefined),
+      (reason: CallError) => setError(reason.code),
+    );
+  const start = () => run(call("plugins.start", { bookId, pluginId, here }));
+  const running = status === "working" || status === "waiting" || status === "failed";
+  return (
+    <div className="reader-plugin">
+      <p>{plugin.description[language]}</p>
+      {(done > 0 || running) && (
+        <div role="status">
+          <p>{status === "working" ? text.status.working(computer) : text.status[status]}</p>
+          {status === "failed" && <p className="error">{messageOf(plugin.errorCode ?? "")}</p>}
+          <progress max={total} value={done} aria-label={text.ready(done, total)} />
+          <p className="muted small">{text.ready(done, total)}</p>
+        </div>
+      )}
+      {changed && <p>{text.changed}</p>}
+      {status === "off" && (
+        <div>
+          <button type="button" className="primary" onClick={start}>
+            {changed ? text.restart : done ? text.goOn : text.start}
+          </button>
+          <p className="muted small">{text.cost}</p>
+        </div>
+      )}
+      {status === "failed" && (
+        <button type="button" onClick={start}>
+          {text.again}
+        </button>
+      )}
+      {running && (
+        <button type="button" onClick={() => run(call("plugins.stop", { bookId, pluginId }))}>
+          {text.stop}
+        </button>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {messageOf(error)}
+        </p>
+      )}
+      {status !== "done" && (
+        <div className="muted small">
+          <p>{by}</p>
+          <p>{text.sent}</p>
+          <details>
+            <summary>{text.task}</summary>
+            <p className="reader-plugin-task">{plugin.prompt}</p>
+          </details>
+        </div>
+      )}
+      {plugin.show.includes("list") && done > 0 && <PluginList items={items} onGoTo={onGoTo} />}
+      {done > 0 && (
+        <ConfirmButton
+          label={text.remove}
+          confirm={text.removeConfirm}
+          onConfirm={() => run(call("plugins.clear", { bookId, pluginId }))}
+        />
+      )}
+    </div>
+  );
+}
+
+function PluginList({ items, onGoTo }: { items: PluginItem[]; onGoTo: (place: Place) => void }) {
+  const { plugin: text } = useText(texts);
+  const show = (item: PluginItem) => (
+    <>
+      <p>{item.text}</p>
+      <button type="button" className="plain small" onClick={() => onGoTo(item.place)}>
+        {text.goTo}
+      </button>
+    </>
+  );
+  return (
+    <div className="reader-plugin-list">
+      <p className="small muted">{items.length ? text.upTo : text.nothing}</p>
+      <ul>
+        {entries(items).map((group) => {
+          const latest = group[group.length - 1] as PluginItem;
+          const earlier = group.slice(0, -1).reverse();
+          const keyOf = ({ place }: PluginItem) => `${place.unit} ${place.start}`;
+          return (
+            <li key={latest.title || keyOf(latest)}>
+              {latest.title && <strong>{latest.title}</strong>}
+              {show(latest)}
+              {earlier.length > 0 && (
+                <details>
+                  <summary className="small muted">{text.earlier(earlier.length)}</summary>
+                  {earlier.map((item) => (
+                    <div key={keyOf(item)}>{show(item)}</div>
+                  ))}
+                </details>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** What a plugin says about words in the text. */
+export function PluginNote({ anchor, item, name }: { anchor: Anchor; item: PluginItem; name: string }) {
+  return (
+    <Popover anchor={anchor} label={name}>
+      <div className="reader-plugin-note">
+        <span className="small muted">{name}</span>
+        {item.title && <strong>{item.title}</strong>}
+        <p>{item.text}</p>
+      </div>
+    </Popover>
+  );
+}

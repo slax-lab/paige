@@ -255,6 +255,63 @@ export interface FinishedTranslation {
   title: string;
 }
 
+// ---- Plugins ----
+
+/** A text of the author of a plugin in the languages of the interface. */
+export interface LocalText {
+  zh: string;
+  en: string;
+}
+
+/** `marks`: a line below words. `below`: text below a paragraph. `list`: a list in the panel of the plugin. */
+export type PluginDisplay = "marks" | "below" | "list";
+
+/** See plugins/README.md. */
+export interface Plugin {
+  id: string;
+  version: number;
+  name: LocalText;
+  description: LocalText;
+  author: string;
+  icon: "plugin" | "people" | "place" | "idea" | "time";
+  /** Empty for all books. */
+  languages: string[];
+  show: PluginDisplay[];
+  /** The task for the AI. */
+  prompt: string;
+  /** It is a part of the app and cannot be removed. */
+  official: boolean;
+}
+
+export interface BookPlugin extends Plugin {
+  on: boolean;
+  /** The same as in `TranslationState`. */
+  status: TranslationState["status"];
+  computer?: string;
+  errorCode?: string;
+  done: number;
+  total: number;
+  hasItems: boolean;
+  /** The results are from a version of the plugin with another task. */
+  changed: boolean;
+}
+
+export interface BookPlugins {
+  /** The switch of the translation. */
+  translation: boolean;
+  /** The plugins that fit the language of this book. */
+  plugins: BookPlugin[];
+}
+
+export interface PluginItem {
+  pluginId: string;
+  /** The words in the book. */
+  place: Place;
+  /** Can be empty. */
+  title: string;
+  text: string;
+}
+
 // ---- Learning ----
 
 export interface Chapter {
@@ -491,6 +548,24 @@ export interface Commands {
   "translation.stop": { args: { bookId: string }; result: null };
   /** Stops the work and deletes the translation on all devices. */
   "translation.delete": { args: { bookId: string }; result: null };
+
+  "plugins.list": { args: None; result: Plugin[] };
+  /** Reads a plugin file and does not install it. The message of the error `badPlugin` is the name of the wrong field. */
+  "plugins.check": { args: { text: string }; result: Plugin };
+  "plugins.install": { args: { text: string }; result: Plugin };
+  /** Also deletes the results in all books. */
+  "plugins.remove": { args: { id: string }; result: null };
+  "plugins.book": { args: { bookId: string }; result: BookPlugins };
+  /** The results of the plugins that are on in this book, in no order. */
+  "plugins.items": { args: { bookId: string }; result: PluginItem[] };
+  /** Shows a plugin in a book, or hides it and stops its work. It sends nothing. The ID of the translation is `paige.translation`. */
+  "plugins.turn": { args: { bookId: string; pluginId: string; on: boolean }; result: null };
+  /** From now on, a computer with an AI source sends the text of the book to it. */
+  "plugins.start": { args: { bookId: string; pluginId: string; here?: { unit: string; start: number } }; result: null };
+  /** Keeps the results. */
+  "plugins.stop": { args: { bookId: string; pluginId: string }; result: null };
+  /** Stops the work and deletes the results on all devices. */
+  "plugins.clear": { args: { bookId: string; pluginId: string }; result: null };
 
   "learn.pack": { args: { bookId: string }; result: Pack | null };
   "learn.exercises": { args: { bookId: string; chapterId?: string }; result: Exercise[] };

@@ -1,0 +1,14 @@
+{
+  "paigePlugin": 1,
+  "id": "example.summary",
+  "version": 1,
+  "name": { "zh": "长段大意", "en": "Long paragraphs" },
+  "description": {
+    "zh": "在很长的段落下面，用一句话写出大意。",
+    "en": "Writes the main point below each very long paragraph."
+  },
+  "author": "Paige",
+  "icon": "idea",
+  "show": ["below"],
+  "prompt": "Select only the paragraphs with more than about 120 words or 200 Chinese characters.\nWrite one item for each of them.\n- quote: the first few words of the paragraph.\n- title: an empty string.\n- text: the main point of the paragraph in one plain sentence, at most 40 words, in the language of the paragraph."
+}

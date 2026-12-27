@@ -42,9 +42,9 @@ answer();
 
 const paragraph = (number: number) => `<p>Paragraph n${number} ${"has some quiet words ".repeat(10)}here.</p>`;
 const chapter = (first: number) => Array.from({ length: 20 }, (_, index) => paragraph(first + index)).join("");
-const english = () =>
+const english = (title = "Quiet Words") =>
   epub({
-    title: "Quiet Words",
+    title,
     language: "en",
     chapters: {
       "a.xhtml": { title: "One", body: `<h1>One</h1>${chapter(100)}` },
@@ -72,6 +72,14 @@ async function showBars(page: Page) {
 async function openPanel(page: Page) {
   await showBars(page);
   await clickTool(page, "翻译");
+}
+
+/** A new book has no translation before the user turns it on. */
+async function turnOn(page: Page) {
+  await showBars(page);
+  await clickTool(page, "插件");
+  await page.getByRole("switch", { name: "翻译" }).click();
+  await page.getByRole("button", { name: "打开“翻译”" }).click();
 }
 
 /** The first word with a number on the page. */
@@ -135,7 +143,7 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   await showBars(page);
   await expect(page.locator(".reader-top").getByRole("button", { name: "显示译文" })).toHaveCount(0);
   // Nothing goes to the model before the user starts it.
-  await openPanel(page);
+  await turnOn(page);
   await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。开始后，书的正文会分段发给你选的 AI。");
   expect(await claude.prompts()).toHaveLength(0);
 
@@ -315,7 +323,7 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   const phone = await device({ testLibrary: true, phone: true });
   await importBook(phone, english());
   await open(page, phone);
-  await openPanel(page);
+  await turnOn(page);
   await expect(page.locator(".reader-panel")).toContainText("现在没有电脑在线。");
   await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("在等电脑开始。");
@@ -329,8 +337,42 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   await expect(page.locator(".reader-foot")).toContainText("%");
   await showBars(page);
   await expect(page.locator(".reader-tools").getByRole("button", { name: "提问" })).toBeVisible();
+  await clickTool(page, "插件");
+  await expect(page.getByRole("switch", { name: "人物" })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "翻译" })).toHaveCount(0);
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await showBars(page);
   await page.getByRole("button", { name: "更多", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "更多" }).getByRole("button")).toHaveText(["搜索", "排版"]);
+  await expect(page.getByRole("dialog", { name: "更多" }).getByRole("button")).toHaveText(["搜索", "插件", "排版"]);
+});
+
+test("each book remembers if it shows its translation, and turning it off hides everything", async ({ page, device }) => {
+  const claude = await translator();
+  const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  const bookId = await importBook(here, english());
+  const other = await importBook(here, english("Loud Words"));
+  await translated(here, bookId);
+  await translated(here, other);
+  await open(page, here);
+  await showBars(page);
+  await page.locator(".reader-top").getByRole("button", { name: "显示译文" }).click();
+  await expect(page.locator("x-translation").first()).toBeVisible();
+  await page.goto(here.url);
+  await page.getByText("Loud Words").first().click();
+  await expect(page.locator(".reader-translate").first()).toBeVisible();
+  await expect(page.locator("x-translation").first()).toBeHidden();
+
+  const asked = (await claude.prompts()).length;
+  await showBars(page);
+  await clickTool(page, "插件");
+  const toggle = page.getByRole("switch", { name: "翻译" });
+  await toggle.click();
+  await expect(page.locator(".reader-translate")).toHaveCount(0);
+  await expect(page.locator(".reader-top").getByRole("button", { name: "显示译文" })).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator(".reader-translate").first()).toBeVisible();
+  expect((await claude.prompts()).length).toBe(asked);
 });
 
 test("the user leaves during the work and hears once that the book is ready", async ({ page, device }, info) => {
@@ -340,7 +382,7 @@ test("the user leaves during the work and hears once that the book is ready", as
   await here.call("ai.select", { source: { type: "claude" } });
   const bookId = await importBook(here, english());
   await open(page, here);
-  await openPanel(page);
+  await turnOn(page);
   await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
   await expect(page.locator(".reader-panel")).toContainText("你可以离开这里");

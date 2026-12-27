@@ -16,12 +16,12 @@ type Answer = dyn Fn(&str, &str) -> std::result::Result<String, u16> + Send + Sy
 
 /// A model that answers one request for each permit.
 #[derive(Clone)]
-struct Model {
+pub struct Model {
     address: String,
-    permits: Arc<Semaphore>,
-    requests: Arc<Mutex<Vec<(String, String)>>>,
+    pub permits: Arc<Semaphore>,
+    pub requests: Arc<Mutex<Vec<(String, String)>>>,
     answer: Arc<Mutex<Arc<Answer>>>,
-    stopped: Arc<Semaphore>,
+    pub stopped: Arc<Semaphore>,
 }
 
 /// Translates each paragraph into its number of words.
@@ -39,7 +39,9 @@ fn words(text: &str) -> usize {
 }
 
 impl Model {
-    async fn start(answer: impl Fn(&str, &str) -> std::result::Result<String, u16> + Send + Sync + 'static) -> Self {
+    pub async fn start(
+        answer: impl Fn(&str, &str) -> std::result::Result<String, u16> + Send + Sync + 'static,
+    ) -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let model = Self {
             address: format!("http://{}", listener.local_addr().unwrap()),
@@ -61,7 +63,7 @@ impl Model {
         Self::start(|_, user| Ok(translated(user))).await
     }
 
-    fn set(&self, answer: impl Fn(&str, &str) -> std::result::Result<String, u16> + Send + Sync + 'static) {
+    pub fn set(&self, answer: impl Fn(&str, &str) -> std::result::Result<String, u16> + Send + Sync + 'static) {
         *self.answer.lock().unwrap() = Arc::new(answer);
     }
 
@@ -100,7 +102,7 @@ impl Model {
         let _ = stream.write_all(reply.as_bytes()).await;
     }
 
-    fn asked(&self) -> usize {
+    pub fn asked(&self) -> usize {
         self.requests.lock().unwrap().len()
     }
 
@@ -121,7 +123,7 @@ impl Model {
 }
 
 /// Opens a device. Each device has its own directory and ID.
-fn device(directory: &Path, name: &str) -> App {
+pub fn device(directory: &Path, name: &str) -> App {
     let app = App::new(Config {
         data: directory.join(name),
         device_name: name.into(),
@@ -145,11 +147,11 @@ fn device(directory: &Path, name: &str) -> App {
     app
 }
 
-async fn call(app: &App, name: &str, args: Value) -> Value {
+pub async fn call(app: &App, name: &str, args: Value) -> Value {
     app.call(name, args).await.unwrap()
 }
 
-async fn use_model(app: &App, model: &Model) {
+pub async fn use_model(app: &App, model: &Model) {
     let source = json!({ "type": "openai", "baseUrl": model.address, "model": "m" });
     call(app, "ai.select", json!({ "source": source })).await;
 }
@@ -161,7 +163,7 @@ fn long_book(chapters: usize) -> Vec<u8> {
     with_chapters(&(0..chapters).map(body).collect::<Vec<_>>())
 }
 
-async fn import(app: &App, bytes: &[u8]) -> String {
+pub async fn import(app: &App, bytes: &[u8]) -> String {
     let book = app.import("a.epub", bytes.to_vec()).await.unwrap();
     book["id"].as_str().unwrap().into()
 }
@@ -190,7 +192,7 @@ async fn wait(app: &App, book: &str, status: &str) -> Value {
         .expect(status)
 }
 
-async fn until(what: &str, test: impl Fn() -> bool) {
+pub async fn until(what: &str, test: impl Fn() -> bool) {
     let check = async {
         while !test() {
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -204,7 +206,7 @@ async fn unit(app: &App, book: &str, unit: &str) -> Vec<Item> {
     serde_json::from_value(items).unwrap()
 }
 
-fn sync(devices: &[&App]) {
+pub fn sync(devices: &[&App]) {
     for from in devices {
         for to in devices {
             to.merge(from.store().unwrap().changes(0, 1000).unwrap()).unwrap();

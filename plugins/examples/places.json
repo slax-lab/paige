@@ -1,0 +1,12 @@
+{
+  "paigePlugin": 1,
+  "id": "example.places",
+  "version": 1,
+  "name": "Places",
+  "description": "Marks the real places in an English book and says where they are.",
+  "author": "Paige",
+  "icon": "place",
+  "books": { "languages": ["en"] },
+  "show": ["marks", "list"],
+  "prompt": "Find the names of real places: cities, countries, rivers, mountains and buildings.\nWrite one item for each place, at the first paragraph that names it.\n- quote: the name as it is in the paragraph.\n- title: the usual modern name of the place.\n- text: one short sentence that says where the place is and what it is. If you do not know the place, leave it out."
+}
