@@ -46,7 +46,7 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Eff
             }
             Process::start_with_file(&program, &args, system, &[])?
         }
-        Effort::Translation => {
+        Effort::Background => {
             let args = [ARGS, TRANSLATION_ARGS].concat();
             Process::start_with_file(&program, &args, system, TRANSLATION_ENVIRONMENT)?
         }

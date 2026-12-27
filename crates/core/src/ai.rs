@@ -19,7 +19,7 @@ mod source;
 mod source_tests;
 
 pub use questions::{recover, watch};
-pub use source::{AiSource, Offer, answer_locally, offer, select_offered, translate_locally};
+pub use source::{AiSource, Offer, answer_in_background, answer_locally, offer, select_offered};
 
 /// What the AI module keeps in memory for one app.
 #[derive(Default)]

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { type CallError, call } from "../api";
-import type { TranslationState } from "../commands";
+import type { AiRoute, Commands, TranslationState } from "../commands";
 import { ConfirmButton } from "../learn/parts";
 import { texts as learnTexts } from "../learn/text";
 import { reportError } from "../log/report";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
-import { changeSettings, useSettings } from "./settings";
+import { showsTranslation, showTranslation, useSettings } from "./settings";
 import { texts } from "./text";
 
 /** The elements that can hold one paragraph. The same list as `PARAGRAPHS` in crates/core/src/book/html.rs. */
@@ -43,6 +43,29 @@ export function openTranslation(target: Element): boolean {
   return true;
 }
 
+interface By {
+  local: (name: string) => string;
+  computer: (name: string) => string;
+  noSource: (name: string) => string;
+  noneHere: string;
+  none: string;
+}
+
+/** Says which computer and which AI do the work for a whole book. `work` is the kind of its records. */
+export function useWorker(by: By, work: string): string {
+  const load = async (): Promise<AiRoute & Commands["ai.sources"]["result"]> => ({
+    ...(await call("ai.route")),
+    ...(await call("ai.sources")),
+  });
+  const { data } = useData(load, [work]);
+  if (!data) return "";
+  const { via, name } = data;
+  if (via === "local" || via === "computer") return by[via](name ?? "");
+  // The trial is only for questions.
+  if (name) return by.noSource(name);
+  return data.computer ? by.noneHere : by.none;
+}
+
 export function TranslationPanel(props: {
   bookId: string;
   state: TranslationState;
@@ -53,7 +76,7 @@ export function TranslationPanel(props: {
   const { errors, unknownError } = useText(learnTexts);
   const settings = useSettings();
   const [error, setError] = useState<string>();
-  const route = useData(async () => ({ ...(await call("ai.route")), ...(await call("ai.sources")) }), ["translationWork"]);
+  const by = useWorker(text.by, "translationWork");
   const { status, done, total, hasText, computer = "" } = state;
   // The panel already says that the book is ready, so no notice follows.
   useEffect(() => {
@@ -68,14 +91,6 @@ export function TranslationPanel(props: {
     );
   const start = () => void run(call("translation.start", { bookId, here }));
 
-  const by = () => {
-    if (!route.data) return "";
-    const { via, name } = route.data;
-    if (via === "local" || via === "computer") return text.by[via](name ?? "");
-    // The trial is only for questions.
-    if (name) return text.by.noSource(name);
-    return route.data.computer ? text.by.noneHere : text.by.none;
-  };
   const line = status === "working" ? text.status.working(computer) : text.status[status];
   return (
     <div className="reader-translation">
@@ -84,8 +99,8 @@ export function TranslationPanel(props: {
           <label className="reader-check">
             <input
               type="checkbox"
-              checked={settings.translation}
-              onChange={(event) => changeSettings({ translation: event.target.checked })}
+              checked={showsTranslation(settings, bookId)}
+              onChange={(event) => showTranslation(bookId, event.target.checked)}
             />
             {text.show}
           </label>
@@ -131,7 +146,7 @@ export function TranslationPanel(props: {
       )}
       {done < total && (
         <div className="muted small">
-          <p>{by()}</p>
+          <p>{by}</p>
           <p>{text.sent}</p>
         </div>
       )}

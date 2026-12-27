@@ -5,6 +5,8 @@ use super::html::{Paragraph, Unit};
 
 /// A part is one request. A small part is ready soon and loses little when the work stops.
 const PART_WORDS: usize = 1000;
+/// The size of one request for a plugin. Its answer is much shorter than the text, so a large part uses less quota.
+const PASSAGE_WORDS: usize = 3000;
 /// A longer paragraph is not normal text, and the answer would not fit.
 const MAX_PARAGRAPH: usize = 20_000;
 
@@ -92,11 +94,15 @@ fn parts(unit: &Unit) -> Vec<Vec<Paragraph>> {
     if is_extra(&paragraphs, unit.heading.as_deref()) {
         return Vec::new();
     }
+    cut(paragraphs, PART_WORDS, words)
+}
+
+fn cut(paragraphs: Vec<Paragraph>, limit: usize, measure: impl Fn(&str) -> usize) -> Vec<Vec<Paragraph>> {
     let mut parts: Vec<Vec<Paragraph>> = Vec::new();
     let mut size = 0;
     for paragraph in paragraphs {
-        let count = words(&paragraph.text);
-        match parts.last_mut().filter(|_| size + count <= PART_WORDS) {
+        let count = measure(&paragraph.text);
+        match parts.last_mut().filter(|_| size + count <= limit) {
             Some(part) => {
                 part.push(paragraph);
                 size += count;
@@ -108,6 +114,56 @@ fn parts(unit: &Unit) -> Vec<Vec<Paragraph>> {
         }
     }
     parts
+}
+
+/// The text of a book for the plugins.
+#[derive(Debug)]
+pub struct Passages {
+    /// A code such as "en", without a region.
+    pub language: String,
+    pub chapters: Vec<Chapter>,
+}
+
+pub fn passages<'a>(units: impl Iterator<Item = (String, &'a Unit)>, declared: &str) -> Passages {
+    // A Chinese character counts as one word.
+    let size = |text: &str| words(text) + letters(text).1;
+    let (mut latin, mut han) = (0, 0);
+    let chapters = units
+        .map(|(name, unit)| {
+            let count = letters(&unit.text);
+            latin += count.0;
+            han += count.1;
+            let mut paragraphs = unit.paragraphs();
+            paragraphs.retain(|paragraph| {
+                paragraph.text.contains(char::is_alphabetic) && paragraph.text.len() <= MAX_PARAGRAPH
+            });
+            let is_extra = is_extra(&paragraphs, unit.heading.as_deref());
+            Chapter {
+                unit: name,
+                parts: if is_extra {
+                    Vec::new()
+                } else {
+                    cut(paragraphs, PASSAGE_WORDS, size)
+                },
+            }
+        })
+        .collect();
+    let declared = declared
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    // The language in the file is often wrong, so the letters decide first.
+    let language = match (han * 5 > latin, declared.as_str()) {
+        (true, "ja") => "ja",
+        (true, _) => "zh",
+        (false, "" | "zh" | "ja" | "und") => "en",
+        (false, other) => other,
+    };
+    Passages {
+        language: language.into(),
+        chapters,
+    }
 }
 
 /// `true` for a contents page, a copyright page, an index and similar pages.
@@ -230,5 +286,23 @@ mod tests {
         assert_eq!(chapters([("a".to_string(), &english)].into_iter()).len(), 1);
         let russian = unit("<p>Сегодня вечером луна</p>");
         assert!(chapters([("a".to_string(), &russian)].into_iter()).is_empty());
+    }
+
+    #[test]
+    fn plugins_get_the_text_of_a_book_in_any_language() {
+        let chinese = unit(&format!("<p>{}</p>", "月".repeat(2000)).repeat(3));
+        let found = passages([("a".to_string(), &chinese)].into_iter(), "en");
+        assert_eq!((found.language.as_str(), found.chapters[0].parts.len()), ("zh", 3));
+        for (text, declared, language) in [
+            ("A fine moon tonight.", "zh-CN", "en"),
+            ("Une belle lune.", "fr-FR", "fr"),
+            ("今夜の月", "ja", "ja"),
+        ] {
+            let unit = unit(&format!("<p>{text}</p>"));
+            assert_eq!(
+                passages([("a".to_string(), &unit)].into_iter(), declared).language,
+                language
+            );
+        }
     }
 }

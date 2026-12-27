@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::app::{args, reply, unknown};
 use crate::store::now_ms;
-use crate::{App, Error, Record, Result};
+use crate::{App, Error, Record, Result, plugins};
 
 pub use import::{import, import_default};
 
@@ -20,7 +20,7 @@ pub use import::{import, import_default};
 pub const ONLINE_COVER: &str = "paige-cover/";
 
 /// The records that belong to one book. `data.bookId` names the book.
-const PARTS: [&str; 7] = [
+const PARTS: [&str; 10] = [
     "highlight",
     "bookmark",
     "qa",
@@ -28,6 +28,9 @@ const PARTS: [&str; 7] = [
     "review",
     "chapter",
     "translationPart",
+    plugins::JOB,
+    plugins::WORK,
+    plugins::PART,
 ];
 
 /// The records with the ID of the book.
@@ -451,13 +454,14 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
             if exists("translation", id) {
                 store.delete("translation", id)?;
             }
+            plugins::pause(&store, id)?;
         }
         if let Some(book) = book {
             files.extend(book["file"].as_str().map(String::from));
             store.delete("book", id)?;
         }
     }
-    let mut kinds = vec![DELETED, "book", "translation"];
+    let mut kinds = vec![DELETED, "book", "translation", plugins::JOB];
     if *everything {
         kinds.extend(PARTS.into_iter().chain(SINGLES));
     }

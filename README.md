@@ -10,6 +10,10 @@
 
 正在开发第一版。进度见[计划](docs/plan.md)。
 
+## 插件
+
+插件给一本书增加功能，例如标出人物。它是一个 JSON 文件，不需要写代码。制作方法见[插件](plugins/README.md)。
+
 ## 开发
 
 先读 [AGENTS.md](AGENTS.md)。需要 Rust 和 Node.js 22 以上版本。

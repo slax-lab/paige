@@ -11,8 +11,8 @@ use tokio::task::JoinHandle;
 use crate::account::AccountState;
 use crate::store::now_ms;
 use crate::{
-    Error, Log, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, log, notes, sources,
-    sync, translation,
+    Error, Log, Record, Result, StandIns, Store, account, ai, book, dictionary, learn, library, log, notes, plugins,
+    sources, sync, translation,
 };
 
 /// Project Gutenberg wants a contact page in each request. This page is public and has no personal data.
@@ -76,6 +76,7 @@ struct Inner {
     learn: learn::State,
     sources: sources::State,
     translation: translation::State,
+    plugins: plugins::State,
     books: Mutex<()>,
     stand_ins: RwLock<Arc<StandIns>>,
 }
@@ -107,6 +108,7 @@ impl App {
                 learn: learn::State::default(),
                 sources: sources::State::default(),
                 translation: translation::State::default(),
+                plugins: plugins::State::default(),
                 books: Mutex::default(),
                 stand_ins: RwLock::default(),
             }),
@@ -143,6 +145,7 @@ impl App {
             "notes" => notes::call(app, action, args).await,
             "sources" => sources::call(app, action, args).await,
             "sync" => sync::call(app, action, args).await,
+            "plugins" => plugins::call(app, action, args).await,
             "translation" => translation::call(app, action, args).await,
             _ => Err(unknown(name)),
         }
@@ -203,6 +206,10 @@ impl App {
 
     pub(crate) fn sources(&self) -> &sources::State {
         &self.inner.sources
+    }
+
+    pub(crate) fn plugins(&self) -> &plugins::State {
+        &self.inner.plugins
     }
 
     pub(crate) fn translation(&self) -> &translation::State {
@@ -369,6 +376,7 @@ impl App {
         drop(opening);
         app.spawn(ai::watch(app.clone()));
         app.spawn(translation::watch(app.clone()));
+        app.spawn(plugins::watch(app.clone()));
         let install = learn::install(app.clone(), store);
         app.spawn({
             let app = app.clone();

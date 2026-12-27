@@ -13,6 +13,7 @@ import { setTheme, useTheme } from "../ui/theme";
 import { useData } from "../ui/useData";
 import { Licences } from "./Licences";
 import "./settings.css";
+import { Plugins } from "./Plugins";
 import { texts } from "./text";
 import { Update } from "./Update";
 
@@ -22,6 +23,7 @@ export function Settings({ account }: { account: AccountState }) {
       <AccountSettings account={account} />
       <AiSettings />
       <Catalogs />
+      <Plugins />
       <Appearance />
       <Background />
       <About />

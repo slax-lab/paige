@@ -1,0 +1,243 @@
+/** Plugins in single books. A stand-in for `claude` finds each word such as `Name1`. */
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import type { BookPlugins, PluginItem } from "../src/commands";
+import { type Device, expect, test } from "./device";
+import { epub, importBook } from "./epub";
+import { onePage } from "./select";
+
+async function finder() {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const program = `#!${process.execPath}
+const fs = require("node:fs");
+const [directory, input] = [${JSON.stringify(directory)}, fs.readFileSync(0, "utf8")];
+fs.writeFileSync(directory + "/prompt-" + Date.now(), process.argv.slice(2).join(" ") + "\\n" + input);
+const answer = () => {
+  if (fs.existsSync(directory + "/hold")) return setTimeout(answer, 20);
+  const items = input.split(/\\n(?=\\[\\d+\\]\\n)/).slice(1).flatMap((part, index) =>
+    (part.match(/Name\\d+/g) ?? []).map((name) => ({ p: index + 1, quote: name, title: name, text: "About " + name + " <b>now</b>." })));
+  console.log(JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(items) }));
+};
+answer();
+`;
+  await writeFile(path.join(directory, "claude"), program);
+  await chmod(path.join(directory, "claude"), 0o755);
+  return {
+    hold: () => writeFile(path.join(directory, "hold"), ""),
+    release: () => rm(path.join(directory, "hold")),
+    prompts: async () => {
+      const names = (await readdir(directory)).filter((name) => name.startsWith("prompt-")).sort();
+      return Promise.all(names.map((name) => readFile(path.join(directory, name), "utf8")));
+    },
+    directory,
+  };
+}
+
+/** Each chapter has its own person in the first paragraph, and more than one page. */
+const story = (title: string) => {
+  const text = "The river was quiet and the boat went slowly under the old trees. ".repeat(6);
+  const body = (name: string) => `<h1>The day of ${name}</h1><p>Then ${name} came. ${text}</p>${`<p>${text}</p>`.repeat(8)}`;
+  return epub({
+    title,
+    language: "en",
+    chapters: {
+      "a.xhtml": { title: "One", body: body("Name1") },
+      "b.xhtml": { title: "Two", body: body("Name2") },
+    },
+  });
+};
+
+const words = (change: object = {}) =>
+  Buffer.from(
+    JSON.stringify({
+      paigePlugin: 1,
+      id: "me.words",
+      version: 1,
+      name: { zh: "生词", en: "Words" },
+      author: "Ann",
+      show: ["below"],
+      prompt: "Explain the hard words.",
+      ...change,
+    }),
+  );
+
+async function start(device: (options: object) => Promise<Device>) {
+  const claude = await finder();
+  const here = await device({ signedIn: true, programs: claude.directory, queueWait: 100 });
+  await here.call("ai.select", { source: { type: "claude" } });
+  return { claude, here };
+}
+
+async function open(page: Page, device: Device, title: string) {
+  await onePage(page);
+  await page.goto(device.url);
+  await page.getByText(title).first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+}
+
+async function showBars(page: Page) {
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+}
+
+const tool = (page: Page, name: string) => page.locator(".reader-tools").getByRole("button", { name, exact: true });
+
+async function choose(page: Page, buffer: Buffer) {
+  await page.locator('input[type="file"][accept*="json"]').setInputFiles({ name: "words.json", mimeType: "application/json", buffer });
+}
+
+async function openSettings(page: Page, device: Device) {
+  await page.goto(device.url);
+  await page.getByRole("button", { name: "设置" }).or(page.getByRole("link", { name: "设置" })).first().click();
+  await expect(page.getByRole("heading", { name: "插件" })).toBeVisible();
+}
+
+test("a plugin belongs to one book, starts after a click and does not tell what comes later", async ({ page, device }, info) => {
+  const { claude, here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await importBook(here, story("Other Book"));
+  await open(page, here, "River Book");
+  await showBars(page);
+  await expect(tool(page, "人物")).toHaveCount(0);
+  await tool(page, "插件").click();
+  await page.getByRole("switch", { name: "人物" }).click();
+  await expect(page.getByRole("button", { name: "打开“人物”" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("plugins.png") });
+  await page.getByRole("button", { name: "打开“人物”" }).click();
+  const panel = page.locator(".reader-panel");
+  await expect(panel).toContainText("由 Claude 处理。");
+  await expect(panel).toContainText("书的正文会分段发给你选的 AI");
+  await page.screenshot({ path: info.outputPath("before.png") });
+  expect(await claude.prompts()).toHaveLength(0);
+
+  await panel.getByRole("button", { name: "开始", exact: true }).click();
+  await expect(panel).toContainText("全书已经处理完。");
+  expect((await here.call<PluginItem[]>("plugins.items", { bookId })).length).toBe(4);
+  // The second chapter is ready, but the user did not read it.
+  await expect(panel).toContainText("About Name1 <b>now</b>.");
+  await expect(panel).not.toContainText("Name2");
+  await page.screenshot({ path: info.outputPath("list.png") });
+  await panel.getByRole("button", { name: "关闭" }).click();
+  await page.keyboard.press("Escape");
+
+  const mark = page.locator('.reader-mark[data-style="plugin"]:visible').last();
+  // The page paints its marks again after the panel closed.
+  const clickMark = async () => {
+    const box = await mark.boundingBox({ timeout: 1000 });
+    if (!box) throw new Error("no mark");
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole("dialog", { name: "人物" })).toBeVisible({ timeout: 500 });
+  };
+  await expect(clickMark).toPass();
+  await expect(page.getByRole("dialog", { name: "人物" })).toContainText("About Name1");
+  await page.screenshot({ path: info.outputPath("mark.png") });
+  await page.keyboard.press("Escape");
+
+  // Off and on again: nothing goes to the model.
+  const asked = (await claude.prompts()).length;
+  await showBars(page);
+  await tool(page, "插件").click();
+  const toggle = page.getByRole("switch", { name: "人物" });
+  await toggle.click();
+  await expect(page.locator('.reader-mark[data-style="plugin"]')).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator('.reader-mark[data-style="plugin"]').first()).toBeAttached();
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await showBars(page);
+  await expect(tool(page, "人物")).toBeVisible();
+  expect(await claude.prompts()).toHaveLength(asked);
+
+  await open(page, here, "Other Book");
+  await showBars(page);
+  await expect(tool(page, "插件")).toBeVisible();
+  await expect(tool(page, "人物")).toHaveCount(0);
+  await expect(page.locator('.reader-mark[data-style="plugin"]')).toHaveCount(0);
+});
+
+test("the user installs a file, reads its text below a paragraph and removes it", async ({ page, device }, info) => {
+  test.skip(info.project.name === "phone", "a phone cannot install a plugin");
+  const { here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await openSettings(page, here);
+  await choose(page, words({ show: ["window"] }));
+  await expect(page.getByRole("alert")).toContainText("“show”有错误");
+  await choose(page, Buffer.from("hello"));
+  await expect(page.getByRole("alert")).toContainText("不是插件");
+
+  const dialog = page.getByRole("dialog");
+  await choose(page, words());
+  await expect(dialog).toContainText("安装“生词”？");
+  await expect(dialog).toContainText("Explain the hard words.");
+  await page.screenshot({ path: info.outputPath("install.png") });
+  await dialog.getByRole("button", { name: "取消" }).click();
+  expect(await here.call<unknown[]>("plugins.list")).toHaveLength(1);
+  await choose(page, words());
+  await dialog.getByRole("button", { name: "安装", exact: true }).click();
+  await expect(page.getByRole("button", { name: "删除“生词”" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("settings.png"), fullPage: true });
+
+  await here.call("plugins.start", { bookId, pluginId: "me.words" });
+  await open(page, here, "River Book");
+  const below = page.locator("p x-plugin", { hasText: "About Name1" });
+  await expect(below).toBeVisible();
+  // The text of the model is never HTML, and the places of the book do not change.
+  await expect(below.locator("b")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("below.png") });
+  const hits = await here.call<unknown[]>("book.search", { id: bookId, query: "About Name1" });
+  expect(hits).toHaveLength(0);
+
+  await openSettings(page, here);
+  await page.getByRole("button", { name: "删除“生词”" }).click();
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  await expect(page.getByRole("button", { name: "删除“生词”" })).toHaveCount(0);
+  await open(page, here, "River Book");
+  await expect(page.locator("x-plugin")).toHaveCount(0);
+});
+
+test("text below a paragraph that arrives late does not move the page", async ({ page, device }) => {
+  const { claude, here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await here.call("plugins.install", { text: words().toString() });
+  await claude.hold();
+  await open(page, here, "River Book");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("h1").first()).not.toBeInViewport();
+  const paragraph = page.locator(".book-text p").nth(5);
+  const box = () => paragraph.evaluate((item) => [...item.getClientRects()].map(({ left, top }) => [Math.round(left), Math.round(top)]));
+  const before = await box();
+  await here.call("plugins.start", { bookId, pluginId: "me.words" });
+  await claude.release();
+  await expect
+    .poll(async () => (await here.call<BookPlugins>("plugins.book", { bookId })).plugins.find(({ id }) => id === "me.words")?.status)
+    .toBe("done");
+  expect(await box()).toEqual(before);
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator("x-plugin", { hasText: "About Name1" }).first()).toBeVisible();
+});
+
+test("the buttons fit on a small phone, and a phone cannot install", async ({ browser, device }, info) => {
+  const phone = await device({ signedIn: true, phone: true });
+  const bookId = await importBook(phone, story("River Book"));
+  for (const pluginId of ["paige.translation", "paige.people"]) await phone.call("plugins.turn", { bookId, pluginId, on: true });
+  const context = await browser.newContext({ viewport: { width: 320, height: 640 }, locale: "zh-CN", userAgent: "Android" });
+  const page = await context.newPage();
+  await open(page, phone, "River Book");
+  await showBars(page);
+  // Half of a button at the edge shows that the row goes on.
+  const next = await tool(page, "译文").boundingBox();
+  expect(next && next.x < 310 && next.x + next.width > 320).toBe(true);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath("phone.png") });
+  await tool(page, "人物").click();
+  await page.locator(".reader-panel").getByRole("button", { name: "开始", exact: true }).click();
+  await expect(page.locator(".reader-panel")).toContainText("在等电脑开始。");
+  await page.screenshot({ path: info.outputPath("phone-panel.png") });
+  await openSettings(page, phone);
+  await expect(page.getByText("请在电脑上安装插件。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "安装插件" })).toHaveCount(0);
+  await context.close();
+});

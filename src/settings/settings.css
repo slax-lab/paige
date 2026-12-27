@@ -107,6 +107,27 @@
   }
 }
 
+.settings-plugin {
+  display: grid;
+  gap: var(--gap-3);
+  overflow-wrap: anywhere;
+}
+
+.settings-plugin p {
+  margin: 0;
+}
+
+.settings-plugin pre {
+  max-height: 30vh;
+  margin: 0;
+  overflow: auto;
+  padding: var(--gap-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  font: inherit;
+  white-space: pre-wrap;
+}
+
 .settings-app {
   font: 600 var(--text-large) / 1.4 var(--serif);
 }

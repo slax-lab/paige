@@ -175,6 +175,7 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
     app.store()?.set_local(SELECTED, &source)?;
     app.ai().running.wake.notify_one();
     app.translation().wake.notify_one();
+    app.plugins().wake.notify_one();
     app.emit("ai.selected", ());
     Ok(())
 }
@@ -317,11 +318,11 @@ pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String
     run(app, prompt, text, Effort::Normal).await
 }
 
-/// Returns the whole answer to a translation prompt. The Claude subscription uses a smaller model for it, because a book
-/// has many parts and a question must still have quota.
-pub async fn translate_locally(app: &App, prompt: Prompt) -> Result<String> {
+/// Returns the whole answer to a prompt of a translation or a plugin. The Claude subscription uses a smaller model for it,
+/// because a book has many parts and a question must still have quota.
+pub async fn answer_in_background(app: &App, prompt: Prompt) -> Result<String> {
     let (send, mut pieces) = mpsc::channel(64);
-    let (result, text) = tokio::join!(run(app, prompt, send, Effort::Translation), async {
+    let (result, text) = tokio::join!(run(app, prompt, send, Effort::Background), async {
         let mut text = String::new();
         while let Some(piece) = pieces.recv().await {
             text.push_str(&piece);
@@ -334,7 +335,7 @@ pub async fn translate_locally(app: &App, prompt: Prompt) -> Result<String> {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Effort {
     Normal,
-    Translation,
+    Background,
 }
 
 async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effort) -> Result<String> {
@@ -355,7 +356,7 @@ async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effo
             AiSource::Codex(choice) => {
                 let choice = match effort {
                     Effort::Normal => models::complete(app, |models| &models.codex, choice),
-                    Effort::Translation => Choice::default(),
+                    Effort::Background => Choice::default(),
                 };
                 codex::answer(app, &prompt, &mut output, &choice).await
             }

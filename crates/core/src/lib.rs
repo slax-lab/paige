@@ -11,6 +11,7 @@ mod library;
 mod log;
 mod notes;
 mod place;
+mod plugins;
 mod secrets;
 mod sources;
 mod stand_ins;

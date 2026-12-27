@@ -26,7 +26,7 @@ use crate::learn;
 use crate::library::{self, Book};
 use crate::store::now_ms;
 use crate::{App, Error, Place, Result};
-pub use chapters::{Chapter, letters, words};
+pub use chapters::{Chapter, Passages, letters, words};
 pub use html::Paragraph;
 
 use archive::{Archive, MAX_RESOURCE, too_large};
@@ -225,6 +225,21 @@ pub async fn chapters(app: &App, book_id: &str) -> Result<Arc<Vec<Chapter>>> {
     .await
 }
 
+/// Returns the text and the language of a book for the plugins. A book in any language has it.
+pub async fn passages(app: &App, book_id: &str) -> Result<Arc<Passages>> {
+    work(app, book_id, |file| {
+        let passages = file.passages.get_or_init(|| {
+            let units = file.package.spine.iter().zip(&file.units);
+            Arc::new(chapters::passages(
+                units.map(|(path, unit)| (file.package.relative(path), unit)),
+                &file.package.metadata.language,
+            ))
+        });
+        Ok(passages.clone())
+    })
+    .await
+}
+
 async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(run)
         .await
@@ -295,6 +310,8 @@ struct BookFile {
     vertical: OnceLock<bool>,
     /// The text for a translation. Most books never need it.
     chapters: OnceLock<Arc<Vec<Chapter>>>,
+    /// The text for plugins.
+    passages: OnceLock<Arc<Passages>>,
 }
 
 impl BookFile {
@@ -309,6 +326,7 @@ impl BookFile {
             images: Mutex::default(),
             vertical: OnceLock::new(),
             chapters: OnceLock::new(),
+            passages: OnceLock::new(),
         })
     }
 
