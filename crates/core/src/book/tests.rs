@@ -66,6 +66,13 @@ pub fn titled(title: &str) -> Vec<u8> {
     book_with(&format!("<dc:title>{title}</dc:title>"), "", &[("a.xhtml", chapter)])
 }
 
+/// A book with this image as its cover, `c.png`.
+pub fn with_cover(image: &[u8]) -> Vec<u8> {
+    let metadata = "<dc:title>Cover</dc:title><meta name='cover' content='i1'/>";
+    let chapter: &[u8] = b"<html><body><p>Text</p></body></html>";
+    book_with(metadata, "", &[("a.xhtml", chapter), ("c.png", image)])
+}
+
 /// A book with these chapters, for the tests of other modules. The files are `0.xhtml`, `1.xhtml` and so on.
 pub fn with_chapters(bodies: &[String]) -> Vec<u8> {
     let files: Vec<(String, String)> = bodies

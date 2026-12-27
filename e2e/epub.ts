@@ -67,16 +67,19 @@ interface BookOptions {
   /** The body of each chapter. The key is the path. */
   chapters: Record<string, { title?: string; body: string }>;
   css?: string;
+  /** The path of the cover in `files`. */
+  cover?: string;
   files?: Record<string, string | Buffer>;
 }
 
-export function epub({ title, author = "", language = "zh-CN", rtl, chapters, css = "", files = {} }: BookOptions): Buffer {
+export function epub({ title, author = "", language = "zh-CN", rtl, chapters, css = "", cover, files = {} }: BookOptions): Buffer {
   const list = Object.entries(chapters);
   const up = (path: string) => "../".repeat(path.split("/").length - 1);
   const page = (path: string, body: string) =>
     `<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${language}">` +
     `<head><title/><link rel="stylesheet" href="${up(path)}style.css"/></head><body>${body}</body></html>`;
   const items = list.map(([path], index) => `<item id="c${index}" href="${path}" media-type="application/xhtml+xml"/>`);
+  if (cover) items.push(`<item id="cover" href="${cover}" properties="cover-image" media-type="image/png"/>`);
   const refs = list.map((_, index) => `<itemref idref="c${index}"/>`);
   const links = list.filter(([, { title }]) => title).map(([path, { title }]) => `<li><a href="${path}">${title}</a></li>`);
   return zip({
