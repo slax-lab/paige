@@ -34,6 +34,8 @@
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-sc": "^6.0.0",
+    "@fontsource-variable/noto-serif-sc": "^6.0.0",
+    "@fontsource-variable/source-serif-4": "^6.0.1",
     "@fontsource/ubuntu": "^6.0.0",
     "@tauri-apps/api": "^2.13.0",
     "react": "^19.3.1",
