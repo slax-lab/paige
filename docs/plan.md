@@ -12,5 +12,6 @@
 - [x] 8. 合并、独立评审、全平台验收。检查：[验收](eval.md)逐条有证据。
 - [x] 9. 全书翻译：见[变更说明](../changes/book-translation-v1/README.md)。检查：规格第 13 节的 11，以及 `npm run check`。
 - [ ] 10. 自动升级：从 GitHub 升级电脑上的应用。检查：用两个真实的 GitHub 版本，在 macOS、Windows 和 Linux 上各升级一次。见[变更说明](../changes/auto-update-v1/README.md)。
+- [ ] 11. 登录后自动启动：见[变更说明](../changes/start-at-login-v1/README.md)。检查：在 macOS、Windows 和 Linux 上各重启一次电脑，登录后从手机提问。
 
 第 2 到第 7 步同时进行。每一步只改自己的目录。共用文件 `src/commands.ts`、`src/styles.css` 和 `crates/core/src/app.rs` 有变化时，由负责整合的人合并。

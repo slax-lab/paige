@@ -97,6 +97,20 @@ await Promise.race([new Promise((resolve) => second.once("exit", resolve)), slee
 assert.equal(second.exitCode, 0, "the second process ends");
 assert.equal(first.exitCode, null);
 console.log("ok one process");
-// Node waits for a process that still runs and for the input.
 first.kill();
+for (let i = 0; i < 40 && window(); i++) await sleep(250);
+
+// The start at login opens no window. The next start shows it.
+const hidden = spawn(binary, ["--hidden"], { env: environment, stdio: "inherit" });
+process.on("exit", () => hidden.kill());
+await sleep(5000);
+assert.equal(hidden.exitCode, null, "the hidden app runs");
+assert.equal(window(), "", "the hidden app has no window");
+const third = spawn(binary, [], { env: environment, stdio: "inherit" });
+await Promise.race([new Promise((resolve) => third.once("exit", resolve)), sleep(10000).then(() => third.kill())]);
+for (let i = 0; i < 40 && !window(); i++) await sleep(250);
+assert.notEqual(window(), "", "the second start shows the window");
+console.log("ok a start without a window");
+// Node waits for a process that still runs and for the input.
+hidden.kill();
 process.exit(0);

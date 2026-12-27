@@ -60,10 +60,18 @@ function openFile(file) {
     event.sendEventWithOptionsTimeoutError(1, 5, null); 1`]);
 }
 
+/** The windows of the app that the user can see. */
+const windows = () => JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics");
+  const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)));
+  JSON.stringify(all.filter((item) => item.kCGWindowOwnerPID === ${running.pid} && item.kCGWindowIsOnscreen).map((item) => item.kCGWindowBounds))`]));
+
 fs.writeFileSync(path.join(work, "early 书.epub"), "early");
 fs.writeFileSync(path.join(work, "late.epub"), "late");
 try {
-  start("shell", { PAIGE_SIGNED_IN: "1" }, path.join(work, "early 书.epub"));
+  // The start at login writes into the home directory, so this app gets its own.
+  const agent = path.join(work, "home/Library/LaunchAgents/Paige.plist");
+  fs.mkdirSync(path.join(work, "home/Library"), { recursive: true });
+  start("shell", { PAIGE_SIGNED_IN: "1", HOME: path.join(work, "home") }, path.join(work, "early 书.epub"));
   await checkShell(app);
   await sleep(500);
   await receiveFiles(app);
@@ -78,14 +86,25 @@ try {
   await app.wait(`!!document.querySelector(".settings-check input:checked")`);
   await app.evaluate(`(document.querySelector(".settings-check input").click(), 1)`);
   await app.wait(`!document.querySelector(".settings-check input").checked`);
-  assert.deepEqual(await shell("shell.state"), { keepRunning: false, canKeepRunning: true });
+  assert.deepEqual(await shell("shell.state"), { keepRunning: false, canKeepRunning: true, startAtLogin: false });
   await app.evaluate(`(document.querySelector(".settings-check input").click(), 1)`);
   await app.wait(`!!document.querySelector(".settings-check input:checked")`);
-  assert.deepEqual(await shell("shell.state"), { keepRunning: true, canKeepRunning: true });
+  assert.deepEqual(await shell("shell.state"), { keepRunning: true, canKeepRunning: true, startAtLogin: false });
   await app.evaluate(`(document.querySelector(".settings-check").scrollIntoView({ block: "center" }), 1)`);
   await sleep(300);
   await snapshot("settings.png");
   console.log("ok the setting to keep running");
+
+  const login = `document.querySelectorAll(".settings-check input")[1]`;
+  await app.evaluate(`(${login}.click(), 1)`);
+  await app.wait(`${login}.checked`);
+  const command = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", agent], { encoding: "utf8" }));
+  assert.deepEqual(command.ProgramArguments, [fs.realpathSync(path.join(bundle, "Contents/MacOS/paige")), "--hidden"]);
+  assert.equal(command.RunAtLoad, true);
+  await app.evaluate(`(${login}.click(), 1)`);
+  await app.wait(`!${login}.checked`);
+  assert.ok(!fs.existsSync(agent));
+  console.log("ok the setting to start at login");
 
   await shareLog(app);
   await app.wait(`!!document.querySelector("dialog [role=status]")`);
@@ -104,9 +123,7 @@ try {
 
   // The window is the title bar and the page, and the page did not move.
   await sleep(1000);
-  const window = JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics");
-    const all = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0)));
-    JSON.stringify(all.filter((item) => item.kCGWindowOwnerPID === ${running.pid} && item.kCGWindowIsOnscreen).map((item) => item.kCGWindowBounds))`]));
+  const window = windows();
   const [top, bottom, width, height] = await app.evaluate(`(({ top, bottom }) => [top, bottom, innerWidth, innerHeight])(document.querySelector(".frame").getBoundingClientRect())`);
   console.log("the window and the page:", JSON.stringify(window), top, bottom, height);
   assert.deepEqual([top, bottom], [0, height]);
@@ -116,6 +133,14 @@ try {
   console.log("ok the page fills the window");
   await quit();
   console.log("ok quit");
+
+  start("shell", { PAIGE_SIGNED_IN: "1" }, "--hidden");
+  await app.wait("document.readyState === 'complete' && !!document.querySelector('#root > *')");
+  await sleep(1000);
+  // The menu bar icon is also a window, but it is small.
+  assert.deepEqual(windows().filter(({ Height }) => Height > 100), []);
+  await quit();
+  console.log("ok a start without a window");
 
   const server = await startServer(work);
   const books = writeBooks(path.join(work, "books"));

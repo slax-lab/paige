@@ -6,6 +6,8 @@ mod desktop;
 mod e2e;
 mod files;
 #[cfg(desktop)]
+mod startup;
+#[cfg(desktop)]
 mod updates;
 
 use std::borrow::Cow;
@@ -192,7 +194,9 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     handle
         .state::<files::Opened>()
         .set_inbox(handle.path().app_cache_dir()?.join("opened"));
-    tauri::async_runtime::spawn(forward(app, handle.clone()));
+    tauri::async_runtime::spawn(forward(app.clone(), handle.clone()));
+    // The first command starts the sync. A hidden window must not decide when that happens.
+    tauri::async_runtime::spawn(async move { app.call("account.state", Value::Null).await });
 
     let (navigation, new_window) = (handle.clone(), handle.clone());
     let window = WebviewWindowBuilder::new(handle, "main", WebviewUrl::default())
@@ -217,7 +221,7 @@ fn setup(handle: &AppHandle) -> Result<(), Failure> {
     #[cfg(desktop)]
     updates::start(handle);
     #[cfg(desktop)]
-    desktop::open_window(window)?;
+    desktop::open_window(window, &data_directory(handle)?)?;
     #[cfg(mobile)]
     window.build()?;
     #[cfg(feature = "e2e")]

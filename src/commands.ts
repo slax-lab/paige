@@ -334,6 +334,8 @@ export interface ShellState {
   keepRunning: boolean;
   /** `false` if the system has no tray. Then the app always ends with its window. */
   canKeepRunning: boolean;
+  /** The system starts the app without a window when the user logs in. */
+  startAtLogin: boolean;
 }
 
 /** A new version of the app on a computer. */
@@ -471,6 +473,7 @@ export interface Commands {
   /** The commands `shell.*` exist only in the app on a computer. Everywhere else the error is `unknownCommand`. */
   "shell.state": { args: None; result: ShellState };
   "shell.setKeepRunning": { args: { on: boolean }; result: ShellState };
+  "shell.setStartAtLogin": { args: { on: boolean }; result: ShellState };
   "shell.quit": { args: None; result: ShellState };
   /** Saves a file in the downloads directory and shows it in the file manager. */
   "shell.saveLog": { args: { name: string; text: string }; result: null };

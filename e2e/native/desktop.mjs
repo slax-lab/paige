@@ -1,4 +1,5 @@
 // The checks of the Linux and the Windows app. Both use the release package.
+import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { sleep } from "./app.mjs";
@@ -25,6 +26,12 @@ export async function checkDesktop({ start, server, books, work, out }) {
     await sleep(300);
     await snapshot("settings.png");
     console.log("ok a button works, and the app can stay in the tray");
+    const atLogin = (name, args) =>
+      app.run(`return (await window.__TAURI_INTERNALS__.invoke("call", ${JSON.stringify({ name, args })})).startAtLogin`);
+    assert.equal(await atLogin("shell.setStartAtLogin", { on: true }), true);
+    assert.equal(await atLogin("shell.state", {}), true);
+    assert.equal(await atLogin("shell.setStartAtLogin", { on: false }), false);
+    console.log("ok the setting to start at login");
     await app.quit();
 
     const data = { PAIGE_DATA: path.join(work, "account") };
