@@ -82,19 +82,22 @@ try {
   console.log("ok a file that opens in the running app");
 
   await app.click("设置", "Settings");
-  await app.wait(`!!document.querySelector(".settings-check input:checked")`);
-  await app.evaluate(`(document.querySelector(".settings-check input").click(), 1)`);
-  await app.wait(`!document.querySelector(".settings-check input").checked`);
+  // Other settings also have a check box, so the text finds the right one.
+  const box = (...texts) => `[...document.querySelectorAll(".settings-check")].find((item) => ${JSON.stringify(texts)}.some((text) => item.textContent.includes(text)))?.querySelector("input")`;
+  const keep = box("关闭窗口后继续运行", "Keep running after the window closes");
+  await app.wait(`${keep}?.checked`);
+  await app.evaluate(`(${keep}.click(), 1)`);
+  await app.wait(`!${keep}.checked`);
   assert.deepEqual(await shell("shell.state"), { keepRunning: false, canKeepRunning: true, startAtLogin: false });
-  await app.evaluate(`(document.querySelector(".settings-check input").click(), 1)`);
-  await app.wait(`!!document.querySelector(".settings-check input:checked")`);
+  await app.evaluate(`(${keep}.click(), 1)`);
+  await app.wait(`${keep}.checked`);
   assert.deepEqual(await shell("shell.state"), { keepRunning: true, canKeepRunning: true, startAtLogin: false });
-  await app.evaluate(`(document.querySelector(".settings-check").scrollIntoView({ block: "center" }), 1)`);
+  await app.evaluate(`(${keep}.scrollIntoView({ block: "center" }), 1)`);
   await sleep(300);
   await snapshot("settings.png");
   console.log("ok the setting to keep running");
 
-  const login = `document.querySelectorAll(".settings-check input")[1]`;
+  const login = box("登录电脑后自动启动", "Start when you log in to this computer");
   await app.evaluate(`(${login}.click(), 1)`);
   await app.wait(`${login}.checked`);
   const command = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", agent], { encoding: "utf8" }));
