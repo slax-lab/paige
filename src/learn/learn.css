@@ -110,7 +110,175 @@ button.learn-quote:hover {
   gap: var(--gap-3);
 }
 
-.learn-ask textarea,
+/* One card holds the quote, the text and the controls. The card shows the focus of the field. */
+.learn-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 16px 12px 12px;
+  border: var(--border) solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  transition: border-color var(--motion);
+}
+
+.learn-composer:focus-within {
+  border-color: var(--moss);
+}
+
+.learn-composer-quote {
+  position: relative;
+  margin: 0;
+  padding: 8px 32px 8px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  font-size: var(--text-small);
+}
+
+:root[data-theme="eink"] .learn-composer-quote {
+  border: 1px solid var(--ink);
+}
+
+.learn-composer-quote > span {
+  font-size: 12px;
+}
+
+.learn-composer-quote > p {
+  max-height: 66px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.learn-composer-quote > button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.learn-composer textarea {
+  width: 100%;
+  min-height: 48px;
+  max-height: 200px;
+  padding: 0 6px;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 16px;
+  line-height: 1.6;
+  resize: none;
+}
+
+.learn-composer-row {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+/* The menus use more lines when the space is small. The button stays at the right of the last line. */
+.learn-choices {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  min-height: 34px;
+}
+
+.learn-choices > .error {
+  flex-basis: 100%;
+}
+
+.learn-model {
+  padding: 2px 5px;
+  overflow-wrap: anywhere;
+}
+
+.learn-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 50%;
+}
+
+.learn-send:not(.primary) {
+  background: var(--sunken);
+}
+
+:root[data-theme="eink"] .learn-send:not(.primary) {
+  border-color: var(--ink);
+}
+
+/* On a wide window the box is at the bottom, the newest answer is above it, and the menus open upwards.
+   On a phone the box stays at the top, because the keyboard covers the bottom. */
+@media (min-width: 720px) {
+  .reader-panel-body:has(> .learn-ask) {
+    padding-bottom: 12px;
+  }
+
+  .learn-ask {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: var(--gap-3);
+    height: 100%;
+  }
+
+  .learn-ask > form {
+    flex: none;
+  }
+
+  /* The reversed direction keeps the end in view while an answer grows. */
+  .learn-ask > section {
+    display: flex;
+    flex: 1;
+    flex-direction: column-reverse;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .learn-ask > section > div {
+    display: grid;
+    gap: var(--gap-3);
+    margin-bottom: auto;
+  }
+
+  .learn-ask .learn-list {
+    display: flex;
+    flex-direction: column-reverse;
+  }
+
+  .learn-ask .learn-list > li:first-child {
+    padding-top: var(--gap-4);
+    border-top: var(--border) solid var(--line);
+  }
+
+  .learn-ask .learn-list > li:last-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .learn-ask .menu-list {
+    top: auto;
+    bottom: 100%;
+  }
+}
+
 .learn-exercise textarea {
   width: 100%;
   padding: var(--gap-2) var(--gap-3);
@@ -406,6 +574,18 @@ button.learn-quote:hover {
 @media (pointer: coarse) {
   .learn-small {
     min-height: var(--touch);
+  }
+
+  .learn-send {
+    width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  /* The sign stays small, but a finger can hit it. */
+  .learn-composer-quote > button::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
   }
 }
 

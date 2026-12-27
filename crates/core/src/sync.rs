@@ -22,7 +22,7 @@ use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::account::{Session, lock, session_of};
-use crate::ai::{Prompt, answer_locally};
+use crate::ai::{AiSource, Offer, Prompt, answer_locally};
 use crate::app::{reply, unknown};
 use crate::library::BookRecord;
 use crate::log::short;
@@ -197,6 +197,41 @@ pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>)
             Reply::Done { name } => return Ok(name),
             _ => return Err(unexpected()),
         }
+    }
+}
+
+/// The first question to a program for its models can take this time.
+const OFFER_LIMIT: Duration = Duration::from_secs(25);
+
+/// Sends one request to the computer that answers the questions. This does not close a connection that is slow.
+async fn request_computer(app: &App, request: &Request) -> Result<Reply> {
+    let none = || Error::new("noComputer", "no computer is online");
+    let engine = engine(app).ok_or_else(none)?;
+    let (_, connection, _) = engine.find_computer().await.ok_or_else(none)?;
+    let answer = async {
+        let mut receive = protocol::send(&connection, request).await?;
+        read_reply(&mut receive).await
+    };
+    timeout(OFFER_LIMIT, answer).await.map_err(gone)?
+}
+
+/// The models of the computer that answers the questions of this device. `None` if no computer is there, or if its app
+/// is older.
+pub async fn remote_offer(app: &App) -> Option<Offer> {
+    match request_computer(app, &Request::Offer).await {
+        Ok(Reply::Offer { offer }) => Some(offer),
+        Ok(_) => None,
+        Err(error) => {
+            app.log().failure("models of the computer", &error);
+            None
+        }
+    }
+}
+
+pub async fn select_remote(app: &App, source: AiSource) -> Result<()> {
+    match request_computer(app, &Request::Select { source }).await? {
+        Reply::Done { .. } => Ok(()),
+        _ => Err(unexpected()),
     }
 }
 
@@ -784,6 +819,14 @@ impl Engine {
             Request::Status => {
                 let answers = ai::has_source(&self.app);
                 write(send, &Reply::Status { answers }).await
+            }
+            Request::Offer => {
+                let offer = ai::offer(&self.app).await?;
+                write(send, &Reply::Offer { offer }).await
+            }
+            Request::Select { source } => {
+                ai::select_offered(&self.app, source).await?;
+                write(send, &Reply::Done { name: String::new() }).await
             }
             Request::Ask { prompt } => self.answer_question(prompt, send).await,
         }

@@ -1,8 +1,3 @@
-import type { HighlightColor } from "../commands";
-
-const colorsZh: Record<HighlightColor, string> = { yellow: "黄色", green: "绿色", blue: "蓝色", pink: "粉色" };
-const colorsEn: Record<HighlightColor, string> = { yellow: "Yellow", green: "Green", blue: "Blue", pink: "Pink" };
-
 export const texts = {
   zh: {
     close: "关闭",
@@ -24,12 +19,12 @@ export const texts = {
     writeNote: "写批注",
     copy: "复制",
     remove: "删除",
+    removeHighlight: "删除划线",
     removed: "已删除",
     undo: "撤销",
     save: "保存",
     cancel: "取消",
     notePlaceholder: "写下你的想法",
-    colors: colorsZh,
     footnote: "注释",
     goToNote: "去原文查看",
     image: "图片",
@@ -131,12 +126,12 @@ export const texts = {
     writeNote: "Note",
     copy: "Copy",
     remove: "Delete",
+    removeHighlight: "Delete",
     removed: "Deleted",
     undo: "Undo",
     save: "Save",
     cancel: "Cancel",
     notePlaceholder: "Write what you think",
-    colors: colorsEn,
     footnote: "Footnote",
     goToNote: "Show in the book",
     image: "Picture",

@@ -232,8 +232,8 @@ test("places and the page stay the same with a translation", async ({ page, devi
   // A highlight has the same offsets with and without the translation.
   const before = (await firstNumber(page)) as string;
   await select(page, before);
-  await page.getByRole("button", { name: "划线 · 绿色" }).click();
-  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "划线", exact: true }).click();
+  await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
   const highlight = async () => (await here.call<{ highlights: Highlight[] }>("notes.list", { bookId })).highlights[0]?.place;
   const place = await highlight();
   expect(place?.quote).toBe(before);
@@ -242,7 +242,7 @@ test("places and the page stay the same with a translation", async ({ page, devi
   expect(own?.place.start).toBe(place?.start);
   const covers = () =>
     page.evaluate((text) => {
-      const mark = document.querySelector('.reader-mark[data-style="green"]')?.getBoundingClientRect() as DOMRect;
+      const mark = document.querySelector('.reader-mark[data-style="line"]')?.getBoundingClientRect() as DOMRect;
       const found = [...document.querySelectorAll(".book-text p")].find((item) => item.textContent?.includes(text));
       const range = document.createRange();
       range.setStart(found?.firstChild as Node, 0);

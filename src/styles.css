@@ -13,6 +13,8 @@
   --shell: #a9652a;
   --shell-soft: #f3e6d8;
   --danger: #a8392c;
+  /* The line under highlighted text. */
+  --mark: #e8562a;
   --shadow: 0 1px 2px rgb(31 39 32 / 6%), 0 8px 24px rgb(31 39 32 / 10%);
 
   --sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
@@ -52,6 +54,7 @@
   --shell: #dc9e62;
   --shell-soft: #3a2b1d;
   --danger: #ec8d80;
+  --mark: #f27a50;
   --shadow: 0 8px 24px rgb(0 0 0 / 40%);
 }
 
@@ -68,6 +71,7 @@
   --shell: #000;
   --shell-soft: #fff;
   --danger: #000;
+  --mark: #000;
   --shadow: none;
   --border: 2px;
   --motion: 0s;
@@ -200,6 +204,111 @@ textarea {
 
 .error {
   color: var(--danger);
+}
+
+/* A menu with one choice. Its parent sets the position and the width. */
+.menu {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.menu-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+.menu svg {
+  flex: none;
+}
+
+.menu-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-list {
+  position: absolute;
+  z-index: 15;
+  top: 100%;
+  left: 0;
+  min-width: 180px;
+  max-width: 100%;
+  max-height: min(360px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 4px 0;
+  padding: 6px;
+  border: var(--border) solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.menu-list > div + div {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: var(--border) solid var(--line);
+}
+
+.menu-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 0;
+  background: none;
+  font-size: var(--text-small);
+  font-weight: 500;
+  text-align: start;
+}
+
+.menu-list button > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.menu-list button > span > span {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.menu-list button:is(:hover, :focus-visible) {
+  outline: 0;
+  background: var(--sunken);
+}
+
+/* This theme has no soft surfaces. */
+:root[data-theme="eink"] .menu-list button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .menu-button,
+  .menu-list button {
+    min-height: var(--touch);
+  }
 }
 
 /* The app frame: a rail on wide windows, a bar at the bottom on phones. */

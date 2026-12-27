@@ -1,9 +1,11 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { AiRoute, Events, Place, Question, ReadingPoint } from "../commands";
+import type { AiRoute, Commands, Events, Place, Question, ReadingPoint } from "../commands";
+import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { Markdown } from "./Markdown";
+import { OwnMenus, RemoteMenus } from "./ModelMenus";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
@@ -27,6 +29,10 @@ export function AskPanel(props: {
   bookId: string;
   place?: Place;
   here?: ReadingPoint;
+  /** The name of the chapter of `place`. */
+  chapter?: string;
+  /** Asks about the whole book again. */
+  onRemovePlace?: () => void;
   onGoTo: (place: Place) => void;
 }) {
   const text = useText(texts);
@@ -35,14 +41,32 @@ export function AskPanel(props: {
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const history = useRef<HTMLElement>(null);
   const note = useId();
   const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
-  const route = useRoute();
+  const [route, reloadRoute] = useRoute();
 
   // On a phone, the focus opens the keyboard. It would cover the old answers.
   useEffect(() => {
     if (place || matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
   }, [place]);
+
+  // The field grows with the text.
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [draft]);
+
+  // The button stops the newest answer.
+  const answering = questions.data
+    ?.filter((question) => question.status === "answering")
+    .reduce<Question | undefined>((a, b) => (a && a.createdAt > b.createdAt ? a : b), undefined);
+  const stop = (id: string) => {
+    setError(undefined);
+    call("ai.stop", { id }).catch((reason: CallError) => setError(reason.code));
+  };
 
   const change = (next: string) => {
     keepDraft(bookId, next);
@@ -58,6 +82,8 @@ export function AskPanel(props: {
       await call("ai.ask", { bookId, place, here: props.here, question });
       change("");
       await questions.reload();
+      // The new question is at the end.
+      if (history.current) history.current.scrollTop = 0;
     } catch (reason) {
       setError((reason as CallError).code);
     } finally {
@@ -81,34 +107,77 @@ export function AskPanel(props: {
           void ask();
         }}
       >
-        {place ? (
-          <blockquote className="learn-quote">{place.quote}</blockquote>
-        ) : (
+        {!place && (
           <p id={note}>
             <strong>{text.wholeBook}</strong>
             <br />
             <span className="small muted">{text.wholeBookNote}</span>
           </p>
         )}
-        <textarea
-          ref={field}
-          rows={3}
-          maxLength={LONGEST_QUESTION}
-          enterKeyHint="send"
-          aria-label={text.askLabel}
-          aria-describedby={place ? undefined : note}
-          placeholder={place ? text.askAboutPlace : text.askAboutBook}
-          value={draft}
-          onChange={(event) => change(event.target.value)}
-          onKeyDown={onKeyDown}
-        />
-        <div className="learn-row">
-          <p className="small muted" title={place ? text.sent : text.sentBook}>
-            {route && routeText(text, route.route, route.computer)}
-          </p>
-          <button type="submit" className="primary" disabled={!draft.trim() || sending}>
-            {text.send}
-          </button>
+        <p className="small muted" title={place ? text.sent : text.sentBook}>
+          {route && routeText(text, route.route, route.sources.computer)}
+        </p>
+        <div className="learn-composer">
+          {place && (
+            <blockquote className="learn-composer-quote">
+              {props.chapter && <span className="muted">{props.chapter}</span>}
+              <p>{place.quote}</p>
+              {props.onRemovePlace && (
+                <button
+                  type="button"
+                  aria-label={text.removeQuote}
+                  title={text.removeQuote}
+                  onClick={props.onRemovePlace}
+                >
+                  <Mark name="close" />
+                </button>
+              )}
+            </blockquote>
+          )}
+          <textarea
+            ref={field}
+            rows={1}
+            maxLength={LONGEST_QUESTION}
+            enterKeyHint="send"
+            aria-label={text.askLabel}
+            aria-describedby={place ? undefined : note}
+            placeholder={place ? text.askAboutPlace : text.askAboutBook}
+            value={draft}
+            onChange={(event) => change(event.target.value)}
+            onKeyDown={onKeyDown}
+          />
+          <div className="learn-composer-row">
+            <span className="learn-choices">
+              {route?.sources.computer ? (
+                <OwnMenus sources={route.sources} onChange={reloadRoute} />
+              ) : (
+                // A computer that is online without an AI also has a name. The user can choose one from here.
+                route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
+              )}
+            </span>
+            {(!answering || draft.trim()) && (
+              <button
+                type="submit"
+                className="primary learn-send"
+                aria-label={text.send}
+                title={text.send}
+                disabled={!draft.trim() || sending}
+              >
+                <Mark name="send" size={20} />
+              </button>
+            )}
+            {answering && (
+              <button
+                type="button"
+                className="learn-send"
+                aria-label={text.stop}
+                title={text.stop}
+                onClick={() => stop(answering.id)}
+              >
+                <Mark name="stop" size={20} />
+              </button>
+            )}
+          </div>
         </div>
         {error && (
           <p className="error" role="alert">
@@ -116,13 +185,19 @@ export function AskPanel(props: {
           </p>
         )}
       </form>
-      <section>
-        <h3>{text.history}</h3>
-        <Loaded from={questions}>
-          {(data) => (
-            <QuestionList questions={data} onGoTo={(question) => question.place && props.onGoTo(question.place)} />
-          )}
-        </Loaded>
+      <section ref={history}>
+        <div>
+          <h3>{text.history}</h3>
+          <Loaded from={questions}>
+            {(data) => (
+              <QuestionList
+                questions={data}
+                stopElsewhere={answering?.id}
+                onGoTo={(question) => question.place && props.onGoTo(question.place)}
+              />
+            )}
+          </Loaded>
+        </div>
       </section>
     </div>
   );
@@ -136,7 +211,8 @@ const ROUTE_PAUSE = 1000;
  * A request can itself change the sync state, so the pause prevents a loop without a rest.
  */
 function useRoute() {
-  const [data, setData] = useState<{ route: AiRoute; computer: boolean }>();
+  const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"] }>();
+  const reload = useRef(() => {});
   useEffect(() => {
     let stopped = false;
     let running = false;
@@ -149,7 +225,7 @@ function useRoute() {
         again = false;
         try {
           const [route, sources] = await Promise.all([call("ai.route"), call("ai.sources")]);
-          if (!stopped) setData({ route, computer: sources.computer });
+          if (!stopped) setData({ route, sources });
         } catch {
           // The old text stays. The next event asks again.
         }
@@ -157,10 +233,12 @@ function useRoute() {
       }
       running = false;
     };
+    reload.current = () => void load();
     void load();
     const stops = [
       on("sync.changed", () => void load()),
       on("account.changed", () => void load()),
+      on("ai.selected", () => void load()),
       // A finished question can use up the trial quota.
       on("records.changed", (event) => event.kinds.includes("qa") && void load()),
     ];
@@ -169,7 +247,7 @@ function useRoute() {
       for (const stop of stops) stop();
     };
   }, []);
-  return data;
+  return [data, () => reload.current()] as const;
 }
 
 function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean): string {
@@ -189,7 +267,7 @@ function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean
 /** Says why a question waits. The same data as for the next question, so the two texts agree. */
 function Queued() {
   const text = useText(texts);
-  const data = useRoute();
+  const [data] = useRoute();
   const reason = () => {
     switch (data?.route.via) {
       case "local":
@@ -197,7 +275,7 @@ function Queued() {
       case "computer":
         return text.queuedOnline(data.route.name ?? "");
       case "none":
-        if (data.computer) return text.queuedNoSourceHere;
+        if (data.sources.computer) return text.queuedNoSourceHere;
         return data.route.name ? text.queuedNoSource(data.route.name) : text.queuedOffline;
       default:
         return text.queued;
@@ -217,6 +295,8 @@ export function QuestionList(props: {
   canGoTo?: (question: Question) => boolean;
   /** The line above a question, for example the title of the book. */
   heading?: (question: Question) => string;
+  /** The question that has its stop button at another place. */
+  stopElsewhere?: string;
 }) {
   const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
   useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
@@ -231,6 +311,7 @@ export function QuestionList(props: {
           question={question}
           live={live[question.id]}
           heading={props.heading?.(question)}
+          stopElsewhere={props.stopElsewhere === question.id}
           onGoTo={props.canGoTo?.(question) === false ? undefined : () => props.onGoTo(question)}
         />
       ))}
@@ -242,6 +323,7 @@ function QuestionItem(props: {
   question: Question;
   live?: Events["ai.answer"];
   heading?: string;
+  stopElsewhere: boolean;
   onGoTo?: () => void;
 }) {
   const text = useText(texts);
@@ -285,7 +367,7 @@ function QuestionItem(props: {
       )}
       <div className="learn-row">
         <span className="small muted">{status === "done" && question.answeredBy}</span>
-        {(status === "answering" || status === "queued") && (
+        {((status === "answering" && !props.stopElsewhere) || status === "queued") && (
           <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
             {text.stop}
           </button>

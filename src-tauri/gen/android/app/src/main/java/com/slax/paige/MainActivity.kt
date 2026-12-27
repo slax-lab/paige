@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -12,6 +13,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.system.Os
 import android.view.ActionMode
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuInflater
@@ -104,6 +106,31 @@ class MainActivity : TauriActivity() {
       webView?.run {
         removeCallbacks(refreshBoox)
         postDelayed(refreshBoox, 250)
+      }
+    }
+
+    /** The same vibrations as the selection of the system. The settings of the user apply. */
+    @JavascriptInterface
+    fun feel(press: Boolean) {
+      val kind = when {
+        press -> HapticFeedbackConstants.LONG_PRESS
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 -> HapticFeedbackConstants.TEXT_HANDLE_MOVE
+        else -> return
+      }
+      webView?.run { post { performHapticFeedback(kind) } }
+    }
+
+    /** The back gesture does not start next to these heights, in CSS pixels. A negative height is no place. */
+    @JavascriptInterface
+    fun keepEdges(first: Float, second: Float) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+      webView?.run {
+        val density = resources.displayMetrics.density
+        // The system accepts at most 200 dp for each side.
+        val areas = listOf(first, second).filter { it >= 0 }.map {
+          Rect(0, ((it - 50) * density).toInt(), width, ((it + 50) * density).toInt())
+        }
+        post { systemGestureExclusionRects = areas }
       }
     }
 

@@ -1,11 +1,14 @@
 //! One answer from the official `claude` program. Checked with version 2.1.352.
 
-use serde_json::Value;
+use std::path::Path;
+
+use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use super::Prompt;
+use super::models::Model;
 use super::program::{self, Process};
-use super::source::{Effort, Output};
+use super::source::{Choice, Effort, Output};
 use crate::{App, Error, Result};
 
 /// `--safe-mode` turns off the instructions, skills, hooks, plugins and servers of the user, and keeps the sign-in.
@@ -30,13 +33,19 @@ const ARGS: &[&str] = &[
 const TRANSLATION_ARGS: &[&str] = &["--model", "sonnet"];
 const TRANSLATION_ENVIRONMENT: &[(&str, &str)] = &[("MAX_THINKING_TOKENS", "0")];
 
-pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Effort) -> Result<()> {
+pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Effort, choice: &Choice) -> Result<()> {
     let program = program::find(app, "claude")
         .await
         .ok_or_else(|| Error::new("programMissing", "claude is not installed"))?;
     let system = Some(("system", prompt.system.as_str()));
     let mut process = match effort {
-        Effort::Normal => Process::start_with_file(&program, ARGS, system, &[])?,
+        Effort::Normal => {
+            let mut args = ARGS.to_vec();
+            for (name, value) in [("--model", &choice.model), ("--effort", &choice.effort)] {
+                args.extend(value.iter().flat_map(|value| [name, value.as_str()]));
+            }
+            Process::start_with_file(&program, &args, system, &[])?
+        }
         Effort::Translation => {
             let args = [ARGS, TRANSLATION_ARGS].concat();
             Process::start_with_file(&program, &args, system, TRANSLATION_ENVIRONMENT)?
@@ -52,6 +61,74 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Eff
     };
     let (_, result) = tokio::join!(write, read(&mut process, output));
     result
+}
+
+/// The program tells its models before the first question. No model runs, so this uses no quota.
+const LIST_ARGS: &[&str] = &[
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--tools",
+    "",
+    "--safe-mode",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+];
+
+pub async fn models(program: &Path) -> Result<Vec<Model>> {
+    let mut process = Process::start(program, LIST_ARGS)?;
+    let request = json!({ "type": "control_request", "request_id": "models", "request": { "subtype": "initialize" } });
+    process.write_line(&request.to_string()).await;
+    while let Some(line) = process.line().await? {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if message["type"] == "control_response" {
+            return Ok(list(&message["response"]["response"]["models"]));
+        }
+    }
+    Err(process.failure())
+}
+
+/// The entry `default` has the full name of the default model. The other entries are the models.
+fn list(models: &Value) -> Vec<Model> {
+    let models = models.as_array().map_or(&[][..], Vec::as_slice);
+    let default = models.iter().find(|model| model["value"] == "default");
+    let default = default.map(|model| &model["resolvedModel"]);
+    let mut found = false;
+    models
+        .iter()
+        .filter(|model| model["value"] != "default")
+        .filter_map(|model| {
+            let is_default = !found && default.is_some_and(|name| *name == model["resolvedModel"]);
+            found |= is_default;
+            Model::new(
+                &model["value"],
+                &model["displayName"],
+                is_default,
+                &model["supportedEffortLevels"],
+                default_effort(&model["displayName"]),
+            )
+        })
+        .collect()
+}
+
+/// The program does not tell the level that it uses without a choice. These are the levels of its documentation:
+/// https://code.claude.com/docs/en/model-config#adjust-effort-level
+/// debt: a new exception needs a change here. The app sends the level that it shows, so the menu stays true.
+fn default_effort(name: &Value) -> Option<&'static str> {
+    let (series, version) = name.as_str()?.split_once(' ')?;
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    let version: (u32, u32) = (major.parse().ok()?, minor.parse().ok()?);
+    Some(match series {
+        "Opus" if version == (4, 7) => "xhigh",
+        "Fable" if version >= (5, 2) => "medium",
+        "Opus" | "Sonnet" | "Haiku" if version >= (5, 5) => "medium",
+        _ => "high",
+    })
 }
 
 async fn read(process: &mut Process, output: &mut Output) -> Result<()> {

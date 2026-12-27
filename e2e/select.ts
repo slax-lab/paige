@@ -1,14 +1,45 @@
 import { expect, type Page } from "@playwright/test";
 
-/** Selects the first visible copy of a text. The browser reports it in the same way as a selection by hand. */
+/**
+ * Selects the first visible copy of a text. On a computer, the browser reports it in the same way as a selection by hand.
+ * On a phone, a finger presses the text and moves the two handles.
+ */
 export async function select(page: Page, text: string) {
-  await page.evaluate((wanted) => {
-    const walker = document.createTreeWalker(document.querySelector(".reader-host") as Node, NodeFilter.SHOW_TEXT);
+  await page.evaluate(async (wanted) => {
+    const host = document.querySelector(".reader-host") as HTMLElement;
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const index = (node as Text).data.indexOf(wanted);
       const box = node.parentElement?.getBoundingClientRect();
       if (index < 0 || !box || box.left < 0 || box.left > innerWidth) continue;
-      document.getSelection()?.setBaseAndExtent(node, index, node, index + wanted.length);
+      if (!host.hasAttribute("data-touch")) {
+        document.getSelection()?.setBaseAndExtent(node, index, node, index + wanted.length);
+        return;
+      }
+      const letter = (at: number) => {
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + 1);
+        const { left, right, top, bottom } = [...range.getClientRects()].at(-1) as DOMRect;
+        return { left, right, middle: (top + bottom) / 2 };
+      };
+      const send = (target: Element, type: string, x: number, y: number) => {
+        const point = { clientX: x, clientY: y };
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        target.dispatchEvent(Object.assign(event, { touches: type === "touchend" ? [] : [point], changedTouches: [point] }));
+      };
+      const [first, last] = [letter(index), letter(index + wanted.length - 1)];
+      const press = [host, (first.left + first.right) / 2, first.middle] as const;
+      send(press[0], "touchstart", press[1], press[2]);
+      while (!document.querySelector(".reader-handle")) await new Promise((resolve) => setTimeout(resolve, 20));
+      send(press[0], "touchend", press[1], press[2]);
+      for (const [end, x, y] of [["end", last.right, last.middle], ["start", first.left, first.middle]] as const) {
+        const handle = document.querySelector(`.reader-handle[data-end="${end}"]`) as Element;
+        const line = handle.getBoundingClientRect();
+        send(handle, "touchstart", (line.left + line.right) / 2, (line.top + line.bottom) / 2);
+        send(handle, "touchmove", x, y);
+        send(handle, "touchend", x, y);
+      }
       return;
     }
     throw new Error(`${wanted} is not on the page`);

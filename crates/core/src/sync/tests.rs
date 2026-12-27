@@ -574,6 +574,53 @@ async fn a_computer_answers_the_question_of_a_phone() {
 }
 
 #[tokio::test]
+async fn a_phone_chooses_only_what_the_computer_offers() {
+    let world = World::new().await;
+    let (a, b) = pair(&world).await;
+    // The programs of the developer must not run.
+    a.app.use_stand_ins(crate::StandIns {
+        programs: Some(std::path::PathBuf::from("/nothing")),
+        ..(*a.app.stand_ins()).clone()
+    });
+    let api = json!({ "type": "openai", "baseUrl": "http://127.0.0.1:9/v1", "model": "m" });
+    a.call("ai.select", json!({ "source": api, "key": "secret" }))
+        .await
+        .unwrap();
+    let offer = b.call("ai.remote", json!({})).await.unwrap();
+    assert_eq!(
+        offer,
+        json!({
+            "claude": false, "codex": false, "selected": api, "recent": [api],
+            "models": { "claude": [], "codex": [] },
+        })
+    );
+
+    let claude = json!({ "type": "claude", "model": "opus", "effort": "low" });
+    b.call("ai.selectRemote", json!({ "source": claude })).await.unwrap();
+    assert_eq!(a.call("ai.sources", json!({})).await.unwrap()["selected"], claude);
+    b.call("ai.selectRemote", json!({ "source": api })).await.unwrap();
+    assert_eq!(a.call("ai.sources", json!({})).await.unwrap()["selected"], api);
+
+    // The text of a book must not go to an address that the user did not save on the computer.
+    for (source, code) in [
+        (
+            json!({ "type": "openai", "baseUrl": "https://example.com/v1", "model": "m" }),
+            "notOffered",
+        ),
+        (json!({ "type": "claude", "model": "--settings" }), "badModel"),
+    ] {
+        let result = b.call("ai.selectRemote", json!({ "source": source })).await;
+        assert_eq!(result.unwrap_err().code, code);
+    }
+    assert_eq!(a.call("ai.sources", json!({})).await.unwrap()["selected"], api);
+
+    // A phone offers nothing, and without a computer there is no list.
+    assert_eq!(a.call("ai.remote", json!({})).await.unwrap(), Value::Null);
+    a.app.close().await;
+    assert_eq!(b.call("ai.remote", json!({})).await.unwrap(), Value::Null);
+}
+
+#[tokio::test]
 async fn a_stopped_question_stops_the_model() {
     let world = World::new().await;
     let (a, b) = pair(&world).await;

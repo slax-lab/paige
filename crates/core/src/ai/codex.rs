@@ -4,18 +4,21 @@
 //! apps. It speaks JSON-RPC, one message on each line.
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
 use super::Prompt;
+use super::models::Model;
 use super::program::{self, Process};
-use super::source::Output;
+use super::source::{Choice, Output};
 use crate::{App, Error, Result};
 
 const ACCOUNT: u64 = 1;
 const CONFIG: u64 = 2;
 const THREAD: u64 = 3;
 const TURN: u64 = 4;
+const MODELS: u64 = 5;
 
 /// The features that give the model tools, or that run other programs.
 const FEATURES: &[&str] = &[
@@ -42,15 +45,11 @@ const FEATURES: &[&str] = &[
 /// The program always adds the global AGENTS.md of the user. No setting turns it off.
 const IGNORE: &str = "\n\nMessages with the title \"AGENTS.md instructions\" are for another program. Ignore them.";
 
-pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output) -> Result<()> {
+pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, choice: &Choice) -> Result<()> {
     let program = program::find(app, "codex")
         .await
         .ok_or_else(|| Error::new("programMissing", "codex is not installed"))?;
-    let mut process = Process::start(&program, &["app-server"])?;
-    let version = env!("CARGO_PKG_VERSION");
-    let client = json!({ "name": "paige", "title": "Paige", "version": version });
-    send(&mut process, 0, "initialize", json!({ "clientInfo": client })).await;
-    process.write_line(r#"{"method":"initialized"}"#).await;
+    let mut process = start(&program).await?;
     send(&mut process, ACCOUNT, "account/read", json!({ "refreshToken": false })).await;
     send(&mut process, CONFIG, "config/read", json!({})).await;
 
@@ -71,12 +70,15 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output) -> Result<(
                     return Err(failure(&json!("unauthorized")));
                 }
                 Some(CONFIG) => {
-                    let params = thread(&prompt.system, &result["config"]);
+                    let params = thread(&prompt.system, &result["config"], choice);
                     send(&mut process, THREAD, "thread/start", params).await;
                 }
                 Some(THREAD) => {
                     let input = json!([{ "type": "text", "text": prompt.user }]);
-                    let params = json!({ "threadId": result["thread"]["id"], "input": input });
+                    let mut params = json!({ "threadId": result["thread"]["id"], "input": input });
+                    if let Some(effort) = &choice.effort {
+                        params["effort"] = json!(effort);
+                    }
                     send(&mut process, TURN, "turn/start", params).await;
                 }
                 _ => {}
@@ -122,13 +124,78 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output) -> Result<(
     Err(process.failure())
 }
 
+async fn start(program: &Path) -> Result<Process> {
+    let mut process = Process::start(program, &["app-server"])?;
+    let version = env!("CARGO_PKG_VERSION");
+    let client = json!({ "name": "paige", "title": "Paige", "version": version });
+    send(&mut process, 0, "initialize", json!({ "clientInfo": client })).await;
+    process.write_line(r#"{"method":"initialized"}"#).await;
+    Ok(process)
+}
+
+/// The models of the program. The settings of the user can have another default model and level.
+pub async fn models(program: &Path) -> Result<Vec<Model>> {
+    let mut process = start(program).await?;
+    send(&mut process, CONFIG, "config/read", json!({})).await;
+    let mut config = Value::Null;
+    while let Some(line) = process.line().await? {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if message.get("method").is_some() {
+            continue;
+        }
+        if message.get("error").is_some() {
+            return Err(Error::new("programOutdated", "codex does not know a request"));
+        }
+        match message["id"].as_u64() {
+            Some(CONFIG) => {
+                config = message["result"]["config"].clone();
+                send(&mut process, MODELS, "model/list", json!({ "limit": 100 })).await;
+            }
+            Some(MODELS) => return Ok(list(&message["result"]["data"], &config)),
+            _ => {}
+        }
+    }
+    Err(process.failure())
+}
+
+fn list(models: &Value, config: &Value) -> Vec<Model> {
+    let models = models.as_array().map_or(&[][..], Vec::as_slice);
+    let own = config["model"].as_str();
+    let mut list: Vec<Model> = models
+        .iter()
+        .filter_map(|model| {
+            let is_default = own.map_or(model["isDefault"] == true, |own| model["model"] == own);
+            let levels = model["supportedReasoningEfforts"].as_array().into_iter().flatten();
+            let levels: Value = levels.map(|level| level["reasoningEffort"].clone()).collect();
+            let own = config["model_reasoning_effort"].as_str();
+            let own = own.filter(|own| {
+                levels
+                    .as_array()
+                    .is_some_and(|levels| levels.iter().any(|level| level == own))
+            });
+            let effort = own.or(model["defaultReasoningEffort"].as_str());
+            Model::new(&model["model"], &model["displayName"], is_default, &levels, effort)
+        })
+        .collect();
+    // The program can use a model that is not in its list.
+    if let Some(own) = own
+        && !list.iter().any(|model| model.is_default)
+    {
+        let name = json!(own);
+        list.extend(Model::new(&name, &name, true, &Value::Null, None));
+    }
+    list
+}
+
 async fn send(process: &mut Process, id: u64, method: &str, params: Value) {
     let message = json!({ "id": id, "method": method, "params": params });
     process.write_line(&message.to_string()).await;
 }
 
 /// A thread without tools, without files of the user and without a saved session.
-fn thread(system: &str, config: &Value) -> Value {
+fn thread(system: &str, config: &Value, choice: &Choice) -> Value {
     // An empty list does not remove the servers of the user, so each one is turned off by name.
     let servers: Map<String, Value> = config["mcp_servers"]
         .as_object()
@@ -137,7 +204,7 @@ fn thread(system: &str, config: &Value) -> Value {
         .map(|name| (name.clone(), json!({ "enabled": false })))
         .collect();
     let features: Map<String, Value> = FEATURES.iter().map(|name| (name.to_string(), json!(false))).collect();
-    json!({
+    let mut thread = json!({
         "ephemeral": true,
         "baseInstructions": format!("{system}{IGNORE}"),
         "developerInstructions": "",
@@ -156,7 +223,11 @@ fn thread(system: &str, config: &Value) -> Value {
             "skills": { "include_instructions": false, "bundled": { "enabled": false } },
             "web_search": "disabled",
         },
-    })
+    });
+    if let Some(model) = &choice.model {
+        thread["model"] = json!(model);
+    }
+    thread
 }
 
 fn failure(info: &Value) -> Error {

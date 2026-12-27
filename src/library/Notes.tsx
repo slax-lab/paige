@@ -103,14 +103,14 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
             {notes.map((note) => (
               <li key={note.kind + note.id}>
                 {book.deleted ? (
-                  <div className="library-note" data-color={colorOf(note)}>
+                  <div className="library-note" data-kind={note.kind}>
                     <NoteText note={note} date={date} />
                   </div>
                 ) : (
                   <button
                     type="button"
                     className="library-note"
-                    data-color={colorOf(note)}
+                    data-kind={note.kind}
                     onClick={() => onOpen(book.id, note.place)}
                   >
                     <NoteText note={note} date={date} />
@@ -133,8 +133,6 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
     </>
   );
 }
-
-const colorOf = (note: Note) => (note.kind === "highlight" ? note.color : "bookmark");
 
 function NoteText({ note, date }: { note: Note; date: Intl.DateTimeFormat }) {
   const text = useText(texts);

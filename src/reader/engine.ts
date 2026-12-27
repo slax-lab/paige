@@ -1,7 +1,9 @@
 import type { BookDetail, Place, TranslatedParagraph, UnitContent } from "../commands";
 import { BookPages } from "./bookPages";
 import { type PageLayout, pageLayout } from "./pageLayout";
+import type { Anchor } from "./popups";
 import { locate } from "./textMap";
+import type { Letter, TouchText } from "./touchSelection";
 import { type Mark, UnitView } from "./view";
 
 export interface Position {
@@ -153,6 +155,7 @@ export class Engine {
     const wanted = [this.index, this.index + 1, this.index - 1].filter((index) => this.options.detail.units[index]);
     for (const [index, view] of this.views) {
       if (Math.abs(index - this.index) <= 1) continue;
+      if (this.touched?.view === view) this.select();
       view.remove();
       this.late.delete(view);
       this.views.delete(index);
@@ -560,7 +563,7 @@ export class Engine {
   boxOf(place: Place): DOMRect | undefined {
     const view = this.views.get(this.indexOf(place.unit));
     const box = view?.rectAt(locate(view.map.text, place).start);
-    const frame = (this.paged ? this.sheet : this.options.host).getBoundingClientRect();
+    const frame = this.frameBox();
     const visible =
       box && box.right > frame.left && box.left < frame.right && box.bottom > frame.top && box.top < frame.bottom;
     return visible ? box : undefined;
@@ -592,22 +595,104 @@ export class Engine {
     return [...this.views.values()].filter((view) => (this.paged ? view.index === this.index : true));
   }
 
-  /** Reads the selected text. Returns nothing when the selection is not in the book. */
-  selection(): { place: Place; rect: DOMRect } | undefined {
+  /** Where a menu for a part of the text goes: above its first visible line or below its last one. */
+  anchorOf(place: Place): Anchor | undefined {
+    const view = this.views.get(this.indexOf(place.unit));
+    if (!view) return undefined;
+    const { start, end } = locate(view.map.text, place);
+    const origin = view.content.getBoundingClientRect();
+    const frame = this.frameBox();
+    const boxes = view
+      .boxesOf(start, Math.max(end, start + 1))
+      .map(({ left, right, top, bottom }) => ({
+        left: left + origin.left,
+        right: right + origin.left,
+        top: top + origin.top,
+        bottom: bottom + origin.top,
+      }))
+      // The selection can start on the page before. That page is next to the window.
+      .filter((box) => box.right > frame.left + 1 && box.left < frame.right - 1 && box.bottom > frame.top && box.top < frame.bottom);
+    const [first, last] = [boxes[0], boxes[boxes.length - 1]];
+    return first && last && { top: first.top, bottom: last.bottom, above: (first.left + first.right) / 2, below: (last.left + last.right) / 2 };
+  }
+
+  private frameBox(): DOMRect {
+    return (this.paged ? this.sheet : this.options.host).getBoundingClientRect();
+  }
+
+  // ---- The selection of a finger ----
+
+  private touched?: { view: UnitView; start: number; end: number };
+
+  /** The user selected text with a finger. */
+  get selecting(): boolean {
+    return this.touched !== undefined;
+  }
+
+  select(view?: UnitView, start = 0, end = 0) {
+    if (this.touched && this.touched.view !== view) this.touched.view.select();
+    this.touched = view && { view, start, end };
+    view?.select(this.touched);
+  }
+
+  /** The visible text of a chapter. */
+  private visibleText(view: UnitView): TouchText {
+    const frame = this.frameBox();
+    const [start, end] = this.paged
+      ? [view.pageStart(this.page, this.rtl), view.pageStart(this.page + 1, this.rtl)]
+      : [view.offsetBelow(frame.top), view.offsetBelow(frame.bottom)];
+    const columns = Number(this.options.host.style.getPropertyValue("--page-columns")) || 1;
+    const column = (x: number) => Math.max(0, Math.min(columns - 1, Math.floor(((x - frame.left) / frame.width) * columns)));
+    const all = view.letters(start, end);
+    const pages = Array.from({ length: columns }, (_, index) => all.filter(({ left, right }) => column((left + right) / 2) === index));
+    return {
+      text: view.map.text,
+      font: getComputedStyle(view.content).fontFamily,
+      // An empty page, for example after the end of a chapter, belongs to the other page.
+      lettersAt: (x) => (pages[column(x)]?.length ? (pages[column(x)] as Letter[]) : all),
+      select: (from, to) => this.select(view, from, to),
+    };
+  }
+
+  textAt(y: number): TouchText | undefined {
+    const view = this.visibleViews().find((item) => {
+      const { top, bottom } = item.element.getBoundingClientRect();
+      return top <= y && bottom > y;
+    });
+    return view && this.visibleText(view);
+  }
+
+  selectedText(): (TouchText & { start: number; end: number }) | undefined {
+    if (!this.touched) return undefined;
+    const { view, start, end } = this.touched;
+    return { ...this.visibleText(view), start, end };
+  }
+
+  /** Reads the text that a finger or the mouse selected. Returns nothing when the selection is not in the book. */
+  selection(): { place: Place; copy: string } | undefined {
+    if (this.touched) {
+      const { view, start, end } = this.touched;
+      const place = this.trimmed(view, start, end);
+      return place && { place, copy: view.textOf(place.start, place.end) };
+    }
     const selection = document.getSelection();
     if (!selection?.rangeCount || selection.isCollapsed) return undefined;
     const range = selection.getRangeAt(0);
     const view = this.visibleViews().find((item) => item.content.contains(range.startContainer));
     if (!view) return undefined;
-    let start = view.map.offsetOf(range.startContainer, range.startOffset);
     // A selection can end in another chapter in scroll mode. A place belongs to one chapter.
-    let end = view.content.contains(range.endContainer)
+    const end = view.content.contains(range.endContainer)
       ? view.map.offsetOf(range.endContainer, range.endOffset)
       : view.map.text.length;
+    const place = this.trimmed(view, view.map.offsetOf(range.startContainer, range.startOffset), end);
+    return place && { place, copy: selection.toString() };
+  }
+
+  /** A place without the space at its two ends. */
+  private trimmed(view: UnitView, start: number, end: number): Place | undefined {
     const { text } = view.map;
     while (start < end && /\s/.test(text.charAt(start))) start++;
     while (end > start && /\s/.test(text.charAt(end - 1))) end--;
-    if (start >= end) return undefined;
-    return { place: view.map.place(view.unit, start, end), rect: range.getBoundingClientRect() };
+    return start < end ? view.map.place(view.unit, start, end) : undefined;
   }
 }
