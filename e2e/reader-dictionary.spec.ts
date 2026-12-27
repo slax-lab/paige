@@ -24,10 +24,12 @@ test("one selected word shows its Chinese and English meaning", async ({ page, d
   const gap = () =>
     page.evaluate(() => {
       const box = document.querySelector(".reader-popover")?.getBoundingClientRect() as DOMRect;
-      const word = document.getSelection()?.getRangeAt(0).getBoundingClientRect() as DOMRect;
+      const word = (document.querySelector(".reader-selected") ?? document.getSelection()?.getRangeAt(0))?.getBoundingClientRect() as DOMRect;
       return Math.round(Math.max(word.top - box.bottom, box.top - word.bottom));
     });
-  await expect.poll(gap).toBe(10);
+  // The handles of a finger need more space.
+  const touch = await page.locator(".reader-host[data-touch]").count();
+  await expect.poll(gap).toBe(touch ? 24 : 10);
   await expect(page.getByRole("button", { name: "写批注" })).toBeVisible();
 
   // Another selection replaces the meaning, and a form shows its basic form.
@@ -49,6 +51,7 @@ test("other selections show only the menu", async ({ page, device }) => {
     await expect(meaning(page)).toHaveCount(0);
     page.off("request", count);
     expect(calls, text).toBe(lookups);
+    await page.keyboard.press("Escape");
     await page.evaluate(() => document.getSelection()?.removeAllRanges());
     await expect(menu(page)).toHaveCount(0);
   }
@@ -58,7 +61,7 @@ test("the menu works when the dictionary fails", async ({ page, device }) => {
   await openWords(page, await device({ signedIn: true }));
   await page.route(/dictionary\.lookup/, (route) => route.fulfill({ status: 500, json: { code: "unknown", message: "" } }));
   await select(page, "doubtfully");
-  await page.getByRole("button", { name: "划线 · 绿色" }).click();
-  await expect(page.locator('.reader-mark[data-style="green"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "划线", exact: true }).click();
+  await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

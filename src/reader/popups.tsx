@@ -1,73 +1,68 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { call } from "../api";
-import type { DictionaryEntry, Highlight, HighlightColor } from "../commands";
+import type { DictionaryEntry } from "../commands";
 import { useText } from "../ui/text";
-import { Icon } from "./icons";
+import { Icon, type IconName } from "./icons";
 import { texts } from "./text";
 
-export const colors: HighlightColor[] = ["yellow", "green", "blue", "pink"];
-
+/** The place of a window next to a part of the text, in pixels of the browser window. */
 export interface Anchor {
-  left: number;
-  right: number;
   top: number;
   bottom: number;
+  /** The middle of the first line, for a window above the text. */
+  above: number;
+  /** The middle of the last line, for a window below the text. */
+  below: number;
 }
 
+/** The anchor of something in one line. */
+export const anchorAt = ({ left, right, top, bottom }: Pick<DOMRect, "left" | "right" | "top" | "bottom">): Anchor => ({
+  top,
+  bottom,
+  above: (left + right) / 2,
+  below: (left + right) / 2,
+});
+
 /** A small window next to a part of the text. */
-export function Popover({ anchor, label, children }: { anchor: Anchor; label: string; children: ReactNode }) {
+export function Popover(props: { anchor: Anchor; label: string; className?: string; gap?: number; children: ReactNode }) {
+  const { anchor, label, className = "", gap = 10, children } = props;
   const box = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({ left: 0, top: 0 });
+  const [position, setPosition] = useState<{ left: number; top: number; side?: "above" | "below"; arrow: number }>();
 
   useLayoutEffect(() => {
     const element = box.current;
-    const frame = element?.parentElement?.getBoundingClientRect();
-    if (!element || !frame) return;
+    const parent = element?.parentElement;
+    if (!element || !parent) return;
     const place = () => {
+      const frame = parent.getBoundingClientRect();
       const { offsetWidth: width, offsetHeight: height } = element;
-      const gap = 10;
       const limit = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
       const above = anchor.top - frame.top - height - gap;
       const below = anchor.bottom - frame.top + gap;
-      // iPhones show their own menu above the selection, so this one goes below it.
-      const touch = matchMedia("(pointer: coarse)").matches;
-      const fitsBelow = below + height < frame.height - gap;
-      const useAbove = above > gap && !(touch && fitsBelow);
-      setPosition({
-        left: limit((anchor.left + anchor.right - width) / 2 - frame.left, 8, frame.width - width - 8),
-        top: limit(useAbove ? above : below, 8, frame.height - height - 8),
-      });
+      const side = above >= 8 ? "above" : below + height <= frame.height - 8 ? "below" : undefined;
+      const middle = (side === "below" ? anchor.below : anchor.above) - frame.left;
+      const left = limit(middle - width / 2, 8, frame.width - width - 8);
+      // Long text leaves no space above and below it. In the middle, the window does not cover the ends of the text.
+      const top = side === "above" ? above : side === "below" ? below : limit((frame.height - height) / 2, 8, frame.height);
+      setPosition({ left, top, side, arrow: limit(middle - left, 18, width - 18) });
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(element);
+    observer.observe(parent);
     return () => observer.disconnect();
-  }, [anchor]);
+  }, [anchor, gap]);
 
   return (
-    <div ref={box} className="reader-popover" role="dialog" aria-label={label} style={position}>
+    <div
+      ref={box}
+      className={`reader-popover ${className}`}
+      role="dialog"
+      aria-label={label}
+      data-side={position?.side}
+      style={{ left: position?.left ?? 0, top: position?.top ?? 0, ["--arrow" as string]: `${position?.arrow ?? 0}px` }}
+    >
       {children}
-    </div>
-  );
-}
-
-export function Colors({ value, onSelect }: { value?: HighlightColor; onSelect: (color: HighlightColor) => void }) {
-  const text = useText(texts);
-  return (
-    <div className="reader-colors">
-      {colors.map((color) => (
-        <button
-          type="button"
-          key={color}
-          data-style={color}
-          aria-label={`${text.highlight} · ${text.colors[color]}`}
-          aria-pressed={value === color}
-          title={text.colors[color]}
-          // The press must not remove the selection.
-          onPointerDown={(event) => event.preventDefault()}
-          onClick={() => onSelect(color)}
-        />
-      ))}
     </div>
   );
 }
@@ -115,37 +110,40 @@ export function SelectionMenu(props: {
   anchor: Anchor;
   /** The selected word, if the selection is one English word. */
   word?: string;
-  highlight?: Highlight;
-  onColor: (color: HighlightColor) => void;
-  onNote: () => void;
+  /** The text has handles, which need more space. */
+  handles?: boolean;
+  /** The note of a saved highlight. */
+  note?: string;
   onCopy: () => void;
-  onAsk: () => void;
+  /** Without it, the text already has a line. Then `onRemove` is there. */
+  onHighlight?: () => void;
   onRemove?: () => void;
+  onNote: () => void;
+  onAsk: () => void;
 }) {
   const text = useText(texts);
-  const { anchor, word, highlight, onColor, onNote, onCopy, onAsk, onRemove } = props;
-  const items: [string, () => void][] = [
-    [text.writeNote, onNote],
-    [text.copy, onCopy],
-    [text.ask, onAsk],
+  const { anchor, word, handles, note, onCopy, onHighlight, onRemove, onNote, onAsk } = props;
+  const items: [IconName, string, (() => void) | undefined][] = [
+    ["copy", text.copy, onCopy],
+    ["highlight", text.highlight, onHighlight],
+    ["remove", text.removeHighlight, onRemove],
+    ["write", text.writeNote, onNote],
+    ["ask", text.ask, onAsk],
   ];
-  if (onRemove) items.push([text.remove, onRemove]);
   return (
-    <Popover anchor={anchor} label={text.highlight}>
-      {highlight?.note && <p className="reader-note-preview">{highlight.note}</p>}
-      <Colors value={highlight?.color} onSelect={onColor} />
-      <div className="reader-actions">
-        {items.map(([label, run]) => (
-          <button
-            type="button"
-            className="plain"
-            key={label}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={run}
-          >
-            {label}
-          </button>
-        ))}
+    <Popover anchor={anchor} label={text.highlight} className="reader-menu" gap={handles ? 24 : 10}>
+      {note && <p className="reader-note-preview">{note}</p>}
+      <div className="reader-menu-items">
+        {items.map(
+          ([icon, label, run]) =>
+            run && (
+              // The press must not remove the selection.
+              <button type="button" className="plain" key={icon} onPointerDown={(event) => event.preventDefault()} onClick={run}>
+                <Icon name={icon} />
+                <span>{label}</span>
+              </button>
+            ),
+        )}
       </div>
       {word && <Meaning word={word} />}
     </Popover>
@@ -160,31 +158,28 @@ export function NoteEditor(props: {
   draft?: string;
   /** The last try failed just now. The app keeps the draft, so the user can leave without another try. */
   failed?: boolean;
-  color: HighlightColor;
-  /** The color of the highlight, if the note is not new. */
-  savedColor?: HighlightColor;
+  /** The note belongs to a saved highlight. */
+  saved: boolean;
   /** The text changed. An empty text means that there is nothing to keep. */
-  onDraft: (note: string, color: HighlightColor) => void;
-  onSave: (note: string, color: HighlightColor) => void;
+  onDraft: (note: string) => void;
+  onSave: (note: string) => void;
   onClose: () => void;
 }) {
   const text = useText(texts);
   const [note, setNote] = useState(props.draft ?? props.note);
-  const [color, setColor] = useState(props.color);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
   const finished = useRef(false);
   const leave = useRef(() => {});
   leave.current = () => {
-    if (finished.current || (props.failed && note === props.draft && color === props.color)) return;
-    // A new note without text is nothing. In a saved one, the user can remove the text or change only the color.
-    const changed = props.savedColor ? note !== props.note || color !== props.savedColor : note.trim() !== "";
-    if (changed) props.onSave(note, color);
+    if (finished.current || (props.failed && note === props.draft)) return;
+    // A new note without text is nothing. In a saved one, the user can remove the text.
+    const changed = props.saved ? note !== props.note : note.trim() !== "";
+    if (changed) props.onSave(note);
   };
-  const change = (nextNote: string, nextColor: HighlightColor) => {
-    setNote(nextNote);
-    setColor(nextColor);
-    props.onDraft(nextNote.trim() && nextNote !== props.note ? nextNote : "", nextColor);
+  const change = (next: string) => {
+    setNote(next);
+    props.onDraft(next.trim() && next !== props.note ? next : "");
   };
   // A click next to the editor, a key or the end of the book can close it. Only "Cancel" discards the text.
   useEffect(() => () => leave.current(), []);
@@ -195,7 +190,7 @@ export function NoteEditor(props: {
         onSubmit={(event) => {
           event.preventDefault();
           finished.current = true;
-          props.onSave(note, color);
+          props.onSave(note);
           props.onClose();
         }}
       >
@@ -206,16 +201,15 @@ export function NoteEditor(props: {
           value={note}
           placeholder={text.notePlaceholder}
           aria-label={text.writeNote}
-          onChange={(event) => change(event.target.value, color)}
+          onChange={(event) => change(event.target.value)}
         />
-        <Colors value={color} onSelect={(next) => change(note, next)} />
         <div className="reader-actions">
           <button
             type="button"
             className="plain"
             onClick={() => {
               finished.current = true;
-              props.onDraft("", color);
+              props.onDraft("");
               props.onClose();
             }}
           >

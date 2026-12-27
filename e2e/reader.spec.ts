@@ -217,8 +217,8 @@ test("highlights and notes are saved and visible in the text", async ({ page, de
   await openDiary(page, one);
 
   await select(page, "很好的月光");
-  await page.getByRole("button", { name: "划线 · 绿色" }).click();
-  await expect(marks(page, "green")).toHaveCount(1);
+  await page.getByRole("button", { name: "划线", exact: true }).click();
+  await expect(marks(page, "line")).toHaveCount(1);
   await expect(page.locator(".reader-popover")).toHaveCount(0);
 
   await select(page, "精神分外爽快");
@@ -235,7 +235,7 @@ test("highlights and notes are saved and visible in the text", async ({ page, de
 
   // The mark covers exactly its words.
   const covered = await page.evaluate(() => {
-    const mark = document.querySelector('.reader-mark[data-style="green"]')?.getBoundingClientRect() as DOMRect;
+    const mark = document.querySelector('.reader-mark[data-style="line"]')?.getBoundingClientRect() as DOMRect;
     const range = document.createRange();
     const walker = document.createTreeWalker(document.querySelectorAll(".book-body")[1] as Node, NodeFilter.SHOW_TEXT);
     let text = "";
@@ -255,15 +255,14 @@ test("highlights and notes are saved and visible in the text", async ({ page, de
   const box = (await page.locator('.reader-mark[data-sign="note"]').boundingBox()) as { x: number; y: number; width: number; height: number };
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByText("为什么爽快？")).toBeVisible();
-  await page.getByRole("button", { name: "划线 · 蓝色" }).click();
-  await expect(marks(page, "blue")).toHaveCount(1);
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  await page.getByRole("button", { name: "删除" }).click();
-  await expect(marks(page, "blue")).toHaveCount(0);
+  // The text already has a line, so the menu offers only its removal.
+  await expect(page.getByRole("button", { name: "划线", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "删除划线" }).click();
+  await expect(marks(page, "line")).toHaveCount(1);
 
   await page.reload();
   await page.getByText("呐喊").first().click();
-  await expect(marks(page, "green")).toHaveCount(1);
+  await expect(marks(page, "line")).toHaveCount(1);
 });
 
 test("a selection by mouse opens the menu, and a click elsewhere only closes it", async ({ page, device }, info) => {
@@ -294,15 +293,15 @@ test("a selection by mouse continues on the next page", async ({ page, device },
   await expect(foot(page)).toContainText("第 3 /");
   await page.mouse.move(600, 200, { steps: 3 });
   await page.mouse.up();
-  await page.getByRole("button", { name: "划线 · 粉色" }).click();
+  await page.getByRole("button", { name: "划线", exact: true }).click();
   const list = () => one.call<{ highlights: { place: { start: number; end: number; quote: string } }[] }>("notes.list", { bookId: id });
   await expect.poll(async () => (await list()).highlights.length).toBe(1);
   const place = (await list()).highlights[0]?.place;
   expect((place?.end ?? 0) - (place?.start ?? 0)).toBeGreaterThan(60);
-  await expect(marks(page, "pink").last()).toBeInViewport();
+  await expect(marks(page, "line").last()).toBeInViewport();
   await page.keyboard.press("ArrowLeft");
   await expect(foot(page)).toContainText("第 2 /");
-  await expect(marks(page, "pink").first()).toBeInViewport();
+  await expect(marks(page, "line").first()).toBeInViewport();
 });
 
 test("pictures outside the directory of the package arrive", async ({ page, device }) => {
@@ -579,7 +578,7 @@ test("a book cannot hide the highlights of the user", async ({ page, device }) =
   await importBook(one, epub({ title: "样式", css, chapters: { "a.xhtml": { title: "一", body: "<p>今天晚上，很好的月光。</p>" } } }));
   await openBook(page, one, "样式");
   await select(page, "月光");
-  await page.locator(".reader-popover button").first().click();
+  await page.getByRole("button", { name: "划线", exact: true }).click();
   await expect(page.locator(".reader-mark").first()).toBeAttached();
   await expect(page.locator(".reader-marks").first()).not.toHaveCSS("display", "none");
 });

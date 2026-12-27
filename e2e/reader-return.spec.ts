@@ -44,14 +44,6 @@ test("an empty note stays empty after a click on the page", async ({ page, devic
   await expect.poll(() => saved(one)).toEqual([["", "yellow"]]);
 });
 
-test("a new color of a note stays without a click on Save", async ({ page, device }) => {
-  const one = await device({ signedIn: true });
-  await openNote(page, one);
-  await page.locator('.reader-note-editor [data-style="blue"]').click();
-  await page.keyboard.press("Escape");
-  await expect.poll(() => saved(one)).toEqual([["旧的批注", "blue"]]);
-});
-
 test("a note that the user deletes in the text comes back with the undo", async ({ page, device }) => {
   const one = await device({ signedIn: true });
   await openMark(page, one);
