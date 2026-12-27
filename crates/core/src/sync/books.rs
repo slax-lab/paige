@@ -1,15 +1,18 @@
 //! The files of the books. A download continues after a break, and a file counts only after its SHA-256 is correct.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use iroh::endpoint::{Connection, SendStream};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use super::protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, unexpected, write};
-use crate::library::{BookRecord, file_path};
+use crate::library::{self, BookRecord, file_path};
 use crate::{App, Error, Result};
 
 const MAX_BOOK: u64 = 1024 * 1024 * 1024;
@@ -20,7 +23,7 @@ pub const PART: &str = "download";
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BookProgress {
-    pub total: usize,
+    /// The books that this device gets, but does not have yet.
     pub missing: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub download: Option<Download>,
@@ -40,10 +43,14 @@ pub struct Download {
     pub active: bool,
 }
 
-/// The files that this device needs. Removes parts of downloads that nobody needs any more.
+/// The files that this device needs, the most important one first. Removes parts of downloads that nobody needs any more.
 pub fn missing(app: &App) -> Result<Vec<String>> {
     let mut files = Vec::new();
-    for (id, book) in app.store()?.list::<BookRecord>("book")? {
+    let books = app.store()?.list::<BookRecord>("book")?;
+    let kept = library::kept(app, &books)?;
+    let mut books: HashMap<String, BookRecord> = books.into_iter().collect();
+    for id in kept {
+        let Some(book) = books.remove(&id) else { continue };
         // The ID is the start of the SHA-256. Without this check, the end of the download removes the file again.
         let is_own_file = book.file.get(..32) == Some(&id);
         if is_own_file && file_path(app, &book.file).is_ok_and(|path| !path.is_file()) {
@@ -123,6 +130,31 @@ pub async fn download(app: &App, connection: &Connection, file: &str, mut report
     })
     .await
     .map_err(|_| Error::new("storage", "the check of the book stopped"))?
+}
+
+/// The largest cover that goes to another device. Base64 makes it larger, and it must fit into one message.
+const MAX_COVER: usize = 4 * 1024 * 1024;
+
+/// Gets the cover of a book whose file stays on the other devices.
+pub async fn get_cover(app: &App, connection: &Connection, file: &str) -> Result<()> {
+    let request = Request::Cover { file: file.into() };
+    let (Reply::Cover { data }, _) = ask(connection, &request, REPLY_LIMIT).await? else {
+        return Err(unexpected());
+    };
+    let bytes = BASE64_STANDARD.decode(data).map_err(|_| unexpected())?;
+    let (app, file) = (app.clone(), file.to_string());
+    tokio::task::spawn_blocking(move || library::keep_cover(&app, &file, &bytes))
+        .await
+        .map_err(|_| Error::new("storage", "the work on the cover stopped"))?
+}
+
+pub async fn send_cover(app: &App, stream: &mut SendStream, file: &str) -> Result<()> {
+    let bytes = library::read_cover(app, file).await?;
+    if bytes.len() > MAX_COVER {
+        return Err(Error::new("tooLarge", "the cover is too large"));
+    }
+    let data = BASE64_STANDARD.encode(bytes);
+    write(stream, &Reply::Cover { data }).await
 }
 
 fn bad() -> Error {

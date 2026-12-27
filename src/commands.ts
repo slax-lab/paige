@@ -31,6 +31,8 @@ export interface Book {
   progress: number;
   /** `false` while the file is still on another device. */
   ready: boolean;
+  /** The file is not here yet, and this device gets it by itself. */
+  coming: boolean;
 }
 
 export interface DeletedBook {
@@ -334,8 +336,7 @@ export interface SyncState {
 
 /** The files of the books on this device. */
 export interface BookProgress {
-  total: number;
-  /** The number of books whose file is not here yet. */
+  /** The number of books that this device gets, but does not have yet. */
   missing: number;
   /** The current download, or the last one if it stopped before its end. */
   download?: {

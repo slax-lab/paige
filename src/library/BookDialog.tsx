@@ -1,6 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { call, resourceUrl } from "../api";
-import type { Book, BookInfo, Group } from "../commands";
+import type { Book, BookInfo } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
 import { Cover, OnlineCover } from "./Cover";
@@ -10,7 +10,6 @@ import { texts } from "./text";
 interface Props {
   /** Not set if another device deleted the book. */
   book?: Book;
-  groups: Group[];
   onClose: () => void;
   onDelete: (book: Book) => void;
 }
@@ -22,12 +21,11 @@ export function BookDialog({ book, onClose, ...rest }: Props) {
   return book ? <Details key={book.id} book={book} onClose={onClose} {...rest} /> : null;
 }
 
-function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
+function Details({ book, onClose, onDelete }: Props & { book: Book }) {
   const text = useText(texts);
   const [title, setTitle] = useState(book.title);
   const [author, setAuthor] = useState(book.author);
   const [description, setDescription] = useState(book.description ?? "");
-  const [groupId, setGroupId] = useState(book.groupId ?? "");
   const [pinned, setPinned] = useState(book.pinnedAt !== undefined);
   const [found, setFound] = useState<BookInfo[]>();
   const [info, setInfo] = useState<BookInfo>();
@@ -41,7 +39,6 @@ function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
         title,
         author,
         description,
-        groupId: groupId || null,
         // Only a change counts, because another device can change the pins while this is open.
         pinned: pinned === (book.pinnedAt !== undefined) ? undefined : pinned,
       });
@@ -117,19 +114,6 @@ function Details({ book, groups, onClose, onDelete }: Props & { book: Book }) {
               {text.author}
               <input value={author} onChange={(event) => setAuthor(event.target.value)} />
             </label>
-            {groups.length > 0 && (
-              <label>
-                {text.group}
-                <select value={groupId} onChange={(event) => setGroupId(event.target.value)}>
-                  <option value="">{text.ungrouped}</option>
-                  {groups.map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
             <label className="library-checkbox">
               <input type="checkbox" checked={pinned} onChange={(event) => setPinned(event.target.checked)} />
               {text.pin}

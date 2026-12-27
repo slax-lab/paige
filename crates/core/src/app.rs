@@ -162,7 +162,11 @@ impl App {
         let result = if path.starts_with(library::ONLINE_COVER) {
             library::online_cover(&self.bound(), book_id)
         } else {
-            book::resource(&self.bound(), book_id, path).await
+            match library::kept_cover(&self.bound(), book_id, path) {
+                Ok(Some(cover)) => Ok(cover),
+                Ok(None) => book::resource(&self.bound(), book_id, path).await,
+                Err(error) => Err(error),
+            }
         };
         // A page has many images, so only a problem gets a line.
         if let Err(error) = &result {

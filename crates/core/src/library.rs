@@ -40,6 +40,12 @@ pub const DELETED: &str = "deletedBook";
 /// The largest number of books that stay at the front of the shelf.
 const MAX_PINS: usize = 5;
 
+/// How many of the newest books a phone or a tablet gets by itself.
+const NEW_BOOKS: usize = 10;
+
+/// A cover of a book whose file is not on this device. It has the name of the file.
+const COVER: &str = "cover";
+
 /// The local value with the time of the last opening of each book on this device. It is not a part of the `progress`
 /// record: a look at a book must not replace the newer place of another device.
 const OPENED: &str = "openedBooks";
@@ -92,6 +98,8 @@ pub struct Book {
     pub opened_at: Option<u64>,
     progress: f64,
     ready: bool,
+    /// The file is not here yet, and this device gets it by itself.
+    coming: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -183,12 +191,13 @@ fn list(app: &App) -> Result<Vec<Book>> {
     let mut opened: HashMap<String, u64> = store.local(OPENED)?.unwrap_or_default();
     let books = store.list::<BookRecord>("book")?;
     let pins = pins(&books);
+    let kept = kept(app, &books)?;
     Ok(books
         .into_iter()
         .map(|(id, record)| {
             let progress = progress.remove(&id);
             let opened = opened.remove(&id);
-            let mut book = to_book(app, id, record, progress, &groups, &pins);
+            let mut book = to_book(app, id, record, progress, &groups, &pins, &kept);
             book.opened_at = book.opened_at.max(opened);
             book
         })
@@ -218,7 +227,30 @@ fn pins(books: &[(String, BookRecord)]) -> Vec<String> {
     pins.into_iter().take(MAX_PINS).map(|(_, id)| id.clone()).collect()
 }
 
-/// Moves a book to the front of the shelf of this device.
+/// The IDs of the books that this device keeps as files. The first one is the first to download.
+///
+/// A computer keeps all books, because the server has none of them. A phone keeps the books that the user opened on it,
+/// the pinned ones and the newest ones.
+pub fn kept(app: &App, books: &[(String, BookRecord)]) -> Result<Vec<String>> {
+    let opened: HashMap<String, u64> = app.store()?.local(OPENED)?.unwrap_or_default();
+    let mut opened: Vec<(u64, String)> = opened.into_iter().map(|(id, time)| (time, id)).collect();
+    opened.sort_by(|a, b| b.cmp(a));
+    let mut newest: Vec<(u64, &String)> = books.iter().map(|(id, book)| (book.added_at, id)).collect();
+    newest.sort_by(|a, b| b.cmp(a));
+    let count = if app.config().computer { books.len() } else { NEW_BOOKS };
+
+    let known: HashSet<&String> = books.iter().map(|(id, _)| id).collect();
+    let mut seen = HashSet::new();
+    Ok(opened
+        .into_iter()
+        .map(|(_, id)| id)
+        .chain(pins(books))
+        .chain(newest.into_iter().take(count).map(|(_, id)| id.clone()))
+        .filter(|id| known.contains(id) && seen.insert(id.clone()))
+        .collect())
+}
+
+/// Moves a book to the front of the shelf of this device. The device also keeps the file of the book from now on.
 pub fn mark_opened(app: &App, id: &str) -> Result<()> {
     let store = app.store()?;
     let mut opened: HashMap<String, u64> = store.local(OPENED)?.unwrap_or_default();
@@ -242,8 +274,9 @@ pub fn book(app: &App, id: &str) -> Result<Book> {
         .into_iter()
         .map(|(id, _)| id)
         .collect();
-    let pins = pins(&store.list("book")?);
-    Ok(to_book(app, id.into(), record, progress, &groups, &pins))
+    let books = store.list("book")?;
+    let (pins, kept) = (pins(&books), kept(app, &books)?);
+    Ok(to_book(app, id.into(), record, progress, &groups, &pins, &kept))
 }
 
 /// The path of the EPUB file of a book. The file is missing while it is still on another device.
@@ -262,12 +295,18 @@ fn to_book(
     progress: Option<ProgressRecord>,
     groups: &HashSet<String>,
     pins: &[String],
+    kept: &[String],
 ) -> Book {
-    let ready = file_path(app, &record.file).is_ok_and(|path| path.is_file());
+    let path = file_path(app, &record.file).ok();
+    let ready = path.as_ref().is_some_and(|path| path.is_file());
+    let has_cover = || path.is_some_and(|path| path.with_extension(COVER).is_file());
     // Another device can delete the group and not know about this book.
     record.group_id = record.group_id.filter(|group| groups.contains(group));
     record.pinned_at = record.pinned_at.filter(|_| pins.contains(&id));
-    record.cover = record.cover.filter(|cover| ready || cover.starts_with(ONLINE_COVER));
+    record.cover = record
+        .cover
+        .filter(|cover| ready || cover.starts_with(ONLINE_COVER) || has_cover());
+    let coming = !ready && kept.contains(&id);
     let (progress, opened_at) = progress.map_or((0.0, None), |found| (found.progress, found.opened_at));
     Book {
         id,
@@ -275,6 +314,7 @@ fn to_book(
         opened_at,
         progress: progress.clamp(0.0, 1.0),
         ready,
+        coming,
     }
 }
 
@@ -400,6 +440,69 @@ pub fn online_cover(app: &App, book_id: &str) -> Result<(String, Vec<u8>)> {
     Ok((kind.into(), bytes))
 }
 
+/// The books whose cover this device needs from another one: the files that it does not keep.
+pub fn missing_covers(app: &App) -> Result<Vec<String>> {
+    let books = app.store()?.list::<BookRecord>("book")?;
+    let kept = kept(app, &books)?;
+    let needs = |id: &String, book: &BookRecord| {
+        let is_inside = book
+            .cover
+            .as_ref()
+            .is_some_and(|cover| !cover.starts_with(ONLINE_COVER));
+        let is_away =
+            file_path(app, &book.file).is_ok_and(|path| !path.is_file() && !path.with_extension(COVER).is_file());
+        is_inside && is_away && !kept.contains(id) && book.file.get(..32) == Some(id)
+    };
+    Ok(books
+        .into_iter()
+        .filter(|(id, book)| needs(id, book))
+        .map(|(_, book)| book.file)
+        .collect())
+}
+
+/// Reads the cover in the file of a book, for a device that does not have the file.
+pub async fn read_cover(app: &App, file: &str) -> Result<Vec<u8>> {
+    let none = || Error::not_found("the cover");
+    let id = file.get(..32).ok_or_else(none)?;
+    let record: BookRecord = app.store()?.get("book", id)?.ok_or_else(none)?;
+    let path = record
+        .cover
+        .filter(|cover| !cover.starts_with(ONLINE_COVER))
+        .ok_or_else(none)?;
+    Ok(crate::book::resource(app, id, &path).await?.1)
+}
+
+/// Keeps a cover from another device.
+pub fn keep_cover(app: &App, file: &str, bytes: &[u8]) -> Result<()> {
+    // The bytes go to the interface as an image.
+    image_type(bytes).ok_or_else(|| Error::new("notImage", "the cover is not an image"))?;
+    let path = file_path(app, file)?.with_extension(COVER);
+    let _books = app.lock_books();
+    // The user can delete the book in between.
+    if app.store()?.get::<BookRecord>("book", &file[..32])?.is_none() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(path.with_file_name(""))?;
+    let part = path.with_extension("cover-part");
+    std::fs::write(&part, bytes)?;
+    Ok(std::fs::rename(part, path)?)
+}
+
+/// The cover from another device, if `path` is the cover of a book without a file.
+pub fn kept_cover(app: &App, book_id: &str, path: &str) -> Result<Option<(String, Vec<u8>)>> {
+    let Some(book) = app.store()?.get::<BookRecord>("book", book_id)? else {
+        return Ok(None);
+    };
+    let file = file_path(app, &book.file)?;
+    if file.is_file() || book.cover.as_deref() != Some(path) {
+        return Ok(None);
+    }
+    let Ok(bytes) = std::fs::read(file.with_extension(COVER)) else {
+        return Ok(None);
+    };
+    Ok(image_type(&bytes).map(|kind| (kind.into(), bytes)))
+}
+
 /// The media type of an image. SVG is not in the list, because it can contain scripts.
 pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
@@ -466,7 +569,9 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
 }
 
 fn remove_file(app: &App, file: &str) -> Result<()> {
-    match std::fs::remove_file(file_path(app, file)?) {
+    let path = file_path(app, file)?;
+    let _ = std::fs::remove_file(path.with_extension(COVER));
+    match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }

@@ -219,7 +219,7 @@ function Sync({ state, alone, onChange }: { state?: SyncState; alone: boolean; o
 }
 
 /** The books that still come from other devices. */
-function Books({ total, missing, download }: BookProgress) {
+function Books({ missing, download }: BookProgress) {
   const text = useText(texts);
   const language = useLanguage();
   const bytes = (count: number) => {
@@ -230,7 +230,7 @@ function Books({ total, missing, download }: BookProgress) {
   };
   return (
     <div className="account-books small">
-      <p>{text.booksHere(total - missing, total)}</p>
+      <p>{text.booksLeft(missing)}</p>
       {download && (
         <>
           <progress value={download.done} max={download.size} aria-label={`${percentOf(download)}%`} />
