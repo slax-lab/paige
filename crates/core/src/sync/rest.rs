@@ -1,0 +1,236 @@
+//! Decides when a phone or a reader with electronic paper closes its network, because an open one uses much energy:
+//! each connection sends something every 5 seconds, so the radio never sleeps. A computer never rests.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Deserialize;
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until, timeout};
+
+/// The time after an exchange or a start in which the next piece of work often comes.
+pub const SHORT: Duration = Duration::from_secs(5);
+/// The time for a user who works with the computer, for example with questions.
+pub const LONG: Duration = Duration::from_secs(2 * 60);
+/// How often electronic paper exchanges the records while the user reads.
+const PERIOD: Duration = Duration::from_secs(15 * 60);
+/// The end of the old connections and the start of the new ones.
+const OPEN_LIMIT: Duration = Duration::from_secs(4);
+
+/// What the user sees of the app. The same values as in `sync.screen` in src/commands.ts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Screen {
+    /// The network stays open.
+    #[default]
+    Normal,
+    /// The network opens for a user who needs it, and from time to time.
+    Eink,
+    /// The network sends the last changes and closes.
+    Hidden,
+}
+
+#[derive(Default)]
+struct State {
+    screen: Screen,
+    /// The network stays open until this time.
+    until: Option<Instant>,
+    /// The work that needs the network now.
+    holds: usize,
+    /// This device wrote something after the start of the last exchange.
+    unsent: bool,
+    /// The next regular exchange of electronic paper.
+    next: Option<Instant>,
+    is_open: bool,
+}
+
+impl State {
+    fn is_awake(&self) -> bool {
+        self.screen == Screen::Normal || self.holds > 0 || self.until.is_some_and(|until| until > Instant::now())
+    }
+
+    fn stay(&mut self, time: Duration) {
+        // Nobody looks at a hidden app.
+        let time = if self.screen == Screen::Hidden {
+            time.min(SHORT)
+        } else {
+            time
+        };
+        self.until = self.until.max(Some(Instant::now() + time));
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct Rest(Arc<watch::Sender<State>>);
+
+/// Keeps the network open until it drops.
+pub struct Hold(Rest);
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        self.0.0.send_modify(|state| {
+            state.holds -= 1;
+            state.stay(SHORT);
+        });
+    }
+}
+
+impl Rest {
+    /// Returns `true` if this device has something to send before it rests.
+    pub fn show(&self, screen: Screen) -> bool {
+        let mut last = false;
+        self.0.send_if_modified(|state| {
+            if state.screen == screen {
+                return false;
+            }
+            let was_awake = state.is_awake();
+            state.screen = screen;
+            state.next = None;
+            last = screen == Screen::Hidden && state.unsent;
+            if screen == Screen::Hidden {
+                state.until = None;
+            }
+            if last || was_awake || screen != Screen::Hidden {
+                state.stay(SHORT);
+            }
+            true
+        });
+        last
+    }
+
+    pub fn is_normal(&self) -> bool {
+        self.0.borrow().screen == Screen::Normal
+    }
+
+    /// `true` if the other devices get each change at once. Electronic paper collects the changes that are not urgent.
+    pub fn sends_all(&self) -> bool {
+        self.0.borrow().screen != Screen::Eink
+    }
+
+    pub fn stay(&self, time: Duration) {
+        self.0.send_modify(|state| state.stay(time));
+    }
+
+    pub fn hold(&self) -> Hold {
+        self.0.send_modify(|state| state.holds += 1);
+        Hold(self.clone())
+    }
+
+    pub fn wrote(&self, urgent: bool) {
+        self.0.send_modify(|state| {
+            state.unsent = true;
+            if urgent || state.screen == Screen::Hidden {
+                state.stay(LONG);
+            }
+        });
+    }
+
+    /// An exchange starts. If it fails, the next one still sends everything.
+    pub fn sends(&self) {
+        self.0.send_modify(|state| state.unsent = false);
+    }
+
+    pub fn set_open(&self, is_open: bool) {
+        self.0.send_modify(|state| {
+            state.is_open = is_open;
+            if is_open {
+                state.stay(SHORT);
+            } else if state.screen == Screen::Eink {
+                state.next = Some(Instant::now() + PERIOD);
+            }
+        });
+    }
+
+    /// Waits until the network is open, but not for ever.
+    pub async fn open(&self) {
+        let _ = timeout(OPEN_LIMIT, self.0.subscribe().wait_for(|state| state.is_open)).await;
+    }
+
+    pub async fn until_awake(&self) {
+        let mut state = self.0.subscribe();
+        loop {
+            let next = {
+                let state = state.borrow_and_update();
+                if state.is_awake() || state.next.is_some_and(|next| next <= Instant::now()) {
+                    return;
+                }
+                state.next
+            };
+            tokio::select! {
+                _ = state.changed() => {}
+                () = sleep_until(next.unwrap_or_else(Instant::now)), if next.is_some() => {}
+            }
+        }
+    }
+
+    pub async fn until_rest(&self) {
+        let mut state = self.0.subscribe();
+        loop {
+            let until = {
+                let state = state.borrow_and_update();
+                if !state.is_awake() {
+                    return;
+                }
+                // Without this time, only a change can end the work.
+                state
+                    .until
+                    .filter(|_| state.holds == 0 && state.screen != Screen::Normal)
+            };
+            tokio::select! {
+                _ = state.changed() => {}
+                () = sleep_until(until.unwrap_or_else(Instant::now)), if until.is_some() => {}
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Counts how often and how long the network is open in this time.
+    async fn run(rest: &Rest, time: Duration) -> (usize, Duration) {
+        let (mut starts, mut open) = (0, Duration::ZERO);
+        let _ = timeout(time, async {
+            loop {
+                rest.until_awake().await;
+                let start = Instant::now();
+                starts += 1;
+                rest.set_open(true);
+                rest.until_rest().await;
+                open += start.elapsed();
+                rest.set_open(false);
+            }
+        })
+        .await;
+        (starts, open)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn electronic_paper_opens_the_network_every_15_minutes() {
+        let rest = Rest::default();
+        rest.show(Screen::Eink);
+        let (starts, open) = run(&rest, Duration::from_secs(3600)).await;
+        assert_eq!(starts, 4);
+        assert!(open <= 4 * (SHORT + Duration::from_millis(10)), "{open:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_hidden_app_never_opens_the_network_again() {
+        let rest = Rest::default();
+        rest.show(Screen::Hidden);
+        assert_eq!(run(&rest, Duration::from_secs(24 * 3600)).await.0, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn work_keeps_the_network_open() {
+        let rest = Rest::default();
+        rest.show(Screen::Hidden);
+        let hold = rest.hold();
+        assert!(timeout(Duration::from_secs(600), rest.until_rest()).await.is_err());
+        drop(hold);
+        let start = Instant::now();
+        rest.until_rest().await;
+        assert!(start.elapsed() <= SHORT + Duration::from_millis(10));
+    }
+}

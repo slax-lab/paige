@@ -5,6 +5,7 @@
 mod books;
 pub mod network;
 pub mod protocol;
+pub mod rest;
 #[cfg(test)]
 mod tests;
 
@@ -15,20 +16,22 @@ use std::time::Duration;
 
 use iroh::endpoint::{Connection, ConnectionError, Incoming, RecvStream, SendStream};
 use iroh::{Endpoint, PublicKey};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Notify, Semaphore, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
 use crate::ai::{AiSource, Offer, Prompt, answer_locally};
-use crate::app::{reply, unknown};
+use crate::app::{args, reply, unknown};
 use crate::devices::{self, DeviceInfo, Session, lock, session_of};
 use crate::log::short;
 use crate::store::{Cursor, now_ms};
-use crate::{App, Error, Result, ai};
+use crate::{App, Error, Result, ai, plugins, translation};
 use books::{BookProgress, Download};
 use protocol::{REPLY_LIMIT, Reply, Request, ask, gone, quiet, read, read_reply, unexpected, write};
+use rest::{LONG, Rest, SHORT, Screen};
 
 const INTERVAL: Duration = Duration::from_secs(30);
 const AFTER_WRITE: Duration = Duration::from_secs(2);
@@ -134,15 +137,31 @@ pub enum Computer {
     Offline,
 }
 
-pub async fn call(app: &App, action: &str, _args: Value) -> Result<Value> {
+#[derive(Deserialize)]
+struct Show {
+    screen: Screen,
+}
+
+pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     match action {
+        "screen" => {
+            let Show { screen } = args(value)?;
+            // The other devices need the computer when nobody looks at it.
+            if !app.config().computer
+                && app.devices().rest.show(screen)
+                && let Some(engine) = engine(app)
+            {
+                engine.start_exchange(false);
+            }
+            reply(())
+        }
         "state" => reply(state(app)),
         "progress" => {
             let books = engine(app).map(|engine| lock(&engine.book_progress).clone());
             reply(books.unwrap_or_default())
         }
         "now" => {
-            if let Some(engine) = engine(app) {
+            if let Some(engine) = awake(app, SHORT).await {
                 engine.endpoint.network_change().await;
                 let _busy = engine.busy();
                 engine.exchange_all(false).await;
@@ -157,8 +176,39 @@ fn engine(app: &App) -> Option<Arc<Engine>> {
     lock(&session_of(app)?.engine).clone()
 }
 
+/// Opens the network if it rests, and keeps it open for this time.
+async fn awake(app: &App, time: Duration) -> Option<Arc<Engine>> {
+    session_of(app)?;
+    if !app.config().computer {
+        app.devices().rest.stay(time);
+        if engine(app).is_none() {
+            app.devices().rest.open().await;
+        }
+    }
+    engine(app)
+}
+
+/// Tells the other devices to read the new records now, also if the network rests.
+pub async fn tell_all(app: &App) {
+    let is_open = engine(app).is_some();
+    if let Some(engine) = awake(app, SHORT).await {
+        match is_open {
+            true => engine.tell_all().await,
+            false => engine.exchange_all(false).await,
+        }
+    }
+}
+
+/// The changes that another device must see now, because it works on them. The others can wait.
+fn is_urgent(kinds: &Value) -> bool {
+    let mut kinds = kinds.as_array().into_iter().flatten().filter_map(Value::as_str);
+    devices::is_about_devices(&Value::from_iter(kinds.clone()))
+        || kinds.any(|kind| [ai::QUESTION, translation::JOB, plugins::JOB].contains(&kind))
+}
+
 /// The user opened a book that is on another device.
 pub fn look_for_books(app: &App) {
+    app.devices().rest.stay(LONG);
     if let Some(engine) = engine(app) {
         engine.look_for_books();
         // The other device is possibly there again since the last regular exchange.
@@ -179,7 +229,7 @@ fn state(app: &App) -> SyncState {
 
 /// Looks for a computer that is online and has an AI source.
 pub async fn computer_online(app: &App) -> Computer {
-    let Some(engine) = engine(app) else {
+    let Some(engine) = awake(app, LONG).await else {
         return Computer::Offline;
     };
     match engine.find_computer().await {
@@ -193,7 +243,8 @@ pub async fn computer_online(app: &App) -> Computer {
 /// The name is the name of the service. The code `noComputer` means that no computer got the question.
 pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let none = || Error::new("noComputer", "no computer is online");
-    let engine = engine(app).ok_or_else(none)?;
+    let engine = awake(app, LONG).await.ok_or_else(none)?;
+    let _hold = app.devices().rest.hold();
     let Some((_, connection, true)) = engine.find_computer().await else {
         return Err(none());
     };
@@ -219,7 +270,8 @@ const OFFER_LIMIT: Duration = Duration::from_secs(25);
 /// Sends one request to the computer that answers the questions. This does not close a connection that is slow.
 async fn request_computer(app: &App, request: &Request) -> Result<Reply> {
     let none = || Error::new("noComputer", "no computer is online");
-    let engine = engine(app).ok_or_else(none)?;
+    let engine = awake(app, LONG).await.ok_or_else(none)?;
+    let _hold = app.devices().rest.hold();
     let (_, connection, _) = engine.find_computer().await.ok_or_else(none)?;
     let answer = async {
         let mut receive = protocol::send(&connection, request).await?;
@@ -250,7 +302,43 @@ pub async fn select_remote(app: &App, source: AiSource) -> Result<()> {
 
 /// Runs the sync until this device leaves the group or the app ends.
 pub async fn run(session: &Arc<Session>) {
-    let known = session.devices.subscribe();
+    let rest = session.app.devices().rest.clone();
+    rest.set_open(false);
+    let mut events = session.app.subscribe();
+    let writes = async {
+        loop {
+            match events.recv().await {
+                Ok(event) if event.name == "records.changed" && event.data["remote"] == false => {
+                    rest.wrote(is_urgent(&event.data["kinds"]));
+                }
+                Ok(_) => {}
+                Err(RecvError::Lagged(_)) => rest.wrote(false),
+                Err(RecvError::Closed) => return,
+            }
+        }
+    };
+    let work = async {
+        loop {
+            rest.until_awake().await;
+            let engine = open(session).await;
+            *lock(&session.engine) = Some(engine.clone());
+            rest.set_open(true);
+            engine.update(|_| {});
+            let known = session.devices.subscribe();
+            tokio::select! {
+                _ = async { tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers()) } => {}
+                () = rest.until_rest() => {}
+            }
+            // The interface gets no event. It would ask for the state again, and that opens the network.
+            *lock(&session.engine) = None;
+            rest.set_open(false);
+            engine.close(true).await;
+        }
+    };
+    tokio::join!(writes, work);
+}
+
+async fn open(session: &Session) -> Arc<Engine> {
     let local = session.app.stand_ins().network.clone();
     let endpoint = loop {
         match network::open(session.key.clone(), protocol::ALPN, local.as_deref()).await {
@@ -262,7 +350,7 @@ pub async fn run(session: &Arc<Session>) {
         }
     };
     let last_sync_at = session.app.store().and_then(|store| store.local(LAST_SYNC));
-    let engine = Arc::new(Engine {
+    Arc::new(Engine {
         app: session.app.clone(),
         endpoint,
         local,
@@ -276,13 +364,14 @@ pub async fn run(session: &Arc<Session>) {
             ..Progress::default()
         }),
         book_progress: Mutex::default(),
-    });
-    *lock(&session.engine) = Some(engine.clone());
-    engine.update(|_| {});
-    tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers());
+    })
 }
 
 impl Engine {
+    fn rest(&self) -> &Rest {
+        &self.app.devices().rest
+    }
+
     async fn schedule(self: &Arc<Self>, session: &Arc<Session>, mut known: watch::Receiver<Vec<DeviceInfo>>) {
         let mut events = self.app.subscribe();
         let mut tick = tokio::time::interval(INTERVAL);
@@ -303,7 +392,9 @@ impl Engine {
                     // The lost events can contain a write and a new device.
                     let (local, group) = match event {
                         Ok(event) if event.name == "records.changed" => {
-                            (event.data["remote"] == false, devices::is_about_devices(&event.data["kinds"]))
+                            let kinds = &event.data["kinds"];
+                            let is_now = self.rest().sends_all() || is_urgent(kinds);
+                            (event.data["remote"] == false && is_now, devices::is_about_devices(kinds))
                         }
                         Ok(_) => (false, false),
                         Err(_) => (true, true),
@@ -319,7 +410,9 @@ impl Engine {
                     write_at = None;
                     self.start_exchange(false);
                 }
-                _ = tick.tick() => self.start_exchange(false),
+                _ = tick.tick() => if self.rest().is_normal() {
+                    self.start_exchange(false);
+                },
                 changed = known.changed() => {
                     if changed.is_err() {
                         return;
@@ -327,7 +420,8 @@ impl Engine {
                     let devices = known.borrow_and_update().clone();
                     if self.use_devices(devices, &own_id) {
                         // The other device gets the same list at almost the same time, so the first try can be too early.
-                        self.start_exchange(true);
+                        // Electronic paper and a hidden app try only one time. A computer that is off costs energy.
+                        self.start_exchange(self.rest().is_normal());
                     }
                 }
             }
@@ -499,6 +593,7 @@ impl Engine {
 
     /// Reads and sends the new records of all devices.
     async fn exchange_all(self: &Arc<Self>, patient: bool) {
+        self.rest().sends();
         let mut tasks = JoinSet::new();
         for peer in self.all() {
             let engine = self.clone();
@@ -510,6 +605,7 @@ impl Engine {
     /// Tries again soon while the other device is there. A device that is not reachable gets another try only if the
     /// exchange is `patient`, because each try costs energy. The regular exchange and `accept` come back to it later.
     async fn exchange(self: &Arc<Self>, peer: &Arc<Peer>, patient: bool) {
+        let _hold = self.rest().hold();
         for pause in PAUSES {
             sleep(Duration::from_secs(pause)).await;
             let _one = peer.exchange.lock().await;
@@ -551,7 +647,7 @@ impl Engine {
     }
 
     /// Tells the devices that are online to read the new records now.
-    pub async fn tell_all(&self) {
+    async fn tell_all(&self) {
         let mut tasks = JoinSet::new();
         for connection in self.all().iter().filter_map(|peer| peer.live()) {
             tasks.spawn(async move { push(&connection).await });
@@ -642,6 +738,7 @@ impl Engine {
     async fn get_books(self: &Arc<Self>) {
         loop {
             self.books.notified().await;
+            let _hold = self.rest().hold();
             let mut error = None;
             let mut tried = HashSet::new();
             // The list is new for each book, so a book that the user opens now is the next one.
@@ -687,6 +784,7 @@ impl Engine {
         let mut without: HashSet<(usize, Option<String>)> = HashSet::new();
         loop {
             self.covers.notified().await;
+            let _hold = self.rest().hold();
             let app = self.app.clone();
             let list = tokio::task::spawn_blocking(move || crate::library::missing_covers(&app)).await;
             let mut fresh = 0;
@@ -887,6 +985,7 @@ impl Engine {
     }
 
     async fn answer(self: Arc<Self>, peer: &Arc<Peer>, connection: &Connection, send: SendStream, receive: RecvStream) {
+        let _hold = self.rest().hold();
         let (mut send, mut receive) = (send, receive);
         let request = timeout(REPLY_LIMIT, read(&mut receive)).await;
         // The removal closes the connections. This check does not depend on that.

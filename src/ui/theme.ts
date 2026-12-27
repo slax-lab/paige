@@ -25,13 +25,18 @@ export function setTheme(next: Theme) {
   apply();
 }
 
-function subscribe(listener: () => void) {
+/** `true` on electronic paper, also if the user selected another theme there. */
+export function isEink(): boolean {
+  return document.documentElement.dataset.theme === "eink" || window.PaigeActivity?.isEink?.() === true;
+}
+
+export function onTheme(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
 
 export function useTheme(): Theme {
-  return useSyncExternalStore(subscribe, () => theme);
+  return useSyncExternalStore(onTheme, () => theme);
 }
 
 dark?.addEventListener("change", apply);

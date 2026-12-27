@@ -21,7 +21,7 @@ mod source;
 #[cfg(test)]
 mod source_tests;
 
-pub use questions::{recover, watch};
+pub use questions::{KIND as QUESTION, recover, watch};
 pub use source::{
     AiSource, Offer, answer_in_background, answer_locally, can_search, offer, search_locally, select_offered,
 };
