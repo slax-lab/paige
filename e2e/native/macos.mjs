@@ -10,7 +10,7 @@ import { connect, freePort, sleep } from "./app.mjs";
 import { writeBooks } from "./books.mjs";
 import { checkPlace, checkTables, closeBook, firstBook, read } from "./reading.mjs";
 import { checkSecrets, saveSecrets } from "./secrets.mjs";
-import { checkShell, receiveFiles, shareLog } from "./shell.mjs";
+import { checkShell, KEEP_RUNNING, receiveFiles, shareLog, START_AT_LOGIN } from "./shell.mjs";
 
 const bundle = path.resolve(process.argv[2] ?? "target/debug/bundle/macos/Paige.app");
 const out = path.resolve("test-results/native/macos");
@@ -82,26 +82,25 @@ try {
   console.log("ok a file that opens in the running app");
 
   await app.click("设置", "Settings");
-  await app.wait(`!!document.querySelector(".settings-check input:checked")`);
-  await app.evaluate(`(document.querySelector(".settings-check input").click(), 1)`);
-  await app.wait(`!document.querySelector(".settings-check input").checked`);
+  await app.wait(`${KEEP_RUNNING}?.checked`);
+  await app.evaluate(`(${KEEP_RUNNING}.click(), 1)`);
+  await app.wait(`!${KEEP_RUNNING}.checked`);
   assert.deepEqual(await shell("shell.state"), { keepRunning: false, canKeepRunning: true, startAtLogin: false });
-  await app.evaluate(`(document.querySelector(".settings-check input").click(), 1)`);
-  await app.wait(`!!document.querySelector(".settings-check input:checked")`);
+  await app.evaluate(`(${KEEP_RUNNING}.click(), 1)`);
+  await app.wait(`${KEEP_RUNNING}?.checked`);
   assert.deepEqual(await shell("shell.state"), { keepRunning: true, canKeepRunning: true, startAtLogin: false });
-  await app.evaluate(`(document.querySelector(".settings-check").scrollIntoView({ block: "center" }), 1)`);
+  await app.evaluate(`(${KEEP_RUNNING}.scrollIntoView({ block: "center" }), 1)`);
   await sleep(300);
   await snapshot("settings.png");
   console.log("ok the setting to keep running");
 
-  const login = `document.querySelectorAll(".settings-check input")[1]`;
-  await app.evaluate(`(${login}.click(), 1)`);
-  await app.wait(`${login}.checked`);
+  await app.evaluate(`(${START_AT_LOGIN}.click(), 1)`);
+  await app.wait(`${START_AT_LOGIN}.checked`);
   const command = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", agent], { encoding: "utf8" }));
   assert.deepEqual(command.ProgramArguments, [fs.realpathSync(path.join(bundle, "Contents/MacOS/paige")), "--hidden"]);
   assert.equal(command.RunAtLoad, true);
-  await app.evaluate(`(${login}.click(), 1)`);
-  await app.wait(`!${login}.checked`);
+  await app.evaluate(`(${START_AT_LOGIN}.click(), 1)`);
+  await app.wait(`!${START_AT_LOGIN}.checked`);
   assert.ok(!fs.existsSync(agent));
   console.log("ok the setting to start at login");
 

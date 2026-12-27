@@ -67,6 +67,12 @@ export async function receiveFiles(app) {
   }), 1)`);
 }
 
+/** The checkbox of a setting, as JavaScript for the page. The labels are the Chinese and the English one. */
+const checkbox = (...labels) =>
+  `([...document.querySelectorAll(".settings-check")].find((item) => ${JSON.stringify(labels)}.includes(item.textContent.trim()))?.querySelector("input"))`;
+export const KEEP_RUNNING = checkbox("关闭窗口后继续运行", "Keep running after the window closes");
+export const START_AT_LOGIN = checkbox("登录电脑后自动启动", "Start when you log in to this computer");
+
 /** Clicks a link to another site. */
 export const OPEN_LINK = `(() => { const link = document.createElement("a"); link.href = "https://example.com/"; link.target = "_blank"; document.body.append(link); link.click(); link.remove(); return 1 })()`;
 
