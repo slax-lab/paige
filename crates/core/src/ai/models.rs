@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
@@ -27,26 +27,26 @@ struct Saved {
 }
 
 /// The value of the command `ai.models`. A program that is not installed has no models.
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Models {
     pub claude: Vec<Model>,
     pub codex: Vec<Model>,
 }
 
 /// The same shape as `AiModel` in src/commands.ts.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Model {
     /// Not set if the program did not tell its models. The program then decides.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     id: Option<String>,
     name: String,
     pub is_default: bool,
     /// In the order of `EFFORTS`.
-    efforts: Vec<&'static str>,
+    efforts: Vec<String>,
     /// The level without a choice. Not set for a model without levels.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    effort: Option<&'static str>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
 }
 
 impl Model {
@@ -54,9 +54,10 @@ impl Model {
     pub fn new(id: &Value, name: &Value, is_default: bool, levels: &Value, effort: Option<&str>) -> Option<Self> {
         let id = id.as_str().filter(|id| !id.is_empty())?;
         let levels = levels.as_array().map_or(&[][..], Vec::as_slice);
-        let efforts: Vec<_> = EFFORTS
+        let efforts: Vec<String> = EFFORTS
             .into_iter()
             .filter(|known| levels.iter().any(|level| level == known))
+            .map(Into::into)
             .collect();
         Some(Self {
             id: Some(id.into()),
@@ -64,9 +65,9 @@ impl Model {
             is_default,
             effort: efforts
                 .iter()
-                .copied()
-                .find(|level| Some(*level) == effort)
-                .or(efforts.first().copied()),
+                .find(|level| Some(level.as_str()) == effort)
+                .or(efforts.first())
+                .cloned(),
             efforts,
         })
     }
@@ -125,7 +126,7 @@ pub fn complete(app: &App, program: impl Fn(&Models) -> &Vec<Model>, choice: &Ch
     });
     if let Some(model) = model {
         choice.model = choice.model.or(model.id.clone());
-        choice.effort = choice.effort.or(model.effort.map(Into::into));
+        choice.effort = choice.effort.or(model.effort.clone());
     }
     choice
 }

@@ -5,7 +5,7 @@ import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { Markdown } from "./Markdown";
-import { ModelMenus } from "./ModelMenus";
+import { OwnMenus, RemoteMenus } from "./ModelMenus";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
@@ -148,7 +148,12 @@ export function AskPanel(props: {
           />
           <div className="learn-composer-row">
             <span className="learn-choices">
-              {route?.sources.computer && <ModelMenus sources={route.sources} onChange={reloadRoute} />}
+              {route?.sources.computer ? (
+                <OwnMenus sources={route.sources} onChange={reloadRoute} />
+              ) : (
+                // A computer that is online without an AI also has a name. The user can choose one from here.
+                route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
+              )}
             </span>
             {(!answering || draft.trim()) && (
               <button
@@ -233,6 +238,7 @@ function useRoute() {
     const stops = [
       on("sync.changed", () => void load()),
       on("account.changed", () => void load()),
+      on("ai.selected", () => void load()),
       // A finished question can use up the trial quota.
       on("records.changed", (event) => event.kinds.includes("qa") && void load()),
     ];

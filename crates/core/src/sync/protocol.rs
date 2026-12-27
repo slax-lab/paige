@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::time::Instant;
 
-use crate::ai::Prompt;
+use crate::ai::{AiSource, Offer, Prompt};
 use crate::store::{Cursor, Page};
 use crate::{Error, Result};
 
@@ -44,6 +44,12 @@ pub enum Request {
     Ask {
         prompt: Prompt,
     },
+    /// Asks which models this computer offers. An older app answers with the code `badMessage`.
+    Offer,
+    /// Changes the AI source of this computer. The answer is `Done`.
+    Select {
+        source: AiSource,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,6 +64,9 @@ pub enum Reply {
     },
     Status {
         answers: bool,
+    },
+    Offer {
+        offer: Offer,
     },
     Text {
         text: String,

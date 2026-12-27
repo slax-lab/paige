@@ -172,7 +172,45 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
         recent.push(source.clone());
     }
     app.store()?.set_local(RECENT, &recent)?;
-    app.store()?.set_local(SELECTED, &source)
+    app.store()?.set_local(SELECTED, &source)?;
+    app.ai().running.wake.notify_one();
+    app.translation().wake.notify_one();
+    app.emit("ai.selected", ());
+    Ok(())
+}
+
+/// What another device of the account can choose on this computer. It has no keys.
+/// The same shape as `AiOffer` in src/commands.ts.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Offer {
+    claude: bool,
+    codex: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selected: Option<AiSource>,
+    recent: Vec<AiSource>,
+    models: models::Models,
+}
+
+pub async fn offer(app: &App) -> Result<Offer> {
+    if !app.config().computer {
+        return Err(Error::new("notComputer", "only a computer has an AI source"));
+    }
+    Ok(Offer {
+        claude: program::find(app, "claude").await.is_some(),
+        codex: program::find(app, "codex").await.is_some(),
+        selected: selected(app)?,
+        recent: recent(app)?,
+        models: models::models(app).await,
+    })
+}
+
+/// A choice from another device. It cannot send the text of a book to an address that the user did not save here.
+pub async fn select_offered(app: &App, source: AiSource) -> Result<()> {
+    let is_program = matches!(source, AiSource::Claude(_) | AiSource::Codex(_));
+    if app.config().computer && !is_program && !recent(app)?.contains(&source) {
+        return Err(Error::new("notOffered", "this computer does not have the source"));
+    }
+    select(app, Some(source), None).await
 }
 
 /// A saved key. The key itself never leaves the core.

@@ -178,6 +178,15 @@ export type AiSource =
   | { type: "anthropic"; model: string }
   | { type: "openai"; baseUrl: string; model: string };
 
+/** What this device can choose on the computer that answers its questions. */
+export interface AiOffer {
+  claude: boolean;
+  codex: boolean;
+  selected?: AiSource;
+  recent: AiSource[];
+  models: { claude: AiModel[]; codex: AiModel[] };
+}
+
 /** Who answers: this computer, another computer of the account, the trial quota, or nobody now. */
 export interface AiRoute {
   via: "local" | "computer" | "trial" | "none";
@@ -421,6 +430,10 @@ export interface Commands {
   };
   /** Starts the programs to read their models. A program that is not installed has none. */
   "ai.models": { args: None; result: { claude: AiModel[]; codex: AiModel[] } };
+  /** The models of the computer that answers. `null` without a computer, or if its app is older. */
+  "ai.remote": { args: None; result: AiOffer | null };
+  /** Changes the choice of that computer. An API must be one of `recent`. */
+  "ai.selectRemote": { args: { source: AiSource }; result: null };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
   /** Without its key, the Claude API is not selected any more. */
@@ -503,6 +516,8 @@ export interface Events {
   "sources.progress": { downloadUrl: string; received: number; total?: number };
   /** `text` is the whole answer so far. */
   "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
+  /** The AI source of this computer changed, here or from another device. */
+  "ai.selected": null;
   "account.changed": AccountState;
   /** The list of `account.devices` changed. */
   "devices.changed": null;

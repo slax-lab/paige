@@ -136,6 +136,9 @@ const zh = {
   errors: {
     noSource: "还没有选择 AI。",
     notComputer: "只有电脑可以选择 AI。",
+    noComputer: "连不上你的电脑，没有换成。",
+    deviceOffline: "你的电脑没有回应。请再试一次。",
+    notOffered: "你的电脑上已经没有这个 AI。",
     programMissing: "没有找到这个程序。请先安装它。",
     programOutdated: "这个程序的版本太旧。请先更新它。",
     programFailed: "这个程序出了问题。请在终端里运行它，看看它能不能用。",
@@ -300,6 +303,9 @@ const en: typeof zh = {
   errors: {
     noSource: "No AI is chosen yet.",
     notComputer: "Only a computer can choose an AI.",
+    noComputer: "Your computer is not reachable, so nothing changed.",
+    deviceOffline: "Your computer does not answer. Try again.",
+    notOffered: "Your computer does not have this AI any more.",
     programMissing: "This program is not on the computer. Install it first.",
     programOutdated: "This program is too old. Update it first.",
     programFailed: "This program has a problem. Run it in a terminal to see if it works.",

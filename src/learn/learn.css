@@ -578,6 +578,14 @@ button.learn-quote:hover {
 
   .learn-send {
     width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  /* The sign stays small, but a finger can hit it. */
+  .learn-composer-quote > button::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
   }
 }
 

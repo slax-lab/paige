@@ -18,7 +18,15 @@ beforeEach(() => {
   replies = { "ai.route": { via: "local", name: "Claude" }, "ai.sources": { computer: true, recent: [] } };
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
     const name = url.split("/").at(-1) ?? "";
-    calls.push([name, JSON.parse(init.body)]);
+    const args = JSON.parse(init.body);
+    calls.push([name, args]);
+    // The core keeps the choice, and the interface reads it again.
+    const state = { "ai.select": "ai.sources", "ai.selectRemote": "ai.remote" }[name];
+    if (state && !replies[name]) {
+      const old = replies[state] as { recent: { type: string }[] };
+      const recent = [...old.recent.filter((source) => source.type !== args.source.type), args.source];
+      replies[state] = { ...old, selected: args.source, recent };
+    }
     const saved = replies[name] ?? null;
     const reply = name === "ai.questions" ? questions : typeof saved === "function" ? await saved() : saved;
     const failed = !!reply && typeof reply === "object" && "code" in reply;
@@ -261,7 +269,23 @@ test("the user removes the quote and asks about the whole book", () => {
   expect(remove).toHaveBeenCalledOnce();
 });
 
-test("a phone has no menus for the model", async () => {
+test("a phone shows and changes the model of the computer", async () => {
+  replies["ai.route"] = { via: "computer", name: "书房" };
+  replies["ai.sources"] = { computer: false, recent: [] };
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  render(<AskPanel bookId="b" place={place} onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  await pick("思考强度 Medium", /^Low/);
+  await menu("思考强度 Low");
+  expect(calls).toContainEqual(["ai.selectRemote", { source: { type: "claude", model: "opus", effort: "low" } }]);
+  expect(selections()).toEqual([]);
+  replies["ai.selectRemote"] = { code: "noComputer", message: "x" };
+  await pick("AI Claude", /^ChatGPT/);
+  await screen.findByText("连不上你的电脑，没有换成。");
+  await menu("AI Claude");
+});
+
+test("a phone has no menus for a computer with an older app", async () => {
   replies["ai.route"] = { via: "computer", name: "书房" };
   replies["ai.sources"] = { computer: false, recent: [] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);

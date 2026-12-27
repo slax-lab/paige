@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { type CallError, call } from "../api";
-import type { AiModel, AiSource, Commands, Effort } from "../commands";
+import type { AiModel, AiOffer, AiSource, Commands, Effort } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { useText } from "../ui/text";
@@ -19,30 +19,57 @@ const isProgram = (source?: AiSource): source is Program => source?.type === "cl
 const nameOf = (source: AiSource) =>
   isProgram(source) ? PROGRAMS[source.type] : source.type === "openai" ? hostOf(source.baseUrl) : "Claude API";
 
-/** The menus in the question field of a computer: who answers, with which model, and how long the model thinks. */
-export function ModelMenus({
-  sources,
-  onChange,
-}: {
-  sources: Commands["ai.sources"]["result"];
+/** The menus of this computer. */
+export function OwnMenus({ sources, onChange }: { sources: Commands["ai.sources"]["result"]; onChange: () => void }) {
+  const models = useData(() => call("ai.models"), []).data;
+  return <ModelMenus {...sources} models={models} select={(source) => call("ai.select", { source })} onChange={onChange} />;
+}
+
+/** The menus of the computer that answers this device. A choice also changes that computer. */
+export function RemoteMenus({ computer, onChange }: { computer: string; onChange: () => void }) {
+  const offer = useData(() => call("ai.remote"), [], [computer]);
+  if (!offer.data) return null;
+  return (
+    <ModelMenus
+      {...offer.data}
+      select={(source) => call("ai.selectRemote", { source })}
+      onChange={() => {
+        void offer.reload();
+        onChange();
+      }}
+    />
+  );
+}
+
+/** Who answers, with which model, and how long the model thinks. */
+function ModelMenus(props: {
+  claude: boolean;
+  codex: boolean;
+  selected?: AiSource;
+  recent: AiSource[];
+  models?: AiOffer["models"];
+  select: (source: AiSource) => Promise<unknown>;
   /** The choice is saved. */
   onChange: () => void;
 }) {
   const text = useText(texts);
-  const models = useData(() => call("ai.models"), []).data;
+  const { models, recent } = props;
   // The choice shows at once, and the saved one follows.
   const [chosen, setChosen] = useState<AiSource>();
   const [error, setError] = useState<string>();
   const [typing, setTyping] = useState(false);
-  const selected = chosen ?? sources.selected;
+  const selected = chosen ?? props.selected;
   const program = isProgram(selected) ? selected : undefined;
+
+  // Another device can also change the choice, so the saved one has the last word.
+  useEffect(() => setChosen(undefined), [recent]);
 
   const choose = async (source: AiSource) => {
     setChosen(source);
     setError(undefined);
     try {
-      await call("ai.select", { source });
-      onChange();
+      await props.select(source);
+      props.onChange();
     } catch (reason) {
       setChosen(undefined);
       setError((reason as CallError).code);
@@ -54,13 +81,13 @@ export function ModelMenus({
   // The program can have a level that this model does not have.
   const effort = model?.efforts.find((level) => level === program?.effort) ?? model?.effort;
 
-  const programs = (["claude", "codex"] as const).filter((type) => sources[type] || selected?.type === type);
-  const apis = sources.recent.filter((source) => !isProgram(source));
+  const programs = (["claude", "codex"] as const).filter((type) => props[type] || selected?.type === type);
+  const apis = recent.filter((source) => !isProgram(source));
   // The order must not change with each choice.
   apis.sort((a, b) => a.type.localeCompare(b.type));
   const ais = [
     ...programs.map((type): [AiSource, string] => [
-      sources.recent.find((source) => source.type === type) ?? { type },
+      recent.find((source) => source.type === type) ?? { type },
       text.subscription,
     ]),
     ...apis.map((source): [AiSource, string] => [source, "API"]),

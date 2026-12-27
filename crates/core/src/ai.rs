@@ -3,7 +3,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::app::{args, reply, unknown};
-use crate::{App, Place, Result};
+use crate::{App, Place, Result, sync};
 
 mod claude;
 mod codex;
@@ -19,7 +19,7 @@ mod source;
 mod source_tests;
 
 pub use questions::{recover, watch};
-pub use source::{answer_locally, translate_locally};
+pub use source::{AiSource, Offer, answer_locally, offer, select_offered, translate_locally};
 
 /// What the AI module keeps in memory for one app.
 #[derive(Default)]
@@ -55,6 +55,11 @@ struct Select {
 }
 
 #[derive(Deserialize)]
+struct Remote {
+    source: AiSource,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Ask {
     book_id: String,
@@ -79,12 +84,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         "sources" => reply(source::sources(app).await?),
         "select" => {
             let Select { source, key } = args(value)?;
-            source::select(app, source, key).await?;
-            app.ai().running.wake.notify_one();
-            app.translation().wake.notify_one();
-            reply(())
+            reply(source::select(app, source, key).await?)
         }
         "models" => reply(models::models(app).await),
+        "remote" => reply(sync::remote_offer(app).await),
+        "selectRemote" => reply(sync::select_remote(app, args::<Remote>(value)?.source).await?),
         "deleteKey" => reply(source::delete_key(app, &args::<Id>(value)?.id).await?),
         "test" => {
             let prompt = Prompt {
