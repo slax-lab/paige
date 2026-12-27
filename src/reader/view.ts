@@ -369,7 +369,9 @@ export class UnitView {
         parts.push(part);
       }
     }
-    this.layer.replaceChildren(...parts);
+    // Most layouts do not move the marks, for example when a font file arrives that this page does not need.
+    const same = parts.length === this.layer.childElementCount && parts.every((part, at) => part.isEqualNode(this.layer.children[at] ?? null));
+    if (!same) this.layer.replaceChildren(...parts);
     this.paintSelection();
   }
 
