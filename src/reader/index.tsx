@@ -633,6 +633,15 @@ function OpenBook(props: {
     };
   }, [covered]);
 
+  // This is on the root, because shell.js gives the colour of the root to the bars of Android.
+  useLayoutEffect(() => {
+    if (!settings.sepia) return;
+    document.documentElement.dataset.paper = "sepia";
+    return () => {
+      delete document.documentElement.dataset.paper;
+    };
+  }, [settings.sepia]);
+
   // The selection of text. On phones the handles change it after the finger is up, so this follows the selection itself.
   const pressed = useRef(false);
   const hadPopup = useRef(false);
@@ -911,7 +920,7 @@ function OpenBook(props: {
   );
 
   return (
-    <div className="reader" data-paper={settings.sepia ? "sepia" : undefined} data-panel={panel}>
+    <div className="reader" data-panel={panel}>
       <div className="reader-stage" data-bars={bars || undefined}>
         <div
           ref={host}
