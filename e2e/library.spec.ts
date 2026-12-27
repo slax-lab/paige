@@ -443,8 +443,9 @@ test("the button for the details is on the first line of the title", async ({ pa
     await page.setViewportSize({ width, height: 720 });
     for (const item of await page.locator(".library-book").all()) {
       const title = (await item.locator(".library-book-title").boundingBox())!;
+      const line = await item.locator(".library-book-title").evaluate((text) => Number.parseFloat(getComputedStyle(text).lineHeight));
       const more = (await item.locator(".library-more").boundingBox())!;
-      expect(Math.abs(more.y + more.height / 2 - (title.y + 10.5))).toBeLessThan(2);
+      expect(Math.abs(more.y + more.height / 2 - (title.y + line / 2))).toBeLessThan(2);
       expect(more.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
       expect(more.height).toBeGreaterThanOrEqual(width < 720 ? 44 : 28);
       expect(more.width).toBeGreaterThanOrEqual(width < 720 ? 44 : 28);
@@ -553,6 +554,28 @@ test("nothing is wider than a small phone", async ({ page, device }) => {
   await page.getByRole("button", { name: "取消" }).click();
   await page.getByRole("button", { name: "设置" }).click();
   expect(await overflow()).toBe(0);
+});
+
+test("the shelf has one font for Chinese and English", async ({ page, device }, { project }) => {
+  const one = await device({ testLibrary: true, phone: project.name === "phone" });
+  await add(one, "枕草子 The Pillow Book", "清少纳言");
+  await page.goto(one.url);
+  await expect(books(page)).toHaveCount(1);
+  const fonts = await page.locator(".library-views button, .library-book-title, .library-cover-title, .library-cover-author, nav button").evaluateAll(
+    (items) => [...new Set(items.map((item) => getComputedStyle(item).fontFamily.split(",")[0].replaceAll('"', "")))],
+  );
+  expect(fonts).toEqual(["Noto Sans SC Variable"]);
+  const bold = await page.locator(".frame *").evaluateAll((items) => items.filter((item) => Number(getComputedStyle(item).fontWeight) > 400).length);
+  expect(bold).toBe(0);
+  // The files of the font are in the app and load.
+  await expect
+    .poll(() => page.evaluate(() => [...document.fonts].filter(({ family, status }) => family.includes("Noto Sans SC") && status === "loaded").length))
+    .toBeGreaterThan(1);
+  if (project.name === "phone") return;
+  // The dots stay inside their button.
+  const more = page.locator(".library-more");
+  const [button, dots] = [await more.boundingBox(), await more.locator("span").boundingBox()];
+  expect(dots?.width).toBeLessThanOrEqual(button?.width ?? 0);
 });
 
 test("the shelf shows a small cover, and the information shows the full one", async ({ page, device }) => {
