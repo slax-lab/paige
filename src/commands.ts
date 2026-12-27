@@ -157,11 +157,35 @@ export interface DictionaryEntry {
 
 // ---- AI ----
 
+/** How long a model thinks. */
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+/** A model of a program on this computer. */
+export interface AiModel {
+  /** Not set if the program did not tell its models. The program then decides. */
+  id?: string;
+  name: string;
+  isDefault: boolean;
+  efforts: Effort[];
+  /** The level without a choice. Not set for a model without levels. */
+  effort?: Effort;
+}
+
+/** Without `model` or `effort`, the program decides. They are only for questions, not for translations. */
 export type AiSource =
-  | { type: "claude" }
-  | { type: "codex" }
+  | { type: "claude"; model?: string; effort?: Effort }
+  | { type: "codex"; model?: string; effort?: Effort }
   | { type: "anthropic"; model: string }
   | { type: "openai"; baseUrl: string; model: string };
+
+/** What this device can choose on the computer that answers its questions. */
+export interface AiOffer {
+  claude: boolean;
+  codex: boolean;
+  selected?: AiSource;
+  recent: AiSource[];
+  models: { claude: AiModel[]; codex: AiModel[] };
+}
 
 /** Who answers: this computer, another computer of the account, the trial quota, or nobody now. */
 export interface AiRoute {
@@ -399,11 +423,19 @@ export interface Commands {
       claude: boolean;
       codex: boolean;
       selected?: AiSource;
+      /** The last choice of each type. */
+      recent: AiSource[];
       hasKey: boolean;
       /** All saved keys, also of sources that are not selected now. */
       keys: { id: string; name: string }[];
     };
   };
+  /** Starts the programs to read their models. A program that is not installed has none. */
+  "ai.models": { args: None; result: { claude: AiModel[]; codex: AiModel[] } };
+  /** The models of the computer that answers. `null` without a computer, or if its app is older. */
+  "ai.remote": { args: None; result: AiOffer | null };
+  /** Changes the choice of that computer. An API must be one of `recent`. */
+  "ai.selectRemote": { args: { source: AiSource }; result: null };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
   /** Without its key, the Claude API is not selected any more. */
@@ -487,6 +519,8 @@ export interface Events {
   "sources.progress": { downloadUrl: string; received: number; total?: number };
   /** `text` is the whole answer so far. */
   "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
+  /** The AI source of this computer changed, here or from another device. */
+  "ai.selected": null;
   "account.changed": AccountState;
   /** The list of `account.devices` changed. */
   "devices.changed": null;

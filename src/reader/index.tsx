@@ -1079,6 +1079,8 @@ function OpenBook(props: {
                 <AskPanel
                   bookId={bookId}
                   place={asked}
+                  chapter={asked && titleOf(asked)}
+                  onRemovePlace={() => setAsked(undefined)}
                   here={position && { unit, start: position.start, progress: position.progress }}
                   onGoTo={jump}
                 />
