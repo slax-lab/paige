@@ -26,7 +26,6 @@ const zh = {
   noMatch: "没有找到这样的书。",
 
 
-  progress: (percent: number) => (percent >= 100 ? "已读完" : `已读 ${percent}%`),
   downloaded: "已下载",
   notReady: "等待另一台设备",
   queued: "排队等待下载",
@@ -179,7 +178,6 @@ const en: typeof zh = {
   noMatch: "No book matches.",
 
 
-  progress: (percent) => (percent >= 100 ? "Finished" : `${percent}% read`),
   downloaded: "Downloaded",
   notReady: "Waiting for your other device",
   queued: "Next in line",

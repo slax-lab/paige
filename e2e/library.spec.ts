@@ -383,7 +383,8 @@ test("changes the information of a book", async ({ page, device }) => {
   await page.getByLabel("作者", { exact: true }).fill("鲁迅");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(books(page)).toHaveText(["朝花夕拾"]);
-  await expect(page.locator(".library-book-author")).toHaveText("鲁迅");
+  await openDetails(page, "朝花夕拾");
+  await expect(page.getByLabel("作者", { exact: true })).toHaveValue("鲁迅");
 });
 
 test("pins at most five books to the front of the shelf", async ({ page, device }) => {
@@ -423,7 +424,7 @@ test("pins at most five books to the front of the shelf", async ({ page, device 
   await expect(marks).toHaveCount(5);
 });
 
-test("the button for the details is on the line of the title, or of the author in a narrow window", async ({ page, device }, { project }) => {
+test("the button for the details is on the first line of the title", async ({ page, device }, { project }) => {
   test.skip(project.name === "phone", "A phone has no such button.");
   const here = await device({ testLibrary: true });
   await add(here, "短", "鲁迅");
@@ -434,12 +435,9 @@ test("the button for the details is on the line of the title, or of the author i
     await page.setViewportSize({ width, height: 720 });
     for (const item of await page.locator(".library-book").all()) {
       const title = (await item.locator(".library-book-title").boundingBox())!;
-      const author = (await item.locator(".library-book-author").boundingBox())!;
       const more = (await item.locator(".library-more").boundingBox())!;
-      const line = width < 720 ? author.y + author.height / 2 : title.y + 10.5;
-      const text = width < 720 ? author : title;
-      expect(Math.abs(more.y + more.height / 2 - line)).toBeLessThan(2);
-      expect(more.x).toBeGreaterThanOrEqual(text.x + text.width - 1);
+      expect(Math.abs(more.y + more.height / 2 - (title.y + 10.5))).toBeLessThan(2);
+      expect(more.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
       expect(more.height).toBeGreaterThanOrEqual(width < 720 ? 44 : 28);
       expect(more.width).toBeGreaterThanOrEqual(width < 720 ? 44 : 28);
     }

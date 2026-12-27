@@ -344,22 +344,10 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  /* The space for the button at the right side of the title. */
+  margin-right: 32px;
   font: 600 var(--text) / 1.4 var(--serif);
   overflow-wrap: anywhere;
-}
-
-.library-book-author {
-  display: block;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--text-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* The space for the button at the right side of the title. */
-:is(.library-book-title, .library-book-author) {
-  margin-right: 32px;
 }
 
 .library-book-foot {
@@ -367,20 +355,6 @@
   padding-top: var(--gap-1);
   color: var(--muted);
   font-size: var(--text-small);
-}
-
-.library-progress {
-  display: block;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--line);
-}
-
-.library-progress span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--moss);
 }
 
 /* The cover is 2 / 3 and as wide as the card, so 150 % of the width is its height.
@@ -917,12 +891,6 @@ section:has(> .library-online) + section {
   transform: none !important;
 }
 
-:root[data-theme="eink"] .library-progress {
-  height: 7px;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-}
-
 :root[data-theme="eink"] :is(.library-groups, .library-views) button[aria-pressed="true"] {
   border-color: var(--ink);
   background: var(--ink);
@@ -996,9 +964,9 @@ section:has(> .library-online) + section {
     word-break: break-all;
   }
 
-  /* The place of the author, for the button. */
-  .library-book-title:last-child {
-    margin-bottom: calc(1.6 * var(--text-small));
+  /* A phone has no button, so the title has the whole line. */
+  .library-book:has(.library-more) .library-book-title {
+    margin-right: 32px;
   }
 
   .library-details {
@@ -1014,9 +982,7 @@ section:has(> .library-online) + section {
     --more: var(--touch);
   }
 
-  /* The title has the whole line, and the button is in the line of the author. */
   .library-more {
-    margin-top: calc(150% + var(--gap-2) + 1.4 * var(--text) + 0.8 * var(--text-small) - var(--more) / 2);
     margin-right: calc(-1 * var(--gap-3));
   }
 

@@ -1,14 +1,14 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { BookProgress } from "../commands";
+import type { Book, BookProgress } from "../commands";
 import { setLanguage } from "../ui/text";
 import { Shelf } from "./Shelf";
 
 let send: (name: string, data: unknown) => void;
 let first: BookProgress;
-let books: ReturnType<typeof book>[];
+let books: Book[];
 
-const book = (id: string) => ({ id, title: id, author: "", addedAt: 1, progress: 0, ready: false, coming: true });
+const book = (id: string): Book => ({ id, title: id, author: "", language: "zh", addedAt: 1, progress: 0, ready: false, coming: true });
 const download = { bookId: "a", from: "Mac", done: 40, size: 100, speed: 5, active: true };
 
 beforeEach(() => {
@@ -52,7 +52,15 @@ test("a book that stays on the other device does not look like a wait", async ()
   render(<Shelf onOpen={() => {}} onFind={() => {}} />);
   await screen.findAllByText("a");
   act(() => send("sync.progress", { missing: 1, download: { ...download, bookId: "b" } }));
-  expect(states()).toEqual(["已读 40%", "正在下载 40%"]);
+  expect(states()).toEqual([undefined, "正在下载 40%"]);
+});
+
+test("a book shows only its cover and its title", async () => {
+  books = [{ ...book("a"), author: "鲁迅", cover: "cover.png", coming: false, ready: true, progress: 0.4 }];
+  render(<Shelf onOpen={() => {}} onFind={() => {}} />);
+  await screen.findAllByText("a");
+  expect(document.querySelector(".library-book-open")?.textContent).toBe("a");
+  expect(states()).toEqual([undefined]);
 });
 
 test("a shelf that opens during a download shows it at once", async () => {
