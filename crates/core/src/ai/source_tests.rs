@@ -447,8 +447,8 @@ mod programs {
         );
         let expected = json!({
             "claude": [
-                { "id": "a", "name": "A 1", "isDefault": false, "efforts": [] },
-                { "id": "b", "name": "Opus 5.5", "isDefault": true, "efforts": ["low", "medium", "max"], "effort": "medium" },
+                { "id": "a", "fullName": "claude-a-1", "name": "A 1", "isDefault": false, "efforts": [] },
+                { "id": "b", "fullName": "claude-b-2", "name": "Opus 5.5", "isDefault": true, "efforts": ["low", "medium", "max"], "effort": "medium" },
             ],
             "codex": [
                 { "id": "gpt-a", "name": "GPT-A", "isDefault": false, "efforts": ["low"], "effort": "low" },
@@ -466,6 +466,35 @@ mod programs {
         computer.ask().await.0.unwrap();
         let arguments = std::fs::read_to_string(computer.path().join("arguments")).unwrap();
         assert!(arguments.contains("--model\nb\n--effort\nmedium\n"));
+    }
+
+    #[tokio::test]
+    async fn the_public_list_adds_the_models_that_an_old_claude_does_not_know() {
+        const OLD: &str = r#"read -r line
+            echo '{"type":"control_response","response":{"response":{"models":[{"value":"default","resolvedModel":"claude-opus-5-5"},{"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus 5.5","supportedEffortLevels":["low","medium"]}]}}}'"#;
+        let old = json!({ "id": "opus", "fullName": "claude-opus-5-5", "name": "Opus 5.5", "isDefault": true, "efforts": ["low", "medium"], "effort": "medium" });
+        let new = json!({ "id": "claude-opus-5-6", "name": "Opus 5.6", "isDefault": false, "efforts": ["low", "medium"], "effort": "medium" });
+        let public = r#"{"data":[{"id":"anthropic/claude-opus-5.6"},{"id":"other/model-1"}]}"#;
+        for (status, reply, installed, expected) in [
+            (200, public, true, json!([new, old])),
+            (500, public, true, json!([old])),
+            (200, "<html>", true, json!([old])),
+            (200, public, false, json!([])),
+        ] {
+            let (address, requests) = server(status, reply).await;
+            let computer = Computer::new();
+            computer.app.use_stand_ins(StandIns {
+                programs: Some(computer.path().into()),
+                public_models: Some(address),
+                ..StandIns::default()
+            });
+            if installed {
+                computer.install("claude", OLD);
+            }
+            let models = computer.app.call("ai.models", json!({})).await.unwrap();
+            assert_eq!(models["claude"], expected, "{status} {reply} {installed}");
+            assert_eq!(requests.lock().unwrap().len(), usize::from(installed));
+        }
     }
 
     #[tokio::test]

@@ -251,6 +251,16 @@ test("the menu hides old versions, but the user can type any model", async () =>
   expect(asked()).toEqual([]);
 });
 
+test("a full name that the user chose before is the same model after an update of claude", async () => {
+  const chosen = { type: "claude", model: "claude-opus-5-6" };
+  const opus = { id: "opus", fullName: "claude-opus-5-6", name: "Opus 5.6", isDefault: true, efforts, effort: "medium" };
+  replies["ai.models"] = { claude: [opus], codex: [] };
+  replies["ai.sources"] = { ...computer, selected: chosen, recent: [chosen] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.6");
+  await menu("思考强度 Medium");
+});
+
 test("a choice that is not saved goes back and tells the problem", async () => {
   replies["ai.models"] = models;
   replies["ai.sources"] = computer;

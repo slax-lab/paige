@@ -3,6 +3,7 @@
 //! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
 //! PAIGE_PROGRAMS is the directory of stand-ins for `claude` and `codex`. Without it, this device has no programs.
 //! PAIGE_ANTHROPIC is the address of a stand-in for the Anthropic API.
+//! PAIGE_PUBLIC_MODELS is the address of a stand-in for the public list of models. Without it, there is no list.
 //! PAIGE_PACKS is a directory of content packs. `test-library` without it has no packs.
 //! PAIGE_QUEUE_WAIT is the time in milliseconds that a computer waits before it takes work that all computers see.
 //! `POST /core/advance/<ms>` moves the clock of the review schedule.
@@ -70,6 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         online: std::env::var("PAIGE_ONLINE").ok(),
         programs: Some(std::env::var_os("PAIGE_PROGRAMS").unwrap_or_default().into()),
         anthropic: std::env::var("PAIGE_ANTHROPIC").ok(),
+        public_models: std::env::var("PAIGE_PUBLIC_MODELS").ok(),
         packs: std::env::var_os("PAIGE_PACKS").map(Into::into),
         queue_wait: wait("PAIGE_QUEUE_WAIT"),
         daily_wait: wait("PAIGE_DAILY_WAIT"),

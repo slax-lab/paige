@@ -1,4 +1,6 @@
 import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AiRoute, Pack, Question } from "../src/commands";
@@ -274,4 +276,35 @@ test("a phone sends the user to the computer", async ({ page, device }) => {
   await expect(page.getByText("手机的问题由你的电脑回答。")).toBeVisible();
   const section = page.locator("section", { hasText: "手机的问题由你的电脑回答。" });
   await expect(section.getByRole("radio")).toHaveCount(0);
+});
+
+test("the menu has a new model that an old claude does not know", async ({ page, device }) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const models = [
+    { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default" },
+    { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", supportedEffortLevels: ["low", "medium"] },
+  ];
+  const list = JSON.stringify({ type: "control_response", response: { response: { models } } });
+  await writeFile(path.join(directory, "claude"), `#!/bin/sh\nread -r line; printf '%s\\n' '${list}'\n`);
+  await chmod(path.join(directory, "claude"), 0o755);
+  const server = createServer((_, reply) => reply.end(JSON.stringify({ data: [{ id: "anthropic/claude-opus-5.6" }] })));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const publicModels = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const here = await device({ testLibrary: true, firstRun: true, packs, programs: directory, publicModels });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await page.goto(here.url);
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+  await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
+
+  const model = page.getByRole("button", { name: /^模型/ });
+  await expect(model).toHaveText(/Opus 5\.5/);
+  await model.click();
+  await page.getByRole("menuitemradio", { name: /^Opus 5\.6/ }).click();
+  await expect(model).toHaveText(/Opus 5\.6/);
+  await expect(page.getByRole("button", { name: /^思考强度/ })).toHaveText(/Medium/);
+  server.close();
 });

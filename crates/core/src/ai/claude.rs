@@ -122,17 +122,24 @@ fn list(models: &Value) -> Vec<Model> {
                 &model["supportedEffortLevels"],
                 default_effort(&model["displayName"]),
             )
+            .map(|one| one.with_full_name(&model["resolvedModel"]))
         })
         .collect()
+}
+
+/// "Opus 5.6" is version (5, 6) of "Opus". Any other form is `None`.
+pub fn version(name: &str, separator: char) -> Option<(&str, (u32, u32))> {
+    let (series, version) = name.split_once(separator)?;
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    let is_word = !series.is_empty() && series.bytes().all(|byte| byte.is_ascii_alphabetic());
+    is_word.then_some((series, (major.parse().ok()?, minor.parse().ok()?)))
 }
 
 /// The program does not tell the level that it uses without a choice. These are the levels of its documentation:
 /// https://code.claude.com/docs/en/model-config#adjust-effort-level
 /// debt: a new exception needs a change here. The app sends the level that it shows, so the menu stays true.
-fn default_effort(name: &Value) -> Option<&'static str> {
-    let (series, version) = name.as_str()?.split_once(' ')?;
-    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
-    let version: (u32, u32) = (major.parse().ok()?, minor.parse().ok()?);
+pub fn default_effort(name: &Value) -> Option<&'static str> {
+    let (series, version) = version(name.as_str()?, ' ')?;
     Some(match series {
         "Opus" if version == (4, 7) => "xhigh",
         "Fable" if version >= (5, 2) => "medium",
