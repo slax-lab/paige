@@ -73,6 +73,19 @@ test("says that a book is already on the shelf", async ({ page, device }, { proj
   await expect(books(page)).toHaveCount(2);
 });
 
+test("a file that is already on the shelf moves its book behind the pinned books", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const pinned = await add(computer, "呐喊");
+  await add(computer, "边城");
+  await add(computer, "Alice");
+  await computer.call("library.update", { id: pinned.id, pinned: true });
+  await page.goto(computer.url);
+  await expect(books(page)).toHaveText(["呐喊", "Alice", "边城"]);
+  // The open shelf changes without a reload.
+  await add(computer, "边城");
+  await expect(books(page)).toHaveText(["呐喊", "边城", "Alice"]);
+});
+
 test("takes files from a drop and from the system, also on another page", async ({ page, device }, { project }) => {
   test.skip(project.name === "phone", "A phone opens the book. See the next tests.");
   const { url } = await device({ testLibrary: true });

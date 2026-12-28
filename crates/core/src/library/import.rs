@@ -5,7 +5,7 @@ use std::io::Write;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{BookRecord, DELETED, ONLINE_COVER, book, file_path};
+use super::{BookRecord, DELETED, ONLINE_COVER, book, file_path, mark_opened};
 use crate::app::reply;
 use crate::store::now_ms;
 use crate::{App, Error, Result, learn};
@@ -83,6 +83,10 @@ async fn add(app: &App, file_name: &str, bytes: Vec<u8>, default: bool) -> Resul
             } else if store.put_default("book", id, &record)? {
                 app.changed(&["book"], false);
             }
+        } else if !default {
+            // The user looks for this book now, so it moves to the front like a new one.
+            mark_opened(app, id)?;
+            app.changed(&["book"], false);
         }
         reply(book(app, id)?)
     })
