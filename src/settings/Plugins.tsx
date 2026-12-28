@@ -2,6 +2,7 @@ import { type ChangeEvent, useRef, useState } from "react";
 import { type CallError, call } from "../api";
 import type { Plugin } from "../commands";
 import { ConfirmDialog } from "../library/dialogs";
+import { texts as readerTexts } from "../reader/text";
 import { Dialog } from "../ui/Dialog";
 import { isPhone } from "../ui/device";
 import { useLanguage, useText } from "../ui/text";
@@ -14,6 +15,7 @@ const MAX_FILE = 1024 * 1024;
 /** The installed plugins. The user turns them on in a book. */
 export function Plugins() {
   const text = useText(texts);
+  const reader = useText(readerTexts);
   const language = useLanguage();
   const { data } = useData(() => call("plugins.list"), ["plugin"]);
   const input = useRef<HTMLInputElement>(null);
@@ -49,6 +51,14 @@ export function Plugins() {
       <h2>{text.plugins}</h2>
       <p className="small muted">{text.pluginsNote}</p>
       <ul className="settings-list">
+        {/* The translation is a part of the app, so the core does not list it. In a book, it has a switch next to the plugins. */}
+        <li>
+          <div>
+            <strong>{reader.translation}</strong>
+            <span className="small muted">{reader.plugin.translation}</span>
+            <span className="small muted">{text.official}</span>
+          </div>
+        </li>
         {data?.map((plugin) => (
           <li key={plugin.id}>
             <div>
