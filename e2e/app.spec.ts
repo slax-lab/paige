@@ -11,6 +11,36 @@ test("the user sees the three pages", async ({ page, device }) => {
   }
 });
 
+test("the bottom bar puts icons before labels and marks the current page", async ({ page, device }) => {
+  const { url } = await device({ phone: true, testLibrary: true });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(url);
+  const nav = page.getByRole("navigation");
+  const learn = nav.getByRole("button", { name: "学习" });
+  await learn.hover();
+  const idle = await learn.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.mouse.down();
+  expect(await learn.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(idle);
+  await page.mouse.up();
+  await expect(learn).toHaveAttribute("aria-current", "page");
+  for (const name of ["书架", "学习", "设置"]) {
+    const button = nav.getByRole("button", { name, exact: true });
+    await button.locator("svg").click();
+    await expect(button).toHaveAttribute("aria-current", "page");
+    const icon = (await button.locator("svg").boundingBox())!;
+    const target = (await button.boundingBox())!;
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    expect(icon.x + icon.width).toBeLessThan(target.x + target.width / 2);
+    const current = await button.evaluate((el) => getComputedStyle(el).backgroundColor);
+    for (const other of await nav.locator("button:not([aria-current])").all()) {
+      await expect(other).not.toHaveCSS("background-color", current);
+    }
+  }
+  await page.setViewportSize({ width: 720, height: 640 });
+  await expect(nav.locator("svg:visible")).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "设置" })).toBeVisible();
+});
+
 test("the app says when the data does not open", async ({ page, device }) => {
   const { url } = await device();
   await page.route("**/devices.state", (route) => route.fulfill({ json: { status: "closed" } }));

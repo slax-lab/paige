@@ -351,13 +351,19 @@ textarea {
   text-align: left;
 }
 
-.frame > nav button[aria-current] {
-  background: var(--moss-soft);
-  color: var(--moss);
+.frame > nav svg {
+  display: none;
 }
 
-:root[data-theme="eink"] .frame > nav button[aria-current] {
-  border-color: var(--ink);
+@media (min-width: 720px) {
+  .frame > nav button[aria-current] {
+    background: var(--moss-soft);
+    color: var(--moss);
+  }
+
+  :root[data-theme="eink"] .frame > nav button[aria-current] {
+    border-color: var(--ink);
+  }
 }
 
 .nav-count {
@@ -386,10 +392,19 @@ textarea {
 
   .frame > nav {
     order: 1;
+    justify-self: center;
     flex-direction: row;
-    padding: var(--gap-1) var(--gap-2) calc(var(--gap-1) + env(safe-area-inset-bottom));
-    border: 0;
-    border-top: var(--border) solid var(--line);
+    width: min(304px, 100% - 2 * var(--gap-4));
+    margin-bottom: calc(var(--gap-4) + env(safe-area-inset-bottom));
+    padding: var(--gap-1);
+    border: var(--border) solid var(--line);
+    border-radius: calc(var(--radius) + var(--gap-1));
+    background: var(--panel);
+    box-shadow: var(--shadow);
+  }
+
+  .frame:has(.library-phone-actions) > nav {
+    visibility: hidden;
   }
 
   .frame > nav .brand {
@@ -397,8 +412,51 @@ textarea {
   }
 
   .frame > nav button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--gap-2);
     flex: 1;
-    text-align: center;
+    min-height: var(--touch);
+    padding: 0;
+    border: 0;
+    color: var(--muted);
+  }
+
+  .frame > nav svg {
+    display: block;
+    flex: none;
+    stroke-width: 2;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-theme="eink"]) .frame > nav svg {
+      transition: transform var(--motion);
+    }
+
+    :root:not([data-theme="eink"]) .frame > nav button:active svg {
+      transform: scale(0.9);
+    }
+  }
+
+  .frame > nav button[aria-current] {
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .frame > nav button:has(.nav-count) {
+    gap: var(--gap-1);
+  }
+
+  .nav-count {
+    margin: 0;
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .frame > nav button[aria-current] .nav-count {
+    background: var(--paper);
+    color: var(--ink);
   }
 
   .frame > main {
