@@ -351,7 +351,7 @@ textarea {
   text-align: left;
 }
 
-.frame > nav svg {
+.nav-icon {
   display: none;
 }
 
@@ -391,16 +391,25 @@ textarea {
   }
 
   .frame > nav {
+    --nav-active: #1664b5;
+    --nav-pill: #deedff;
     order: 1;
-    justify-self: center;
     flex-direction: row;
-    width: min(304px, 100% - 2 * var(--gap-4));
-    margin-bottom: calc(var(--gap-4) + env(safe-area-inset-bottom));
-    padding: var(--gap-1);
-    border: var(--border) solid var(--line);
-    border-radius: calc(var(--radius) + var(--gap-1));
-    background: var(--panel);
-    box-shadow: var(--shadow);
+    gap: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border-right: 0;
+    border-top: var(--border) solid var(--line);
+    background: var(--paper);
+  }
+
+  :root[data-theme="dark"] .frame > nav {
+    --nav-active: #80baff;
+    --nav-pill: #1c2c40;
+  }
+
+  :root[data-theme="eink"] .frame > nav {
+    --nav-active: var(--paper);
+    --nav-pill: var(--ink);
   }
 
   .frame:has(.library-phone-actions) > nav {
@@ -412,21 +421,40 @@ textarea {
   }
 
   .frame > nav button {
+    position: relative;
     display: flex;
+    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: var(--gap-2);
+    gap: var(--gap-1);
     flex: 1;
     min-height: var(--touch);
-    padding: 0;
+    padding: var(--gap-2) 0;
     border: 0;
+    outline-offset: -2px;
+    line-height: 1.4;
+  }
+
+  .nav-icon {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 32px;
+    border-radius: 99px;
     color: var(--muted);
   }
 
-  .frame > nav svg {
-    display: block;
-    flex: none;
-    stroke-width: 2;
+  .nav-icon svg {
+    stroke-width: 1.7;
+  }
+
+  .frame > nav button[aria-current] .nav-icon {
+    background: var(--nav-pill);
+    color: var(--nav-active);
+  }
+
+  .frame > nav button[aria-current] svg {
+    fill: currentColor;
+    fill-rule: evenodd;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -439,24 +467,14 @@ textarea {
     }
   }
 
-  .frame > nav button[aria-current] {
-    background: var(--ink);
-    color: var(--paper);
-  }
-
-  .frame > nav button:has(.nav-count) {
-    gap: var(--gap-1);
-  }
-
   .nav-count {
+    position: absolute;
+    top: var(--gap-1);
+    left: calc(50% + var(--gap-4));
     margin: 0;
+    box-shadow: 0 0 0 var(--border) var(--paper);
     background: var(--ink);
     color: var(--paper);
-  }
-
-  .frame > nav button[aria-current] .nav-count {
-    background: var(--paper);
-    color: var(--ink);
   }
 
   .frame > main {

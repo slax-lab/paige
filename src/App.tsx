@@ -120,8 +120,10 @@ export function App() {
         <div className="brand">{text.brand}</div>
         {tabs.map((name) => (
           <button type="button" key={name} aria-current={name === tab ? "page" : undefined} onClick={() => setTab(name)}>
-            <Mark name={name} size={19} />
-            {text[name]}
+            <span className="nav-icon">
+              <Mark name={name} size={24} />
+            </span>
+            <span>{text[name]}</span>
             {name === "learn" && unread > 0 && (
               <span className="nav-count" role="img" aria-label={text.unread(unread)}>
                 {unread}

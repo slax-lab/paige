@@ -11,16 +11,19 @@ test("the user sees the three pages", async ({ page, device }) => {
   }
 });
 
-test("the bottom bar puts icons before labels and marks the current page", async ({ page, device }) => {
+test("the bottom bar puts icons above labels and marks the current page", async ({ page, device }) => {
   const { url } = await device({ phone: true, testLibrary: true });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(url);
   const nav = page.getByRole("navigation");
   const learn = nav.getByRole("button", { name: "学习" });
+  expect((await nav.boundingBox())!.width).toBe(320);
+  const indicator = learn.locator(".nav-icon");
   await learn.hover();
-  const idle = await learn.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const idle = await indicator.evaluate((el) => getComputedStyle(el).backgroundColor);
   await page.mouse.down();
-  expect(await learn.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(idle);
+  await expect(learn).toHaveCSS("background-color", idle);
+  await expect(indicator).toHaveCSS("background-color", idle);
   await page.mouse.up();
   await expect(learn).toHaveAttribute("aria-current", "page");
   for (const name of ["书架", "学习", "设置"]) {
@@ -30,10 +33,14 @@ test("the bottom bar puts icons before labels and marks the current page", async
     const icon = (await button.locator("svg").boundingBox())!;
     const target = (await button.boundingBox())!;
     expect(target.height).toBeGreaterThanOrEqual(44);
-    expect(icon.x + icon.width).toBeLessThan(target.x + target.width / 2);
-    const current = await button.evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(target.width).toBeCloseTo(320 / 3, 0);
+    expect(icon.x + icon.width / 2).toBeCloseTo(target.x + target.width / 2, 0);
+    const label = (await button.getByText(name, { exact: true }).boundingBox())!;
+    expect(icon.y + icon.height).toBeLessThanOrEqual(label.y);
+    await expect(button).toHaveCSS("background-color", idle);
+    await expect(button.locator(".nav-icon")).not.toHaveCSS("background-color", idle);
     for (const other of await nav.locator("button:not([aria-current])").all()) {
-      await expect(other).not.toHaveCSS("background-color", current);
+      await expect(other.locator(".nav-icon")).toHaveCSS("background-color", idle);
     }
   }
   await page.setViewportSize({ width: 720, height: 640 });
