@@ -475,11 +475,14 @@ mod programs {
         let old = json!({ "id": "opus", "fullName": "claude-opus-5-5", "name": "Opus 5.5", "isDefault": true, "efforts": ["low", "medium"], "effort": "medium" });
         let new = json!({ "id": "claude-opus-5-6", "name": "Opus 5.6", "isDefault": false, "efforts": ["low", "medium"], "effort": "medium" });
         let public = r#"{"data":[{"id":"anthropic/claude-opus-5.6"},{"id":"other/model-1"}]}"#;
-        for (status, reply, installed, expected) in [
-            (200, public, true, json!([new, old])),
-            (500, public, true, json!([old])),
-            (200, "<html>", true, json!([old])),
-            (200, public, false, json!([])),
+        let unknown = json!([{ "name": "Claude", "isDefault": true, "efforts": [] }]);
+        for (status, reply, program, expected, asked) in [
+            (200, public, Some(OLD), json!([new, old]), 1),
+            (500, public, Some(OLD), json!([old]), 1),
+            (200, "<html>", Some(OLD), json!([old]), 1),
+            // Without a list of the program there is nothing to add, so nothing goes out.
+            (200, public, Some("exit 1"), unknown, 0),
+            (200, public, None, json!([]), 0),
         ] {
             let (address, requests) = server(status, reply).await;
             let computer = Computer::new();
@@ -488,12 +491,12 @@ mod programs {
                 public_models: Some(address),
                 ..StandIns::default()
             });
-            if installed {
-                computer.install("claude", OLD);
+            if let Some(program) = program {
+                computer.install("claude", program);
             }
             let models = computer.app.call("ai.models", json!({})).await.unwrap();
-            assert_eq!(models["claude"], expected, "{status} {reply} {installed}");
-            assert_eq!(requests.lock().unwrap().len(), usize::from(installed));
+            assert_eq!(models["claude"], expected, "{status} {reply} {program:?}");
+            assert_eq!(requests.lock().unwrap().len(), asked, "{program:?}");
         }
     }
 

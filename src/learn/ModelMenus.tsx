@@ -77,7 +77,8 @@ function ModelMenus(props: {
   };
 
   const list = program ? (models?.[program.type] ?? []) : [];
-  const model = list.find((one) => (program?.model ? [one.id, one.fullName].includes(program.model) : one.isDefault));
+  const find = (name: string) => list.find((one) => one.id === name || one.fullName === name);
+  const model = program?.model ? find(program.model) : list.find((one) => one.isDefault);
   // The program can have a level that this model does not have.
   const effort = model?.efforts.find((level) => level === program?.effort) ?? model?.effort;
 
@@ -156,10 +157,7 @@ function ModelMenus(props: {
           onClose={() => setTyping(false)}
           onDone={(name) => {
             setTyping(false);
-            setModel(
-              name,
-              list.find((one) => one.id === name),
-            );
+            setModel(name, find(name));
           }}
         />
       )}

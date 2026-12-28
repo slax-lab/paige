@@ -104,8 +104,9 @@ pub async fn models(app: &App) -> Models {
     let (claude, codex) = tokio::join!(program::find(app, "claude"), program::find(app, "codex"));
     let (claude, codex) = tokio::join!(
         list(app, "Claude", claude, async |program| {
-            let (own, public) = tokio::join!(claude::models(&program), newer::names(app, &app.ai().models.public));
-            Ok(newer::add(own?, &public))
+            // Without a list of the program, the request must not go out.
+            let own = claude::models(&program).await?;
+            Ok(newer::add(own, &newer::names(app, &app.ai().models.public).await))
         }),
         list(app, "ChatGPT", codex, async |program| codex::models(&program).await),
     );
