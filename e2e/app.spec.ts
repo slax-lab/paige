@@ -16,6 +16,13 @@ test("the bottom bar puts icons before labels and marks the current page", async
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(url);
   const nav = page.getByRole("navigation");
+  const learn = nav.getByRole("button", { name: "学习" });
+  await learn.hover();
+  const idle = await learn.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.mouse.down();
+  expect(await learn.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(idle);
+  await page.mouse.up();
+  await expect(learn).toHaveAttribute("aria-current", "page");
   for (const name of ["书架", "学习", "设置"]) {
     const button = nav.getByRole("button", { name, exact: true });
     await button.locator("svg").click();
