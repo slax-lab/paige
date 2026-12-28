@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 use super::source::{Choice, EFFORTS};
-use super::{claude, codex, program};
+use super::{claude, codex, newer, program};
 use crate::{App, Result};
 
 /// The longest time for one program to tell its models.
@@ -17,7 +17,10 @@ const LIMIT: Duration = Duration::from_secs(20);
 const KEEP: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
-pub struct Cache(Mutex<Option<Saved>>);
+pub struct Cache {
+    saved: Mutex<Option<Saved>>,
+    public: newer::Cache,
+}
 
 struct Saved {
     at: Instant,
@@ -40,10 +43,13 @@ pub struct Model {
     /// Not set if the program did not tell its models. The program then decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     id: Option<String>,
-    name: String,
+    /// The full name behind a short `id`. A user of an older program can have chosen this name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    full_name: Option<String>,
+    pub name: String,
     pub is_default: bool,
     /// In the order of `EFFORTS`.
-    efforts: Vec<String>,
+    pub efforts: Vec<String>,
     /// The level without a choice. Not set for a model without levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effort: Option<String>,
@@ -61,6 +67,7 @@ impl Model {
             .collect();
         Some(Self {
             id: Some(id.into()),
+            full_name: None,
             name: name.as_str().unwrap_or(id).into(),
             is_default,
             effort: efforts
@@ -71,6 +78,15 @@ impl Model {
             efforts,
         })
     }
+
+    pub fn with_full_name(mut self, name: &Value) -> Self {
+        self.full_name = name.as_str().map(Into::into);
+        self
+    }
+
+    fn is(&self, name: &String) -> bool {
+        self.id.as_ref() == Some(name) || self.full_name.as_ref() == Some(name)
+    }
 }
 
 pub async fn models(app: &App) -> Models {
@@ -78,7 +94,7 @@ pub async fn models(app: &App) -> Models {
         return Models::default();
     }
     // The lock also makes a second call wait for the first one.
-    let mut cache = app.ai().models.0.lock().await;
+    let mut cache = app.ai().models.saved.lock().await;
     if let Some(saved) = cache
         .as_ref()
         .filter(|saved| saved.complete && saved.at.elapsed() < KEEP)
@@ -87,13 +103,18 @@ pub async fn models(app: &App) -> Models {
     }
     let (claude, codex) = tokio::join!(program::find(app, "claude"), program::find(app, "codex"));
     let (claude, codex) = tokio::join!(
-        list(app, "Claude", claude, async |program| claude::models(&program).await),
+        list(app, "Claude", claude, async |program| {
+            // Without a list of the program, the request must not go out.
+            let own = claude::models(&program).await?;
+            Ok(newer::add(own, &newer::names(app, &app.ai().models.public).await))
+        }),
         list(app, "ChatGPT", codex, async |program| codex::models(&program).await),
     );
     let complete = claude.is_some() && codex.is_some();
     let without_list = |name: &str| {
         vec![Model {
             id: None,
+            full_name: None,
             name: name.into(),
             is_default: true,
             efforts: Vec::new(),
@@ -116,12 +137,12 @@ pub async fn models(app: &App) -> Models {
 /// menus show no default, and the program decides.
 pub fn complete(app: &App, program: impl Fn(&Models) -> &Vec<Model>, choice: &Choice) -> Choice {
     let mut choice = choice.clone();
-    let Ok(cache) = app.ai().models.0.try_lock() else {
+    let Ok(cache) = app.ai().models.saved.try_lock() else {
         return choice;
     };
     let list = cache.as_ref().map_or(&[][..], |saved| program(&saved.models));
     let model = list.iter().find(|model| match &choice.model {
-        Some(id) => model.id.as_ref() == Some(id),
+        Some(name) => model.is(name),
         None => model.is_default,
     });
     if let Some(model) = model {

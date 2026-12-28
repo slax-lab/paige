@@ -8,6 +8,8 @@ pub struct StandIns {
     pub programs: Option<PathBuf>,
     /// The address of the Anthropic API.
     pub anthropic: Option<String>,
+    /// The address of the public list of models. Without it, stand-in programs get no public list.
+    pub public_models: Option<String>,
     /// The address of a server that replaces Project Gutenberg and Open Library.
     pub online: Option<String>,
     /// The time that a computer waits before it answers a question from the queue.

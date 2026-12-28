@@ -169,6 +169,8 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export interface AiModel {
   /** Not set if the program did not tell its models. The program then decides. */
   id?: string;
+  /** The full name behind a short `id`. The user can have chosen it when the program was older. */
+  fullName?: string;
   name: string;
   isDefault: boolean;
   efforts: Effort[];

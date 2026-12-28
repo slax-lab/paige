@@ -37,6 +37,8 @@ interface Options {
   packs?: string;
   /** A directory of stand-ins for `claude` and `codex`. */
   programs?: string;
+  /** The address of a stand-in for the public list of models. */
+  publicModels?: string;
   /** The address of a stand-in for the Anthropic API. */
   anthropic?: string;
   /** The time in milliseconds that a computer waits before it takes work that all computers see. */
@@ -75,6 +77,7 @@ async function startDevice(options: Options): Promise<Device> {
         ...(options.peers && { PAIGE_LOCAL_PEERS: options.peers }),
         ...(options.packs !== undefined && { PAIGE_PACKS: options.packs }),
         ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
+        ...(options.publicModels && { PAIGE_PUBLIC_MODELS: options.publicModels }),
         ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
         PAIGE_DAILY_WAIT: String(options.dailyWait ?? 60 * 60 * 1000),
         ...(options.queueWait !== undefined && { PAIGE_QUEUE_WAIT: String(options.queueWait) }),

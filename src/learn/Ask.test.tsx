@@ -251,6 +251,36 @@ test("the menu hides old versions, but the user can type any model", async () =>
   expect(asked()).toEqual([]);
 });
 
+test("a full name that the user chose before is the same model after an update of claude", async () => {
+  const chosen = { type: "claude", model: "claude-opus-5-6" };
+  const opus = { id: "opus", fullName: "claude-opus-5-6", name: "Opus 5.6", isDefault: true, efforts, effort: "medium" };
+  replies["ai.models"] = { claude: [opus], codex: [] };
+  replies["ai.sources"] = { ...computer, selected: chosen, recent: [chosen] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.6");
+  await menu("思考强度 Medium");
+});
+
+test("a typed full name keeps the level", async () => {
+  const chosen = { type: "claude", model: "old", effort: "low" };
+  const opus = { id: "opus", fullName: "claude-opus-5-6", name: "Opus 5.6", isDefault: true, efforts, effort: "medium" };
+  replies["ai.models"] = { claude: [opus], codex: [] };
+  replies["ai.sources"] = { ...computer, selected: chosen, recent: [chosen] };
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 old"));
+  fireEvent.click(screen.getByRole("menuitem", { name: "输入模型名称" }));
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: "claude-opus-5-6" } });
+  fireEvent.click(screen.getByText("使用"));
+  await menu("思考强度 Low");
+  expect(selections()).toEqual([{ type: "claude", model: "claude-opus-5-6", effort: "low" }]);
+});
+
 test("a choice that is not saved goes back and tells the problem", async () => {
   replies["ai.models"] = models;
   replies["ai.sources"] = computer;

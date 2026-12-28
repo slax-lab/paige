@@ -12,6 +12,7 @@ mod daily;
 mod daily_tests;
 mod http;
 mod models;
+mod newer;
 mod program;
 mod prompt;
 #[cfg(test)]
