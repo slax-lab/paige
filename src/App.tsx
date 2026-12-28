@@ -11,6 +11,7 @@ import { TranslationNotice } from "./reader/translation";
 import { Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
 import { closeTopDialog } from "./ui/Dialog";
+import { Mark } from "./ui/Mark";
 import { useLanguage, useText } from "./ui/text";
 
 const texts = {
@@ -119,6 +120,7 @@ export function App() {
         <div className="brand">{text.brand}</div>
         {tabs.map((name) => (
           <button type="button" key={name} aria-current={name === tab ? "page" : undefined} onClick={() => setTab(name)}>
+            <Mark name={name} size={19} />
             {text[name]}
             {name === "learn" && unread > 0 && (
               <span className="nav-count" role="img" aria-label={text.unread(unread)}>

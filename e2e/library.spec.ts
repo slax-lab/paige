@@ -278,13 +278,17 @@ test("a finger that stays on a cover selects the book", async ({ page, device },
   await expect(page.getByText("已选 1 本")).toBeVisible();
   await card(page, "边城").click();
   await expect(page.getByText("已选 2 本")).toBeVisible();
-  // The actions cover the tabs of the app.
-  const tabs = (await page.locator(".frame > nav").boundingBox())!;
-  const actions = (await page.locator(".library-phone-actions").boundingBox())!;
-  expect(actions.y).toBeLessThanOrEqual(tabs.y);
+  // Only the book actions are available during selection.
+  const tabs = page.locator(".frame > nav");
+  const actions = page.locator(".library-phone-actions");
+  await expect(tabs).toBeHidden();
+  await expect(actions).toBeVisible();
+  await expect(actions).toBeInViewport({ ratio: 1 });
   // The back button of Android ends the selection.
   await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
   await expect(page.getByText("已选")).toHaveCount(0);
+  await expect(actions).toBeHidden();
+  await expect(tabs).toBeVisible();
   await expect(page.getByRole("button", { name: "设置" })).toBeVisible();
 });
 
