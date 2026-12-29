@@ -19,6 +19,8 @@ const HELP: &str = "Paige without a window, for a computer that is always on.
   paige-host remove <ID>               Remove a device. `paige-host devices` shows its ID.
   paige-host leave                     Disconnect this computer. The books and notes stay here.
   paige-host status                    Show the devices, the AI and the sync.
+  paige-host relay <address>           Wait at a relay of Syncthing for the time when the usual ways fail.
+  paige-host relay off                 Do not use a backup relay.
   paige-host ai claude                 Answer with the program `claude` of this computer.
   paige-host ai codex                  Answer with the program `codex` of this computer.
   paige-host ai anthropic <model>      Answer with the Claude API. Asks for the key.
@@ -44,7 +46,7 @@ pub async fn run(args: &[&str]) -> Result<(), Error> {
         ["install"] => return service::install(&data()?),
         ["uninstall"] => return service::uninstall(),
         ["run"] => return serve(&data()?).await,
-        ["connect" | "status" | "devices" | "leave"] | ["connect" | "remove", _] => {}
+        ["connect" | "status" | "devices" | "leave"] | ["connect" | "remove" | "relay", _] => {}
         ["ai", "claude" | "codex" | "off"] | ["ai", "anthropic", _] | ["ai", "openai", _, _] => {}
         _ => return Err(Error::new("usage", "wrong arguments")),
     }
@@ -67,6 +69,7 @@ async fn command(core: &Core, args: &[&str]) -> Result<(), Error> {
         ["devices"] => devices(core).await,
         ["remove", id] => remove(core, id).await,
         ["leave"] => leave(core).await,
+        ["relay", address] => relay(core, address).await,
         _ => Err(Error::new("usage", "wrong arguments")),
     }
 }
@@ -117,6 +120,8 @@ async fn status(core: &Core) -> Result<(), Error> {
         Some(code) => println!("Sync: {} ({code})", text(&sync, "status")),
         None => println!("Sync: {}", text(&sync, "status")),
     }
+    let relay = core.call("devices.relay", Value::Null).await?;
+    println!("Backup relay: {}", text(&relay, "status"));
     Ok(())
 }
 
@@ -180,6 +185,18 @@ async fn remove(core: &Core, id: &str) -> Result<(), Error> {
     };
     core.call("devices.remove", json!({ "deviceId": device["id"] })).await?;
     println!("Removed: {}", clean(text(device, "name")));
+    Ok(())
+}
+
+async fn relay(core: &Core, address: &str) -> Result<(), Error> {
+    let address = Some(address).filter(|address| *address != "off");
+    core.call("devices.setRelay", json!({ "address": address })).await?;
+    match address {
+        Some(_) => {
+            println!("Saved. `paige-host status` shows if the relay is ready. The other devices get it by themselves.")
+        }
+        None => println!("The backup relay is off."),
+    }
     Ok(())
 }
 
@@ -318,6 +335,8 @@ pub fn explain(error: &Error) -> String {
         "deviceOffline" => "The connection ended too early. Get a new code and try again.",
         "network" => "There is no connection. Check the network.",
         "notFound" => "No other device has this ID. Run: paige-host devices",
+        "badRelay" => "This is not the address of a Syncthing relay. It starts with relay:// and has an id.",
+        "noDevices" => "Connect another device first. Run: paige-host connect",
         "closed" => "The data did not open. Look into the file logs/paige.log in the data directory.",
         "noSystemd" => {
             "systemd did not accept the service. Use a login of this user with systemd, or start `paige-host run` in another way."

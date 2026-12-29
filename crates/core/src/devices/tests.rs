@@ -217,10 +217,10 @@ async fn a_caller_without_the_proof_gets_no_name_and_no_place_in_the_list() {
     .await;
     let entry = std::fs::read_dir(&network).unwrap().next().unwrap().unwrap();
     let key: PublicKey = entry.file_name().to_str().unwrap().parse().unwrap();
-    let endpoint = sync::network::open(SecretKey::generate(), pairing::ALPN, Some(&network))
+    let endpoint = sync::network::open(SecretKey::generate(), pairing::ALPN, Some(&network), None)
         .await
         .unwrap();
-    let connection = sync::network::connect(&endpoint, key, pairing::ALPN, Some(&network))
+    let connection = sync::network::connect(&endpoint, key, pairing::ALPN, Some(&network), None)
         .await
         .unwrap();
     let (mut send, mut receive) = connection.open_bi().await.unwrap();

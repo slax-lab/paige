@@ -74,15 +74,21 @@ impl Fake {
 
     async fn with_key(world: &World, key: iroh::SecretKey) -> Self {
         let network = world.directory.path().join("network");
-        let endpoint = network::open(key, protocol::ALPN, Some(&network)).await.unwrap();
+        let endpoint = network::open(key, protocol::ALPN, Some(&network), None).await.unwrap();
         Self { endpoint, network }
     }
 
     async fn connect(&self, to: &Device) -> Connection {
         let key = engine(&to.app).unwrap().endpoint.id();
-        network::connect(&self.endpoint, key, protocol::ALPN, Some(Path::new(&self.network)))
-            .await
-            .unwrap()
+        network::connect(
+            &self.endpoint,
+            key,
+            protocol::ALPN,
+            Some(Path::new(&self.network)),
+            None,
+        )
+        .await
+        .unwrap()
     }
 }
 
@@ -1267,4 +1273,68 @@ async fn the_pause_waits_for_the_answer_to_a_question() {
     assert_eq!(pieces.recv().await.as_deref(), Some("two"));
     answer.await.unwrap().unwrap();
     until("the pause", || rests(&b)).await;
+}
+
+fn relay_status(device: &Device) -> impl Future<Output = Value> {
+    let app = device.app.clone();
+    async move { app.call("devices.relay", json!({})).await.unwrap()["status"].clone() }
+}
+
+/// Makes the devices unreachable in the usual ways.
+fn hide_all(world: &World) {
+    let network = world.directory.path().join("network");
+    for entry in std::fs::read_dir(network).unwrap() {
+        std::fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_backup_relay_connects_devices_when_the_other_ways_fail() {
+    let relay = syncthing::tests::TestRelay::new().await;
+    let world = World::new();
+    let (a, mut b) = pair(&world).await;
+    assert_eq!(relay_status(&a).await, "off");
+    let set = a
+        .call("devices.setRelay", json!({ "address": relay.address }))
+        .await
+        .unwrap();
+    assert_eq!(set["address"], relay.address);
+    for _ in 0..500 {
+        if relay_status(&a).await == "ready" {
+            break;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(relay_status(&a).await, "ready");
+    until("the address", || devices::backup_address(&b.app, &a.id()).is_some()).await;
+    // The usual way still works, so nothing uses the relay.
+    assert_eq!(relay.sessions(), 0);
+
+    b.app.close().await;
+    hide_all(&world);
+    world.start_again(&mut b).await;
+    until("the first engine", || engine(&b.app).is_some()).await;
+    hide_all(&world);
+    until("the connection", || connected(&b, &a)).await;
+    assert_eq!(relay.sessions(), 1);
+    note(&a, "through the relay", 1);
+    until("the note", || b.notes() == ["through the relay"]).await;
+
+    a.call("devices.setRelay", json!({ "address": null })).await.unwrap();
+    assert_eq!(relay_status(&a).await, "off");
+    assert!(devices::backup_address(&a.app, &a.id()).is_none());
+}
+
+#[tokio::test]
+async fn only_a_connected_computer_takes_a_correct_relay() {
+    let world = World::new();
+    let alone = world.device("alone", true);
+    let relay = syncthing::tests::TestRelay::new().await;
+    let address = json!({ "address": relay.address });
+    assert_eq!(alone.error("devices.setRelay", address.clone()).await, "noDevices");
+    let (a, b) = pair(&world).await;
+    assert_eq!(b.error("devices.setRelay", address).await, "notComputer");
+    let wrong = json!({ "address": "https://relay.example" });
+    assert_eq!(a.error("devices.setRelay", wrong).await, "badRelay");
+    assert_eq!(relay_status(&a).await, "off");
 }
