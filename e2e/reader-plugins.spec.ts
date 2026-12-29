@@ -14,8 +14,11 @@ async function finder() {
 const fs = require("node:fs");
 const [directory, input] = [${JSON.stringify(directory)}, fs.readFileSync(0, "utf8")];
 fs.writeFileSync(directory + "/prompt-" + Date.now(), process.argv.slice(2).join(" ") + "\\n" + input);
+const read = (name) => { try { return fs.readFileSync(directory + "/" + name, "utf8"); } catch { return undefined; } };
 const answer = () => {
-  if (fs.existsSync(directory + "/hold")) return setTimeout(answer, 20);
+  const held = read("hold");
+  if (held !== undefined && input.includes(held)) return setTimeout(answer, 20);
+  if (read("fail") !== undefined) process.exit(1);
   const items = input.split(/\\n(?=\\[\\d+\\]\\n)/).slice(1).flatMap((part, index) =>
     (part.match(/Name\\d+/g) ?? []).map((name) => ({ p: index + 1, quote: name, title: name, text: "About " + name + " <b>now</b>." })));
   console.log(JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(items) }));
@@ -25,7 +28,10 @@ answer();
   await writeFile(path.join(directory, "claude"), program);
   await chmod(path.join(directory, "claude"), 0o755);
   return {
-    hold: () => writeFile(path.join(directory, "hold"), ""),
+    /** Only the requests with this text wait. */
+    hold: (text = "") => writeFile(path.join(directory, "hold"), text),
+    fail: () => writeFile(path.join(directory, "fail"), ""),
+    work: () => rm(path.join(directory, "fail")),
     release: () => rm(path.join(directory, "hold")),
     prompts: async () => {
       const names = (await readdir(directory)).filter((name) => name.startsWith("prompt-")).sort();
@@ -163,7 +169,7 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   await expect(page.locator('.reader-mark[data-style="plugin"]')).toHaveCount(0);
 });
 
-test("the user stops, goes on and turns a plugin off, all in the list of plugins", async ({ page, device }, info) => {
+test("the user stops, starts again and turns a plugin off, all in the list of plugins", async ({ page, device }, info) => {
   const { claude, here } = await start(device);
   await importBook(here, story("River Book"));
   await claude.hold();
@@ -193,6 +199,48 @@ test("the user stops, goes on and turns a plugin off, all in the list of plugins
   await expect(panel).toContainText("全书已经处理完。");
   await expect(button("开始")).toHaveCount(0);
   await expect(button("停止")).toHaveCount(0);
+});
+
+test("the list of plugins shows what stopped, failed or changed, with the button that goes on", async ({ page, device }, info) => {
+  const { claude, here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await here.call("plugins.install", { text: words().toString() });
+  await claude.hold("Name2");
+  await open(page, here, "River Book");
+  await showBars(page);
+  await clickTool(page, "插件");
+  const panel = page.locator(".reader-panel");
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const done = async () =>
+    (await here.call<BookPlugins>("plugins.book", { bookId })).plugins.find(({ id }) => id === "me.words")?.done ?? 0;
+  await page.getByRole("switch", { name: "生词" }).click();
+  await button("开始").click();
+  await expect.poll(done).toBeGreaterThan(0);
+  await button("停止").click();
+  await expect(button("继续")).toBeVisible();
+  await expect(panel).not.toContainText("全书已处理 0%");
+  await page.screenshot({ path: info.outputPath("stopped.png") });
+
+  await claude.fail();
+  await claude.release();
+  await button("继续").click();
+  await expect(button("再试一次")).toBeVisible();
+  await expect(panel).toContainText("处理停下了");
+  await expect(button("停止")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("failed.png") });
+  await claude.work();
+  await button("再试一次").click();
+  await expect(panel).toContainText("全书已经处理完。");
+
+  // Another task sends nothing before the user starts it.
+  const asked = (await claude.prompts()).length;
+  await here.call("plugins.install", { text: words({ version: 2, prompt: "Explain the easy words." }).toString() });
+  await expect(button("重新开始")).toBeVisible();
+  await expect(panel).toContainText("这个插件的任务改变了。");
+  expect(await claude.prompts()).toHaveLength(asked);
+  await button("重新开始").click();
+  await expect(panel).toContainText("全书已经处理完。");
+  expect((await claude.prompts()).length).toBeGreaterThan(asked);
 });
 
 test("the user installs a file, reads its text below a paragraph and removes it", async ({ page, device }, info) => {

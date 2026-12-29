@@ -381,6 +381,16 @@ test("each book remembers if it shows its translation, and turning it off hides 
   // On a phone, the notice about the first book waits until the panel closes.
   const notice = page.getByRole("status", { name: "翻译" });
   if (info.project.name === "phone") await expect(notice).toBeHidden();
+  // Next to a panel at the side, also on a phone in landscape, it lies over the book.
+  const old = page.viewportSize();
+  for (const size of [{ width: 720, height: 390 }, { width: 1200, height: 720 }]) {
+    await page.setViewportSize(size);
+    await expect(async () => {
+      const [box, side] = await Promise.all([notice.boundingBox(), page.locator(".reader-panel").boundingBox()]);
+      expect(box && side && box.x >= 0 && box.x + box.width <= side.x).toBe(true);
+    }).toPass();
+  }
+  if (old) await page.setViewportSize(old);
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await expect(notice).toContainText("《Quiet Words》已经译好。");
 });
