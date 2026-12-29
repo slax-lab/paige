@@ -1177,12 +1177,8 @@
 }
 
 @media (min-width: 720px) {
-  :root {
-    --reader-side: clamp(300px, 32vw, 400px);
-  }
-
   .reader[data-panel] {
-    grid-template-columns: minmax(0, 1fr) var(--reader-side);
+    grid-template-columns: minmax(0, 1fr) clamp(300px, 32vw, 400px);
   }
 }
 
@@ -1762,17 +1758,7 @@
   bottom: calc(2 * var(--touch) + var(--gap-6) + env(safe-area-inset-bottom));
 }
 
-/* The notice must not cover the buttons of an open panel. In a narrow window, it comes after the panel closes. */
-@media (max-width: 719px) {
-  :root:has(.reader[data-panel]) .reader-ready {
-    display: none;
-  }
-}
-
-/* In a wide window, it lies over the book, next to the panel. */
-@media (min-width: 720px) {
-  :root:has(.reader[data-panel]) .devices-notice.reader-ready {
-    right: calc(var(--reader-side) + var(--gap-4));
-    width: min(400px, calc(100vw - var(--reader-side) - 2 * var(--gap-4)));
-  }
+/* The notice would cover the buttons of an open panel, so it comes after the panel closes. */
+:root:has(.reader[data-panel]) .reader-ready {
+  display: none;
 }

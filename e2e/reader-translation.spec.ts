@@ -348,7 +348,7 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   await expect(page.getByRole("dialog", { name: "更多" }).getByRole("button")).toHaveText(["搜索", "插件", "排版"]);
 });
 
-test("each book remembers if it shows its translation, and turning it off hides everything", async ({ page, device }, info) => {
+test("each book remembers if it shows its translation, and turning it off hides everything", async ({ page, device }) => {
   const claude = await translator();
   const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
@@ -378,17 +378,13 @@ test("each book remembers if it shows its translation, and turning it off hides 
   await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
   await expect(page.getByRole("button", { name: "继续" })).toHaveCount(0);
   expect((await claude.prompts()).length).toBe(asked);
-  // On a phone, the notice about the first book waits until the panel closes.
+  // The notice about the first book waits until the panel closes, also next to a panel at the side.
   const notice = page.getByRole("status", { name: "翻译" });
-  if (info.project.name === "phone") await expect(notice).toBeHidden();
-  // Next to a panel at the side, also on a phone in landscape, it lies over the book.
   const old = page.viewportSize();
-  for (const size of [{ width: 720, height: 390 }, { width: 1200, height: 720 }]) {
+  for (const size of [{ width: 390, height: 700 }, { width: 852, height: 393 }, { width: 1200, height: 720 }]) {
     await page.setViewportSize(size);
-    await expect(async () => {
-      const [box, side] = await Promise.all([notice.boundingBox(), page.locator(".reader-panel").boundingBox()]);
-      expect(box && side && box.x >= 0 && box.x + box.width <= side.x).toBe(true);
-    }).toPass();
+    await expect(page.locator(".reader-ready")).toBeAttached();
+    await expect(notice).toBeHidden();
   }
   if (old) await page.setViewportSize(old);
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
