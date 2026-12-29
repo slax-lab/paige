@@ -3,7 +3,7 @@
 //! A question is a `qa` record. `claim` names the device that works on it, so that one computer of several answers a
 //! queued question, and so that an app that stopped does not leave a question without an end.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -14,11 +14,11 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
-use super::prompt::{Point, Reading};
+use super::prompt::Reading;
 use super::{Prompt, daily, prompt, source};
 use crate::store::now_ms;
 use crate::sync::Computer;
-use crate::{App, Error, Place, Result, Store, sync};
+use crate::{App, Error, Place, Record, Result, Store, sync};
 
 pub const KIND: &str = "qa";
 /// A claim that is older than this belongs to a device that stopped. It is longer than the longest answer.
@@ -45,12 +45,19 @@ pub enum Status {
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reaction: bool,
     /// Empty for a conversation that is not about one book.
     pub book_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
     #[serde(flatten)]
     pub reading: Reading,
+    #[serde(alias = "reply")]
     pub question: String,
     pub answer: String,
     pub status: Status,
@@ -70,13 +77,27 @@ struct Claim {
 /// The record of a question.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Stored {
-    #[serde(flatten)]
+    #[serde(flatten, serialize_with = "store_question")]
     question: Question,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     claim: Option<Claim>,
     /// Only a queued question has it. The computer that answers does not need the book.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt: Option<Prompt>,
+}
+
+/// Older queues require the field `question`. They must skip replies or they will discard the topic and quote.
+fn store_question<S: serde::Serializer>(question: &Question, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    if question.topic_id.is_none() {
+        return question.serialize(serializer);
+    }
+    let mut data = serde_json::to_value(question).map_err(serde::ser::Error::custom)?;
+    if let Some(fields) = data.as_object_mut()
+        && let Some(text) = fields.remove("question")
+    {
+        fields.insert("reply".into(), text);
+    }
+    data.serialize(serializer)
 }
 
 /// Who answers a question. The same shape as `AiRoute` in src/commands.ts.
@@ -232,14 +253,51 @@ pub async fn route(app: &App) -> Result<Route> {
     Ok(route(Via::None, without_source))
 }
 
-pub fn ask(app: &App, book_id: String, place: Option<Place>, here: Option<Point>, question: &str) -> Result<Question> {
-    let question = prompt::check_question(question)?.to_string();
+pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
+    let super::Ask {
+        mut book_id,
+        place,
+        here,
+        question,
+        topic_id,
+        quote_id,
+        reaction,
+    } = args;
+    let question = prompt::check_question(&question)?.to_string();
+    if reaction && (topic_id.is_none() || quote_id.is_some() || !matches!(question.as_str(), "👍" | "👎")) {
+        return Err(Error::new("badRequest", "invalid reaction"));
+    }
+    if let Some(id) = &topic_id {
+        let store = app.store()?;
+        if !book_id.is_empty() || place.is_some() || here.is_some() {
+            return Err(Error::new("badRequest", "invalid topic"));
+        }
+        let root = store
+            .get::<Stored>(KIND, id)?
+            .filter(|root| root.question.topic_id.is_none())
+            .ok_or_else(|| Error::new("badRequest", "invalid topic"))?;
+        // A full book deletion removes the topic and its replies, including queued prompts.
+        book_id = root.question.book_id;
+        if let Some(quote) = &quote_id
+            && quote != id
+            && store
+                .get::<Stored>(KIND, quote)?
+                .is_none_or(|item| item.question.topic_id.as_ref() != Some(id))
+        {
+            return Err(Error::new("badRequest", "invalid quote"));
+        }
+    } else if quote_id.is_some() {
+        return Err(Error::new("badRequest", "a quote needs a topic"));
+    }
     let reading = Reading::new(app, &book_id, here)?;
     let created_at = now_ms();
     answer(
         app,
         Question {
             id: format!("{created_at:x}{:016x}", random()),
+            topic_id,
+            quote_id,
+            reaction,
             book_id,
             place,
             reading,
@@ -258,6 +316,9 @@ pub fn queue(app: &App, id: String, prompt: Prompt) -> Result<()> {
     let stored = Stored {
         question: Question {
             id,
+            topic_id: None,
+            quote_id: None,
+            reaction: false,
             book_id: String::new(),
             place: None,
             reading: Reading::default(),
@@ -280,9 +341,10 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
     if daily::is_daily(id) {
         return Err(Error::new("badRequest", "the app itself writes this message again"));
     }
-    let stored: Stored = app
-        .store()?
-        .get(KIND, id)?
+    let store = app.store()?;
+    let stored = store
+        .get::<Stored>(KIND, id)?
+        .filter(|stored| has_topic(&store, stored))
         .ok_or_else(|| Error::not_found("the question"))?;
     if app.ai().running.work().get(id).is_some_and(|work| !work.queued) {
         return Ok(stored.view(app));
@@ -341,7 +403,9 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
             reading => reading,
         };
         let place = question.place.as_ref();
-        let prompt = if question.book_id.is_empty() {
+        let prompt = if let Some(topic) = &question.topic_id {
+            prompt::discussion(&app, topic, question)?
+        } else if question.book_id.is_empty() {
             prompt::talk(&app, &question.id, &question.question).await?
         } else {
             prompt::build(&app, &question.book_id, place, reading, &question.question).await?
@@ -366,7 +430,9 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
     let wait = app.stand_ins().queue_wait.unwrap_or(QUEUE_WAIT);
     tokio::time::sleep(wait).await;
     let Ok(device) = app.device_id() else { return };
-    let mine = |stored: &Stored| stored.is_mine(&device) && stored.question.status == Status::Queued;
+    let mine = |stored: &Stored| {
+        stored.is_mine(&device) && stored.question.status == Status::Queued && has_topic(&store, stored)
+    };
     let Some(mut stored) = store.get::<Stored>(KIND, &id).ok().flatten().filter(mine) else {
         app.ai().running.end(&id, run);
         app.ai().running.wake.notify_one();
@@ -514,23 +580,84 @@ pub fn stop(app: &App, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// A reply can arrive before its topic. Keep it out of history, prompts and the queue until the topic arrives.
+fn available(store: &Store) -> Result<Vec<Stored>> {
+    let records = store.list::<Stored>(KIND)?;
+    let topics: HashSet<_> = records
+        .iter()
+        .filter(|(_, stored)| stored.question.topic_id.is_none())
+        .map(|(id, _)| id.clone())
+        .collect();
+    Ok(records
+        .into_iter()
+        .map(|(_, stored)| stored)
+        .filter(|stored| stored.question.topic_id.as_ref().is_none_or(|id| topics.contains(id)))
+        .collect())
+}
+
 /// The newest question comes first.
 pub fn list(app: &App, book_id: Option<&str>) -> Result<Vec<Question>> {
-    let stored = app.store()?.list::<Stored>(KIND)?;
-    let mut questions: Vec<Question> = stored
+    let mut questions: Vec<Question> = available(app.store()?.as_ref())?
         .into_iter()
-        .filter(|(_, stored)| book_id.is_none_or(|id| stored.question.book_id == id))
-        .map(|(_, stored)| stored.view(app))
+        .filter(|stored| book_id.is_none_or(|id| stored.question.book_id == id && stored.question.topic_id.is_none()))
+        .map(|stored| stored.view(app))
         .collect();
     questions.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
     Ok(questions)
 }
 
-pub fn delete(app: &App, id: &str) -> Result<()> {
+pub fn delete(app: &App, id: &str, with_replies: bool) -> Result<()> {
+    for reply in list(app, None)?.iter().filter(|q| q.topic_id.as_deref() == Some(id)) {
+        if !with_replies {
+            return Err(Error::new("hasReplies", "confirm deletion of the conversation"));
+        }
+        app.ai().running.stop(&reply.id);
+        app.delete(KIND, &reply.id)?;
+    }
     app.ai().running.stop(id);
     app.delete(KIND, id)?;
     app.ai().running.wake.notify_one();
     Ok(())
+}
+
+/// Only a deletion record permits removal. An unknown topic may arrive on a later page.
+fn remove_deleted_replies(store: &Store, mut remove: impl FnMut(&str) -> Result<()>) -> Result<()> {
+    let records = store.list::<Stored>(KIND)?;
+    let ids: HashSet<_> = records.iter().map(|(id, _)| id).collect();
+    for (id, stored) in &records {
+        if let Some(topic) = &stored.question.topic_id
+            && !ids.contains(topic)
+            && store.is_known(KIND, topic)?
+            && store.get::<serde_json::Value>(KIND, topic)?.is_none()
+        {
+            remove(id)?;
+        }
+    }
+    Ok(())
+}
+
+/// A reply and its topic deletion can arrive in either order.
+pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
+    if changed
+        .iter()
+        .any(|r| r.kind == KIND && (r.deleted || r.data["topicId"].is_string()))
+    {
+        let store = app.store()?;
+        remove_deleted_replies(&store, |id| {
+            app.ai().running.stop(id);
+            app.delete(KIND, id)
+        })?;
+    }
+    Ok(())
+}
+
+/// A queued prompt can include the original text. Do not send it without a live topic.
+fn has_topic(store: &Store, stored: &Stored) -> bool {
+    stored
+        .question
+        .topic_id
+        .as_ref()
+        .is_none_or(|id| matches!(store.get::<Stored>(KIND, id), Ok(Some(root)) if root.question.topic_id.is_none()))
 }
 
 /// Runs while the library is open. It answers the queue, and it stops work that is not necessary any more.
@@ -569,6 +696,8 @@ pub async fn watch(app: App) {
 
 /// Ends the questions that this device worked on when the app stopped. Runs before the library can get new questions.
 pub fn recover(store: &Store, device: &str) -> Result<()> {
+    // Older versions can delete a topic without seeing its replies.
+    remove_deleted_replies(store, |id| store.delete(KIND, id))?;
     for (id, mut stored) in store.list::<Stored>(KIND)? {
         if !stored.is_mine(device) {
             continue;
@@ -609,7 +738,7 @@ fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
             && stored.prompt.is_some()
             && stored.is_free()
     };
-    let queue = store.list::<Stored>(KIND)?.into_iter().map(|(_, stored)| stored);
+    let queue = available(store)?.into_iter();
     let Some(mut stored) = queue.filter(waiting).min_by_key(|stored| stored.question.created_at) else {
         return Ok(());
     };

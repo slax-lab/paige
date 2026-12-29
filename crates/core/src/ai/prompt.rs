@@ -279,6 +279,51 @@ pub async fn talk(app: &App, id: &str, question: &str) -> Result<Prompt> {
     })
 }
 
+/// The original exchange stays in context even after many other topics.
+pub fn discussion(app: &App, topic: &str, current: &questions::Question) -> Result<Prompt> {
+    let all = questions::list(app, None)?;
+    let root = all
+        .iter()
+        .find(|q| q.id == topic && q.topic_id.is_none())
+        .ok_or_else(|| Error::not_found("the topic"))?;
+    let mut material = String::new();
+    if let Some(place) = &root.place {
+        material.push_str(&format!("Selected text: {}\n", part(&place.quote)));
+    }
+    let exchange = |q: &questions::Question| format!("Reader: {}\nPaige: {}\n", part(&q.question), part(&q.answer));
+    material.push_str(&exchange(root));
+    let recent: Vec<_> = all
+        .iter()
+        .filter(|q| q.topic_id.as_deref() == Some(topic) && q.id != current.id && q.created_at <= current.created_at)
+        .take(MAX_TALKS)
+        .collect();
+    for q in recent.iter().rev() {
+        material.push_str(&exchange(q));
+    }
+    if let Some(id) = &current.quote_id
+        && let Some(q) = all
+            .iter()
+            .find(|q| &q.id == id && (q.id == topic || q.topic_id.as_deref() == Some(topic)))
+    {
+        material.push_str(&format!("Quoted answer: {}\n", part(&q.answer)));
+    }
+    let rule = if current.reaction {
+        "The reader sent a reaction to the original message. Use the language of that message. \
+         Respond to one specific detail in one or two sentences. A thumbs up can invite a new thought. \
+         A thumbs down can invite a different view. Do not assume an emotion or a preference. \
+         Avoid praise and automatic apologies. Ask at most one optional question."
+    } else {
+        TALK
+    };
+    Ok(Prompt {
+        system: format!("{COMPANION}\n{rule}"),
+        user: format!(
+            "<material>\n{material}</material>\n\nQuestion of the reader:\n{}",
+            current.question
+        ),
+    })
+}
+
 /// The message of a day.
 pub async fn daily(app: &App, date: &str, language: &str) -> Result<Prompt> {
     let language = match language {

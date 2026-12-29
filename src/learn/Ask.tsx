@@ -11,6 +11,14 @@ import { errorText, texts } from "./text";
 
 const LONGEST_QUESTION = 2000;
 
+/** A quote or a single line of the feed has no Markdown layout. */
+function previewText(answer: string) {
+  return answer
+    .replace(/(\*\*|__|`)/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** The user can close the panel to look at the page. The text must not get lost. */
 const drafts = new Map<string, string>();
 
@@ -69,7 +77,7 @@ export function AskPanel(props: {
   );
 }
 
-/** The box for a question. Without a book, the question goes to Paige with the shelf and the notes. */
+/** A new topic uses the shelf and notes. A reply uses only its topic. */
 export function Composer(props: {
   bookId?: string;
   place?: Place;
@@ -77,11 +85,15 @@ export function Composer(props: {
   chapter?: string;
   onRemovePlace?: () => void;
   answering?: Question;
+  topicId?: string;
+  quote?: Question;
+  newTopic?: boolean;
   onAsked: () => Promise<void>;
 }) {
   const text = useText(texts);
   const { bookId, place, answering } = props;
-  const draftKey = bookId ?? "";
+  const draftKey = props.topicId ? `topic/${props.topicId}` : (bookId ?? "");
+  const [showModels, setShowModels] = useState(false);
   const [draft, setDraft] = useState(drafts.get(draftKey) ?? "");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -91,8 +103,10 @@ export function Composer(props: {
 
   // On a phone, the focus opens the keyboard. It would cover the old answers.
   useEffect(() => {
-    if (place || matchMedia("(pointer: fine)").matches) field.current?.focus({ preventScroll: true });
-  }, [place]);
+    if (place || props.quote || (bookId && matchMedia("(pointer: fine)").matches)) {
+      field.current?.focus({ preventScroll: true });
+    }
+  }, [place, props.quote?.id, bookId]);
 
   // The field grows with the text.
   useLayoutEffect(() => {
@@ -108,7 +122,8 @@ export function Composer(props: {
   };
 
   const change = (next: string) => {
-    drafts.set(draftKey, next);
+    if (next) drafts.set(draftKey, next);
+    else drafts.delete(draftKey);
     setDraft(next);
   };
 
@@ -118,7 +133,14 @@ export function Composer(props: {
     setSending(true);
     setError(undefined);
     try {
-      await call("ai.ask", { bookId, place, here: props.here, question });
+      await call("ai.ask", {
+        bookId,
+        place,
+        here: props.here,
+        question,
+        topicId: props.topicId,
+        quoteId: props.quote?.id,
+      });
       change("");
       await props.onAsked();
     } catch (reason) {
@@ -137,7 +159,7 @@ export function Composer(props: {
   };
 
   const wholeBook = !!bookId && !place;
-  const sent = place ? text.sent : bookId ? text.sentBook : text.sentTalk;
+  const sent = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
   // The menus already name the AI of this computer.
   const receiver = route && route.route.via !== "local" && (
     <p className="small muted" title={sent}>
@@ -161,10 +183,10 @@ export function Composer(props: {
       )}
       {bookId && receiver}
       <div className="learn-composer">
-        {place && (
+        {(place || props.quote) && (
           <blockquote className="learn-composer-quote">
             {props.chapter && <span className="muted">{props.chapter}</span>}
-            <p>{place.quote}</p>
+            <p>{place?.quote ?? previewText(props.quote?.answer ?? "")}</p>
             {props.onRemovePlace && (
               <button
                 type="button"
@@ -184,13 +206,27 @@ export function Composer(props: {
           enterKeyHint="send"
           aria-label={text.askLabel}
           aria-describedby={wholeBook ? note : undefined}
-          placeholder={place ? text.askAboutPlace : bookId ? text.askAboutBook : text.askPaige}
+          placeholder={
+            place ? text.askAboutPlace : bookId ? text.askAboutBook : props.newTopic ? text.newTopic : text.askPaige
+          }
           value={draft}
           onChange={(event) => change(event.target.value)}
           onKeyDown={onKeyDown}
         />
         <div className="learn-composer-row">
-          <span className="learn-choices" title={sent}>
+          {!bookId && (route?.sources.computer || route?.route.name) && (
+            <button
+              type="button"
+              className="plain learn-icon"
+              title={text.chooseAi}
+              aria-label={text.chooseAi}
+              aria-expanded={showModels}
+              onClick={() => setShowModels(!showModels)}
+            >
+              <Mark name="controls" size={20} />
+            </button>
+          )}
+          <span className="learn-choices" title={sent} hidden={!bookId && !showModels}>
             {route?.sources.computer ? (
               <OwnMenus sources={route.sources} onChange={reloadRoute} />
             ) : (
@@ -302,12 +338,19 @@ function Queued() {
   return <p className="muted">{reason()}</p>;
 }
 
+interface TopicActions {
+  replies: Map<string, Question[]>;
+  open?: (id: string) => void;
+  quote?: (question: Question) => void;
+}
+
 /**
  * Shows questions, the newest first. Answers grow while they arrive.
  * Render it without questions too: the first piece of an answer can arrive before the question is in the list.
  */
 export function QuestionList(props: {
   questions: Question[];
+  topics?: TopicActions;
   /** The text without questions. */
   empty?: string;
   onGoTo: (question: Question) => void;
@@ -321,7 +364,9 @@ export function QuestionList(props: {
   const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
   useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
   const text = useText(texts);
-  const questions = [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
+  // A topic keeps its first post above the replies, even if two devices have different clocks.
+  const questions = props.topics ? props.questions : [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
+  const quotes = props.topics?.quote ? new Map(questions.map((q) => [q.id, q])) : undefined;
   if (!questions.length) return <p className="muted">{props.empty ?? text.noHistory}</p>;
   return (
     <ul className="learn-list">
@@ -329,6 +374,8 @@ export function QuestionList(props: {
         <QuestionItem
           key={question.id}
           question={question}
+          topics={props.topics}
+          quoted={question.quoteId ? quotes?.get(question.quoteId) : undefined}
           live={live[question.id]}
           heading={props.heading?.(question)}
           stopElsewhere={props.stopElsewhere === question.id}
@@ -341,28 +388,63 @@ export function QuestionList(props: {
 
 function QuestionItem(props: {
   question: Question;
+  topics?: TopicActions;
+  quoted?: Question;
   live?: Events["ai.answer"];
   heading?: string;
   stopElsewhere: boolean;
   onGoTo?: () => void;
 }) {
   const text = useText(texts);
-  const { question } = props;
+  const { question, topics } = props;
   const daily = isDaily(question);
+  const replies = topics?.replies.get(question.id);
+  const [actions, setActions] = useState(false);
+  const open = topics?.open;
+  const touch = useRef<{ x: number; y: number } | undefined>(undefined);
   const [error, setError] = useState<string>();
   // The record has the last word. The event is only newer while the answer arrives.
   const live = question.status === "answering" ? props.live : undefined;
   const status = live?.status ?? question.status;
   const answer = live?.text || question.answer;
+  const collapsible = status === "done" && !!topics?.quote;
   const code = live?.errorCode ?? question.errorCode;
 
   const act = (name: "ai.stop" | "ai.retry" | "ai.deleteQuestion") => {
     setError(undefined);
-    call(name, { id: question.id }).catch((reason: CallError) => setError(reason.code));
+    const withReplies = name === "ai.deleteQuestion" && replies?.length ? true : undefined;
+    call(name, { id: question.id, withReplies }).catch((reason: CallError) => setError(reason.code));
   };
 
   return (
-    <li className="learn-question" data-status={status}>
+    <li
+      className="learn-question"
+      data-status={status}
+      id={topics?.quote ? `learn-${question.id}` : undefined}
+      onClick={(event) => {
+        if (!topics || (event.target as Element).closest("button") || window.getSelection()?.toString()) return;
+        if (collapsible) setActions(!actions);
+        open?.(question.id);
+      }}
+      onTouchStart={(event) => {
+        if (!collapsible) return;
+        const point = event.touches[0];
+        touch.current = point && event.touches.length === 1 ? { x: point.clientX, y: point.clientY } : undefined;
+      }}
+      onTouchEnd={(event) => {
+        if (!collapsible) return;
+        const end = event.changedTouches[0];
+        const start = touch.current;
+        if (
+          start &&
+          end &&
+          end.clientX - start.x > 64 &&
+          Math.abs(end.clientY - start.y) < 32 &&
+          !window.getSelection()?.toString()
+        )
+          topics?.quote?.(question);
+      }}
+    >
       {props.heading && <p className="small muted">{props.heading}</p>}
       {question.place && !props.onGoTo ? (
         <blockquote className="learn-quote">{question.place.quote}</blockquote>
@@ -371,11 +453,40 @@ function QuestionItem(props: {
           {question.place.quote}
         </button>
       ) : (
-        question.bookId && <p className="small muted">{text.wholeBook}</p>
+        question.bookId && !question.topicId && <p className="small muted">{text.wholeBook}</p>
       )}
-      {!daily && <p className="learn-question-text">{question.question}</p>}
-      <div aria-live="polite" aria-busy={status === "answering"}>
+      {props.quoted && (
+        <button
+          type="button"
+          className="learn-quote"
+          onClick={() => document.getElementById(`learn-${props.quoted?.id}`)?.scrollIntoView({ block: "center" })}
+        >
+          {previewText(props.quoted.answer)}
+        </button>
+      )}
+      {!daily && (
+        <p className="learn-question-text">
+          {question.reaction ? (
+            <ReactionIcon up={question.question === "👍"} />
+          ) : (
+            question.question
+          )}
+        </p>
+      )}
+      <div className="learn-response" aria-live="polite" aria-busy={status === "answering"}>
         {answer && <Markdown text={answer} />}
+        {collapsible && (
+          <button
+            type="button"
+            className="plain learn-icon learn-more"
+            aria-expanded={actions}
+            aria-label={text.messageActions}
+            title={text.messageActions}
+            onClick={() => setActions(!actions)}
+          >
+            <Mark name="more" size={19} />
+          </button>
+        )}
         {status === "answering" && !answer && <p className="muted">{daily ? text.dailyWriting : text.answering}</p>}
         {status === "queued" && (daily ? <p className="muted">{text.dailyWriting}</p> : <Queued />)}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
@@ -391,24 +502,120 @@ function QuestionItem(props: {
           {errorText(text, error)}
         </p>
       )}
-      <div className="learn-row">
-        <span className="small muted">
-          {status === "done" && (daily ? text.dailyFrom : question.answeredBy)}
-        </span>
-        {((status === "answering" && !props.stopElsewhere) || status === "queued") && (
-          <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
-            {text.stop}
-          </button>
-        )}
-        {!daily && (status === "failed" || status === "stopped") && (
-          <button type="button" className="learn-small" onClick={() => act("ai.retry")}>
-            {text.retry}
-          </button>
-        )}
-        {status !== "answering" && (
-          <ConfirmButton label={text.remove} confirm={text.removeConfirm} onConfirm={() => act("ai.deleteQuestion")} />
-        )}
-      </div>
+      {(!collapsible || actions) && (
+        <div className="learn-row">
+          <span className="small muted">{status === "done" && (daily ? text.dailyFrom : question.answeredBy)}</span>
+          {((status === "answering" && !props.stopElsewhere) || status === "queued") && (
+            <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
+              {text.stop}
+            </button>
+          )}
+          {!daily && (status === "failed" || status === "stopped") && (
+            <button type="button" className="learn-small" onClick={() => act("ai.retry")}>
+              {text.retry}
+            </button>
+          )}
+          {collapsible && (
+            <button
+              type="button"
+              className="plain learn-icon"
+              title={text.quoteAnswer}
+              aria-label={text.quoteAnswer}
+              onClick={() => {
+                setActions(false);
+                topics?.quote?.(question);
+              }}
+            >
+              <Mark name="reply" size={18} />
+            </button>
+          )}
+          {status !== "answering" && (
+            <ConfirmButton
+              label={text.remove}
+              icon={topics && <Mark name="trash" size={17} />}
+              confirm={replies?.length ? text.removeTopic : text.removeConfirm}
+              onConfirm={() => act("ai.deleteQuestion")}
+            />
+          )}
+        </div>
+      )}
+      {open && <PostActions root={question} replies={replies} open={open} />}
     </li>
+  );
+}
+
+function ReactionIcon({ up }: { up: boolean }) {
+  const text = useText(texts);
+  return (
+    <span className={up ? "learn-up" : "learn-down"} role="img" aria-label={up ? text.like : text.dislike}>
+      <Mark name="like" size={20} />
+    </span>
+  );
+}
+
+function PostActions({ root, replies, open }: { root: Question; replies?: Question[]; open: (id: string) => void }) {
+  const text = useText(texts);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const latest = replies?.[0];
+  const reaction = replies?.find((reply) => reply.reaction);
+  const react = async (question: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      if (reaction?.question === question) {
+        await call("ai.deleteQuestion", { id: reaction.id });
+      } else {
+        await call("ai.ask", { topicId: root.id, question, reaction: true });
+      }
+    } catch (reason) {
+      setError((reason as CallError).code);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const preview =
+    latest &&
+    {
+      done: previewText(latest.answer),
+      queued: text.queued,
+      answering: text.answering,
+      failed: errorText(text, latest.errorCode),
+      stopped: text.stopped,
+    }[latest.status];
+  return (
+    <>
+      <div className="learn-actions">
+        {root.status === "done" &&
+          ["👍", "👎"].map((sign) => (
+            <button
+              key={sign}
+              type="button"
+              className="plain learn-icon"
+              aria-pressed={reaction?.question === sign}
+              title={sign === "👍" ? text.like : text.dislike}
+              disabled={busy}
+              onClick={() => void react(sign)}
+            >
+              <ReactionIcon up={sign === "👍"} />
+            </button>
+          ))}
+        <button type="button" className="plain learn-chat" onClick={() => open(root.id)}>
+          <Mark name="chat" size={19} />
+          {latest ? text.resume : text.chat}
+        </button>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {errorText(text, error)}
+        </p>
+      )}
+      {preview && (
+        <p className="learn-preview" aria-live="polite">
+          {text.paige} · {preview}
+        </p>
+      )}
+    </>
   );
 }
