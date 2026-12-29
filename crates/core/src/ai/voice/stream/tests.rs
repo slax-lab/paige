@@ -141,7 +141,7 @@ async fn voice_streams_to_four_local_services_and_replaces_the_preview() {
         };
         let client = request(provider, key, ID).unwrap().uri(&url).unwrap();
         let recorder = Recorder::default();
-        recorder.reserve(ID);
+        recorder.reserve(ID).await;
         recorder
             .begin(
                 Protocol {
@@ -166,9 +166,16 @@ async fn voice_streams_to_four_local_services_and_replaces_the_preview() {
         .unwrap();
         assert!(matches!(&*preview, Update::Preview(text) if text == "这句"));
         drop(preview);
-        assert_eq!(recorder.chunk(chunk(true)).await.unwrap(), "这句话");
+        // A second composer can request the microphone while the last reply is pending.
+        let mut finish = std::pin::pin!(recorder.chunk(chunk(true)));
+        assert!(futures_util::poll!(&mut finish).is_pending());
+        let mut next = std::pin::pin!(recorder.reserve("next"));
+        assert!(futures_util::poll!(&mut next).is_pending());
+        assert_eq!(finish.await.unwrap(), "这句话");
+        next.await;
         server.await.unwrap();
         assert!(recorder.current().session.is_none());
+        assert_eq!(recorder.current().id, "next");
         assert!(recorder.chunk(chunk(true)).await.is_err());
     }
 }
@@ -179,8 +186,8 @@ async fn voice_cancellation_closes_the_connection_and_discards_late_audio() {
     let url = format!("ws://{}/speech", listener.local_addr().unwrap());
     let client = request(Provider::Aliyun, "example-key", ID).unwrap().uri(&url).unwrap();
     let recorder = Recorder::default();
-    recorder.reserve("old");
-    recorder.reserve(ID);
+    recorder.reserve("old").await;
+    recorder.reserve(ID).await;
     recorder
         .begin(
             Protocol {

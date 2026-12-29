@@ -52,15 +52,19 @@ struct Recording {
 }
 
 #[derive(Default)]
-pub(in crate::ai) struct Recorder(Mutex<Recording>);
+pub(in crate::ai) struct Recorder {
+    recording: Mutex<Recording>,
+    finishing: tokio::sync::Mutex<()>,
+}
 
 impl Recorder {
     fn current(&self) -> MutexGuard<'_, Recording> {
-        self.0.lock().unwrap_or_else(|error| error.into_inner())
+        self.recording.lock().unwrap_or_else(|error| error.into_inner())
     }
 
     // A slow key lookup must not restart a cancelled recording or replace a newer one.
-    fn reserve(&self, id: &str) {
+    async fn reserve(&self, id: &str) {
+        let _guard = self.finishing.lock().await;
         *self.current() = Recording {
             id: id.to_owned(),
             session: None,
@@ -93,6 +97,12 @@ impl Recorder {
     }
 
     pub(in crate::ai) async fn chunk(&self, chunk: Chunk) -> Result<String> {
+        // Wait for the final text before another question can replace this session.
+        let _guard = if chunk.last {
+            Some(self.finishing.lock().await)
+        } else {
+            None
+        };
         let (audio, mut updates) = {
             let current = self.current();
             let session = current
@@ -135,7 +145,7 @@ fn stopped() -> Error {
 
 pub(in crate::ai) async fn start(app: &App, Request { provider }: Request) -> Result<String> {
     let id = library::new_id()?;
-    app.ai().voice.reserve(&id);
+    app.ai().voice.reserve(&id).await;
     let key = saved_key(app, provider).await?;
     let client = request(provider, &key, &id)?;
     let protocol = Protocol {
