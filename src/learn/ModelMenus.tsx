@@ -41,7 +41,7 @@ export function RemoteMenus({ computer, onChange }: { computer: string; onChange
   );
 }
 
-/** Who answers, with which model, and how long the model thinks. */
+/** One pill: the model with the AI that runs it, and how long the model thinks. */
 function ModelMenus(props: {
   claude: boolean;
   codex: boolean;
@@ -91,7 +91,7 @@ function ModelMenus(props: {
       recent.find((source) => source.type === type) ?? { type },
       text.subscription,
     ]),
-    ...apis.map((source): [AiSource, string] => [source, "API"]),
+    ...apis.map((source): [AiSource, string] => [source, `API · ${source.model}`]),
   ].map(
     ([source, note]): MenuItem => ({
       key: source.type,
@@ -119,33 +119,34 @@ function ModelMenus(props: {
       }),
     );
   if (program?.model && !model) modelItems.unshift({ key: "own", label: program.model, checked: true, onSelect: () => {} });
+  const typeItems = program ? [{ key: "type", label: text.typeModel, onSelect: () => setTyping(true) }] : [];
+
+  let value: string = text.chooseAi;
+  if (program) {
+    // Without the name of a model, only the name of the AI tells who answers.
+    value = (model ? model.id && model.name : program.model) || `${nameOf(program)} · ${text.defaultModel}`;
+  } else if (selected && !isProgram(selected)) value = selected.model;
 
   return (
     <>
-      <Menu label={text.aiTitle} value={selected ? nameOf(selected) : text.chooseAi} groups={[ais]} />
-      {program && (
-        <Menu
-          label={text.model}
-          value={(program.model && !model ? program.model : model?.id && model.name) || text.defaultModel}
-          groups={[modelItems, [{ key: "type", label: text.typeModel, onSelect: () => setTyping(true) }]]}
-        />
-      )}
-      {selected && !isProgram(selected) && <span className="learn-model small muted">{selected.model}</span>}
-      {program && model && effort && (
-        <Menu
-          label={text.effort}
-          value={EFFORTS[effort]}
-          groups={[
-            model.efforts.map((level) => ({
-              key: level,
-              label: EFFORTS[level],
-              note: level === model.effort ? text.byDefault : undefined,
-              checked: level === effort,
-              onSelect: () => void choose({ ...program, model: program.model ?? model.id, effort: level }),
-            })),
-          ]}
-        />
-      )}
+      <span className="learn-pill">
+        <Menu label={selected ? text.model : text.aiTitle} value={value} groups={[modelItems, typeItems, ais]} />
+        {program && model && effort && (
+          <Menu
+            label={text.effort}
+            value={EFFORTS[effort]}
+            groups={[
+              model.efforts.map((level) => ({
+                key: level,
+                label: EFFORTS[level],
+                note: level === model.effort ? text.byDefault : undefined,
+                checked: level === effort,
+                onSelect: () => void choose({ ...program, model: program.model ?? model.id, effort: level }),
+              })),
+            ]}
+          />
+        )}
+      </span>
       {error && (
         <p className="error small" role="alert">
           {errorText(text, error)}

@@ -443,3 +443,101 @@ test("the reader keeps its draft if consent or microphone access is denied", asy
   await expect(mic).toBeEnabled();
   expect(tokens).toBe(0);
 });
+
+test("the model, the level, the microphone and the send button share one line", async ({ page, device }) => {
+  const efforts = ["low", "medium", "high", "xhigh"];
+  const long = { id: "long", name: "GPT-6.2-Sol-Extended-Preview", isDefault: false, efforts, effort: "high" };
+  const models = { claude: [], codex: [{ id: "sol", name: "GPT-6.2-Sol", isDefault: true, efforts, effort: "high" }, long] };
+  let selected: object = { type: "codex" };
+  const answer = (name: string, reply: (args: { source: object }) => unknown) =>
+    page.route(`**/call/${name}`, (route) =>
+      route.fulfill({ body: JSON.stringify(reply(route.request().postDataJSON())), contentType: "application/json" }),
+    );
+  await answer("ai.route", () => ({ via: "computer", name: "书房" }));
+  await answer("ai.remote", () => ({ claude: true, codex: true, selected, recent: [selected], models }));
+  await answer("ai.selectRemote", ({ source }) => {
+    selected = source;
+    return null;
+  });
+  const question = { id: "q", bookId: "", question: "它是谁？", answer: "一只", status: "answering", createdAt: 1 };
+  let questions: object[] = [];
+  await answer("ai.questions", () => questions);
+  const here = await device({ testLibrary: true, phone: true });
+  await here.call("ai.setVoice", { provider: "doubao", enabled: true, key: "example-key" });
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  const card = page.locator(".learn-composer");
+  const model = card.getByRole("button", { name: /^模型/ });
+  const level = card.getByRole("button", { name: /^思考强度/ });
+  const mic = card.getByRole("button", { name: "语音输入" });
+  const send = card.getByRole("button", { name: "提问" });
+  const shot = (name: string) =>
+    process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}-${test.info().project.name}-${name}.png` });
+
+  const check = async (parts: (typeof card)[]) => {
+    const field = (await card.getByLabel("想问什么").boundingBox())!;
+    const frame = (await card.boundingBox())!;
+    const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
+    const middle = boxes[0].y + boxes[0].height / 2;
+    let right = frame.x;
+    for (const box of boxes) {
+      expect(Math.abs(box.y + box.height / 2 - middle)).toBeLessThan(2);
+      expect(box.x).toBeGreaterThanOrEqual(right);
+      expect(box.y).toBeGreaterThanOrEqual(field.y + field.height);
+      right = box.x + box.width;
+    }
+    expect(right).toBeLessThan(frame.x + frame.width);
+  };
+
+  await expect(level).toHaveText("High");
+  await expect(mic).toBeVisible();
+  await check([model, level, mic]);
+  await shot("empty");
+  await card.getByLabel("想问什么").fill("桥那边是什么？");
+  await check([model, level, mic, send]);
+  await shot("draft");
+
+  // The narrowest phone with a long name: only the name gets shorter.
+  await page.setViewportSize({ width: 320, height: 640 });
+  await model.click();
+  const list = (await page.getByRole("menu").boundingBox())!;
+  expect(list.y).toBeGreaterThanOrEqual(0);
+  expect(list.x + list.width).toBeLessThanOrEqual(320);
+  await expect(page.getByRole("menuitemradio", { name: /^Claude/ })).toBeVisible();
+  await shot("menu");
+  const saved = page.waitForResponse("**/call/ai.remote");
+  await page.getByRole("menuitemradio", { name: /Extended/ }).click();
+  await saved;
+  await expect(model).toHaveText(/Extended/);
+  await check([model, level, mic, send]);
+  expect(await level.locator(".menu-value").evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await shot("long");
+  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+  await shot("dark");
+  await page.evaluate(() => (document.documentElement.dataset.theme = "eink"));
+  await shot("eink");
+
+  // The reason of a failed choice is below the pill, and the buttons stay next to the pill.
+  await page.route("**/call/ai.selectRemote", (route) =>
+    route.fulfill({ status: 400, json: { code: "noComputer", message: "x" } }),
+  );
+  await model.click();
+  await page.getByRole("menuitemradio", { name: /^Claude/ }).click();
+  await expect(card.getByRole("alert")).toBeVisible();
+  await check([model, level, mic, send]);
+  await shot("error");
+
+  // A draft during an answer needs three buttons. The level leaves its space to the name.
+  questions = [question];
+  await page.reload();
+  await page.getByRole("button", { name: "学习" }).click();
+  await card.getByLabel("想问什么").fill("桥那边是什么？");
+  const stop = card.getByRole("button", { name: "停止" });
+  await expect(stop).toBeVisible();
+  await expect(model).toHaveText(/Extended/);
+  await expect(level).toBeHidden();
+  await check([model, mic, send, stop]);
+  expect((await model.boundingBox())!.width).toBeGreaterThan(90);
+  await shot("answering");
+});
