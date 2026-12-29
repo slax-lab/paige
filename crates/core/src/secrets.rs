@@ -51,13 +51,19 @@ impl Secrets {
 
     pub async fn set(&self, name: &str, value: &str) -> Result<()> {
         let (name, value) = (name.to_string(), value.to_string());
-        self.run(move |secrets| {
-            let mut names = secrets.read()?;
-            let stored = secrets.key_store && key_store::set(&secrets.entry(&name), &value);
-            names.insert(name, (!stored).then_some(value));
-            secrets.write(&names)
-        })
-        .await
+        self.run(move |secrets| secrets.set_with(name, value, key_store::set))
+            .await
+    }
+
+    fn set_with(&self, name: String, value: String, set: impl FnOnce(&str, &str) -> bool) -> Result<()> {
+        let mut names = self.read()?;
+        let stored = self.key_store && set(&self.entry(&name), &value);
+        // A replacement in the system key store leaves the index unchanged.
+        if stored && names.get(&name) == Some(&None) {
+            return Ok(());
+        }
+        names.insert(name, (!stored).then_some(value));
+        self.write(&names)
     }
 
     /// The names of all secrets, in alphabetical order.
@@ -72,16 +78,25 @@ impl Secrets {
 
     pub async fn delete(&self, name: &str) -> Result<()> {
         let name = name.to_string();
-        self.run(move |secrets| {
-            let mut names = secrets.read()?;
-            match names.remove(&name) {
-                Some(None) => key_store::delete(&secrets.entry(&name))?,
-                Some(_) => {}
-                None => return Ok(()),
-            }
-            secrets.write(&names)
-        })
-        .await
+        self.run(move |secrets| secrets.delete_with(name, key_store::delete))
+            .await
+    }
+
+    fn delete_with(&self, name: String, delete: impl FnOnce(&str) -> Result<()>) -> Result<()> {
+        let mut names = self.read()?;
+        let Some(value) = names.remove(&name) else {
+            return Ok(());
+        };
+        // Remove the index entry first. A file error must not delete the key.
+        self.write(&names)?;
+        if value.is_none()
+            && let Err(error) = delete(&self.entry(&name))
+        {
+            names.insert(name, None);
+            self.write(&names)?;
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// The key store can wait for the user, so the work is not in an async thread.
@@ -214,6 +229,36 @@ mod tests {
         a.delete("token").await.unwrap();
         a.delete("token").await.unwrap();
         assert_eq!(a.get("token").await.unwrap(), None);
+    }
+
+    #[test]
+    fn an_unwritable_index_does_not_misreport_a_system_key_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = secrets(dir.path(), "a");
+        a.key_store = true;
+        let name = "voice.elevenlabs";
+        a.write(&Names::from([(name.into(), None)])).unwrap();
+        fs::create_dir(a.directory.join("secrets.json.new")).unwrap();
+        // Stand in for the system key store. Do not touch a real key.
+        let mut key = Some("old-example".to_owned());
+        let replaced = a.set_with(name.into(), "new-example".into(), |_, value| {
+            key = Some(value.to_owned());
+            true
+        });
+        assert_eq!(key.as_deref(), Some("new-example"));
+        assert!(replaced.is_ok());
+        let deleted = a.delete_with(name.into(), |_| {
+            key = None;
+            Ok(())
+        });
+        assert!(deleted.is_err());
+        assert_eq!(key.as_deref(), Some("new-example"));
+        assert_eq!(a.read().unwrap().get(name), Some(&None));
+
+        fs::remove_dir(a.directory.join("secrets.json.new")).unwrap();
+        let denied = a.delete_with(name.into(), |_| Err(Error::new("keyStore", "test denial")));
+        assert_eq!(denied.unwrap_err().code, "keyStore");
+        assert_eq!(a.read().unwrap().get(name), Some(&None));
     }
 
     #[tokio::test]

@@ -241,5 +241,11 @@ export function record(provider: VoiceProvider, events: Events) {
   }
 
   void start();
-  return { cancel, stop, get level() { return level; }, get started() { return !!node || stopping; } };
+  return {
+    cancel,
+    stop,
+    get level() { return level; },
+    get started() { return !!node || stopping; },
+    get waitingForText() { return flushed && connected && !pending.length; },
+  };
 }

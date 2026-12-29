@@ -11,7 +11,7 @@ import { providers, texts } from "../voice/text";
 import "./voice.css";
 
 export function Voice({ from }: { from: ReturnType<typeof useData<VoiceSettings>> }) {
-  return <Loaded from={from}>{(data) => <Form settings={data} onSave={from.setData} />}</Loaded>;
+  return <Loaded from={from}>{(data) => <Form key={data.provider} settings={data} onSave={from.setData} />}</Loaded>;
 }
 
 function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: VoiceSettings) => void }) {
@@ -104,7 +104,7 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
             <span className="row-next"><Mark name="next" size={16} /></span>
           </button>
         ) : (
-          <div ref={fields} className="settings-voice-fields" key={provider}>
+          <div ref={fields} className="settings-voice-fields">
             {ids && (
               <>
                 <label className="row">

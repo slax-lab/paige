@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, Route } from "@playwright/test";
 import { expect, test } from "./device";
 import { openSettings } from "./settings";
 
@@ -132,6 +132,26 @@ test("a provider switch uses the saved settings even if another read fails", asy
   expect(await here.call("ai.voice")).toEqual({ enabled: true, provider: "soniox", hasKey: true });
 });
 
+test("a delayed switch cannot transfer a key from a reopened form", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.goto(here.url);
+  await openSettings(page, "语音识别");
+  let switchRequest: Route | undefined;
+  await page.route("**/call/ai.setVoice", (route) => { switchRequest = route; });
+  await page.getByRole("button", { name: "服务商 ElevenLabs" }).click();
+  await page.getByRole("menuitemradio", { name: "Soniox" }).click();
+  await expect.poll(() => !!switchRequest).toBe(true);
+  await back(page);
+  await openSettings(page, "语音识别");
+  const key = page.getByLabel("ElevenLabs API 密钥");
+  await key.fill("eleven-example");
+  await expect(key).toHaveValue("eleven-example");
+  await switchRequest!.continue();
+  await expect(page.getByLabel("Soniox API 密钥")).toHaveValue("");
+  await expect(page.getByRole("button", { name: "保存密钥" })).toHaveCount(0);
+});
+
 test("a saved key stays private during edits and failed saves", async ({ page, device }) => {
   const here = await device({ testLibrary: true, phone: true });
   await here.call("ai.setVoice", { provider: "elevenlabs", enabled: true, key: "first-example" });
@@ -229,7 +249,11 @@ test("a dialog over the feed stops recording and keeps the draft", async ({ page
   await microphone(page);
   let cancelled = 0;
   await page.route("**/call/ai.startVoice", (route) => route.fulfill({ json: "local-stream" }));
-  await page.route("**/call/ai.voiceChunk", (route) => route.fulfill({ json: "一段语音" }));
+  let last: Route | undefined;
+  await page.route("**/call/ai.voiceChunk", (route) => {
+    if (route.request().postDataJSON().last) last = route;
+    else return route.fulfill({ json: "一段语音" });
+  });
   await page.route("**/call/ai.cancelVoice", (route) => {
     cancelled++;
     return route.fulfill({ body: "null", contentType: "application/json" });
@@ -255,16 +279,23 @@ test("a dialog over the feed stops recording and keeps the draft", async ({ page
     await expect(input).toHaveValue("保留这段文字");
     await expect(page.getByRole("timer")).toHaveCount(0);
   }
-  // Escape belongs to the dialog while the feed has a transcript for review.
+  // The last frame has left the microphone. The result belongs to this draft.
   await page.getByRole("button", { name: "语音输入" }).click();
   await expect(page.getByText("一段语音")).toBeVisible();
   await input.click();
   await input.fill("修改后的草稿");
   await expect(input).toHaveValue("修改后的草稿");
   await page.getByRole("button", { name: "结束录音" }).click();
+  await expect.poll(() => !!last).toBe(true);
+  const talk = page.getByRole("button", { name: "聊聊", exact: true });
+  await talk.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await last!.fulfill({ json: "识别结果" });
+  await back(page);
   const insert = page.getByRole("button", { name: "插入文字" });
   await expect(insert).toBeVisible();
-  await page.getByRole("button", { name: "聊聊", exact: true }).click();
+  // Escape belongs to the dialog while the feed has a transcript for review.
+  await talk.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);

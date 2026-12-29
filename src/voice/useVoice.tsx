@@ -76,7 +76,9 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
   useLayoutEffect(() => {
     // Android can hide the page while the system asks for permission.
     const hide = () => { if (document.hidden && session.current?.started) cancel(); };
-    const onFocus = (event: FocusEvent) => { if (session.current && covered(event)) cancel(); };
+    const onFocus = (event: FocusEvent) => {
+      if (session.current && !session.current.waitingForText && covered(event)) cancel();
+    };
     document.addEventListener("visibilitychange", hide);
     document.addEventListener("focusin", onFocus);
     return () => {
