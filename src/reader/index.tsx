@@ -1270,7 +1270,10 @@ function OpenBook(props: {
           <div className="reader-shade" onClick={() => setPanel(undefined)} aria-hidden="true" />
           <aside className="reader-panel" aria-label={panelTitle}>
             <header>
-              <h2>{panelTitle}</h2>
+              <h2>
+                {panelTitle}
+                {panel === "plugins" && <span className="small muted">{text.plugin.note}</span>}
+              </h2>
               <button type="button" className="plain reader-icon" aria-label={text.close} onClick={() => setPanel(undefined)}>
                 <Icon name="close" />
               </button>
@@ -1308,8 +1311,8 @@ function OpenBook(props: {
                 <PluginsPanel
                   bookId={bookId}
                   data={plugins.data}
-                  hasTranslation={translation.data?.available === true}
-                  onOpen={setPanel}
+                  translation={translation.data?.available ? translation.data : undefined}
+                  here={position && { unit, start: position.start }}
                 />
               )}
               {openPlugin && (

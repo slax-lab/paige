@@ -74,12 +74,11 @@ async function openPanel(page: Page) {
   await clickTool(page, "翻译");
 }
 
-/** A new book has no translation before the user turns it on. */
+/** A new book has no translation before the user turns it on. The work is then below the switch. */
 async function turnOn(page: Page) {
   await showBars(page);
   await clickTool(page, "插件");
   await page.getByRole("switch", { name: "翻译" }).click();
-  await page.getByRole("button", { name: "打开“翻译”" }).click();
 }
 
 /** The first word with a number on the page. */
@@ -144,11 +143,14 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   await expect(page.locator(".reader-top").getByRole("button", { name: "显示译文" })).toHaveCount(0);
   // Nothing goes to the model before the user starts it.
   await turnOn(page);
-  await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。开始后，书的正文会分段发给你选的 AI。");
+  await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。从这一页开始，处理全书。正文会分段发给 AI");
   expect(await claude.prompts()).toHaveLength(0);
 
   await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
+  await expect(page.getByRole("button", { name: "翻译全书" })).toHaveCount(0);
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await openPanel(page);
   await expect(page.locator(".reader-panel")).toContainText("全书已翻译 100%");
   await page.screenshot({ path: info.outputPath("panel.png") });
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
@@ -346,7 +348,7 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   await expect(page.getByRole("dialog", { name: "更多" }).getByRole("button")).toHaveText(["搜索", "插件", "排版"]);
 });
 
-test("each book remembers if it shows its translation, and turning it off hides everything", async ({ page, device }) => {
+test("each book remembers if it shows its translation, and turning it off hides everything", async ({ page, device }, info) => {
   const claude = await translator();
   const here = await device({ testLibrary: true, programs: claude.directory, queueWait: 100 });
   await here.call("ai.select", { source: { type: "claude" } });
@@ -372,7 +374,15 @@ test("each book remembers if it shows its translation, and turning it off hides 
   await expect(page.locator(".reader-top").getByRole("button", { name: "显示译文" })).toHaveCount(0);
   await toggle.click();
   await expect(page.locator(".reader-translate").first()).toBeVisible();
+  // The whole book is still ready, so there is nothing to start.
+  await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
+  await expect(page.getByRole("button", { name: "继续" })).toHaveCount(0);
   expect((await claude.prompts()).length).toBe(asked);
+  // On a phone, the notice about the first book waits until the panel closes.
+  const notice = page.getByRole("status", { name: "翻译" });
+  if (info.project.name === "phone") await expect(notice).toBeHidden();
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await expect(notice).toContainText("《Quiet Words》已经译好。");
 });
 
 test("the user leaves during the work and hears once that the book is ready", async ({ page, device }, info) => {

@@ -105,17 +105,19 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   await expect(tool(page, "人物")).toHaveCount(0);
   await clickTool(page, "插件");
   await page.getByRole("switch", { name: "人物" }).click();
-  await expect(page.getByRole("button", { name: "打开“人物”" })).toBeVisible();
-  await page.screenshot({ path: info.outputPath("plugins.png") });
-  await page.getByRole("button", { name: "打开“人物”" }).click();
   const panel = page.locator(".reader-panel");
   await expect(panel).toContainText("由 Claude 处理。");
-  await expect(panel).toContainText("书的正文会分段发给你选的 AI");
+  await expect(panel).toContainText("正文会分段发给 AI");
+  // The switch of the translation is off, so only one plugin has a button.
+  await expect(panel.getByRole("button", { name: "翻译全书" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("before.png") });
   expect(await claude.prompts()).toHaveLength(0);
 
   await panel.getByRole("button", { name: "开始", exact: true }).click();
   await expect(panel).toContainText("全书已经处理完。");
+  await panel.getByRole("button", { name: "关闭" }).click();
+  await showBars(page);
+  await tool(page, "人物").click();
   expect((await here.call<PluginItem[]>("plugins.items", { bookId })).length).toBe(4);
   // The second chapter is ready, but the user did not read it.
   await expect(panel).toContainText("About Name1 <b>now</b>.");
@@ -159,6 +161,38 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   expect(Math.abs((row?.x ?? 0) + (row?.width ?? 0) - (last?.x ?? 0) - (last?.width ?? 0))).toBeLessThan(2);
   await expect(tool(page, "人物")).toHaveCount(0);
   await expect(page.locator('.reader-mark[data-style="plugin"]')).toHaveCount(0);
+});
+
+test("the user stops, goes on and turns a plugin off, all in the list of plugins", async ({ page, device }, info) => {
+  const { claude, here } = await start(device);
+  await importBook(here, story("River Book"));
+  await claude.hold();
+  await open(page, here, "River Book");
+  await showBars(page);
+  await clickTool(page, "插件");
+  const panel = page.locator(".reader-panel");
+  const button = (name: string) => panel.getByRole("button", { name, exact: true });
+  const toggle = page.getByRole("switch", { name: "人物" });
+  await toggle.click();
+  await button("开始").click();
+  await expect(panel).toContainText("正在处理");
+  await page.screenshot({ path: info.outputPath("working.png") });
+  await button("停止").click();
+  await expect(button("开始")).toBeVisible();
+  await button("开始").click();
+  await expect(button("停止")).toBeVisible();
+
+  // The switch stops the work, and turning it on again does not start it.
+  await toggle.click();
+  await expect(button("停止")).toHaveCount(0);
+  await expect(button("开始")).toHaveCount(0);
+  await toggle.click();
+  await expect(button("开始")).toBeVisible();
+  await claude.release();
+  await button("开始").click();
+  await expect(panel).toContainText("全书已经处理完。");
+  await expect(button("开始")).toHaveCount(0);
+  await expect(button("停止")).toHaveCount(0);
 });
 
 test("the user installs a file, reads its text below a paragraph and removes it", async ({ page, device }, info) => {
