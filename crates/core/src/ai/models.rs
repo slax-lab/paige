@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 
 use super::source::{Choice, EFFORTS};
-use super::{claude, codex, newer, program};
+use super::{agy, claude, codex, newer, program};
 use crate::{App, Result};
 
 /// The longest time for one program to tell its models.
@@ -34,6 +34,9 @@ struct Saved {
 pub struct Models {
     pub claude: Vec<Model>,
     pub codex: Vec<Model>,
+    /// A computer with an older app does not have it.
+    #[serde(default)]
+    pub agy: Vec<Model>,
 }
 
 /// The same shape as `AiModel` in src/commands.ts.
@@ -101,16 +104,21 @@ pub async fn models(app: &App) -> Models {
     {
         return saved.models.clone();
     }
-    let (claude, codex) = tokio::join!(program::find(app, "claude"), program::find(app, "codex"));
-    let (claude, codex) = tokio::join!(
+    let (claude, codex, agy) = tokio::join!(
+        program::find(app, "claude"),
+        program::find(app, "codex"),
+        program::find(app, "agy")
+    );
+    let (claude, codex, agy) = tokio::join!(
         list(app, "Claude", claude, async |program| {
             // Without a list of the program, the request must not go out.
             let own = claude::models(&program).await?;
             Ok(newer::add(own, &newer::names(app, &app.ai().models.public).await))
         }),
         list(app, "ChatGPT", codex, async |program| codex::models(&program).await),
+        list(app, "Antigravity", agy, async |program| agy::models(&program).await),
     );
-    let complete = claude.is_some() && codex.is_some();
+    let complete = claude.is_some() && codex.is_some() && agy.is_some();
     let without_list = |name: &str| {
         vec![Model {
             id: None,
@@ -124,6 +132,7 @@ pub async fn models(app: &App) -> Models {
     let models = Models {
         claude: claude.unwrap_or_else(|| without_list("Claude")),
         codex: codex.unwrap_or_else(|| without_list("ChatGPT")),
+        agy: agy.unwrap_or_else(|| without_list("Antigravity")),
     };
     *cache = Some(Saved {
         at: Instant::now(),

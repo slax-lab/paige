@@ -5,6 +5,7 @@ use tokio::sync::mpsc;
 use crate::app::{args, reply, unknown};
 use crate::{App, Place, Result, sync};
 
+mod agy;
 mod claude;
 mod codex;
 mod daily;
@@ -48,7 +49,7 @@ impl State {
     }
 }
 
-/// `true` if this device is a computer with an AI source. The sync module tells it to the other devices.
+/// `true` if this device has an AI source. The sync module tells it to the other devices.
 pub fn has_source(app: &App) -> bool {
     source::selected(app).is_ok_and(|source| source.is_some())
 }
@@ -64,6 +65,19 @@ pub struct Prompt {
 struct Select {
     source: Option<source::AiSource>,
     key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ApiModels {
+    source: source::AiSource,
+    key: Option<String>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Route {
+    /// For the work on a whole book. Only a computer does it.
+    whole_book: bool,
 }
 
 #[derive(Deserialize)]
@@ -133,6 +147,10 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             reply(source::select(app, source, key).await?)
         }
         "models" => reply(models::models(app).await),
+        "apiModels" => {
+            let ApiModels { source, key } = args(value)?;
+            reply(source::api_models(app, &source, key).await?)
+        }
         "remote" => reply(sync::remote_offer(app).await),
         "selectRemote" => reply(sync::select_remote(app, args::<Remote>(value)?.source).await?),
         "deleteKey" => reply(source::delete_key(app, &args::<Id>(value)?.id).await?),
@@ -147,7 +165,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             });
             reply(serde_json::json!({ "name": name? }))
         }
-        "route" => reply(questions::route(app).await?),
+        "route" => reply(questions::route(app, args::<Route>(value)?.whole_book).await?),
         "ask" => reply(questions::ask(app, args(value)?)?),
         "stop" => reply(questions::stop(app, &args::<Id>(value)?.id)?),
         "retry" => reply(questions::retry(app, &args::<Id>(value)?.id)?),

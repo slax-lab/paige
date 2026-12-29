@@ -120,7 +120,7 @@ enum Via {
 impl Via {
     fn name(self) -> &'static str {
         match self {
-            Self::Local => "this computer",
+            Self::Local => "this device",
             Self::Computer => "another computer",
             Self::None => "nobody",
         }
@@ -240,9 +240,10 @@ impl Stored {
     }
 }
 
-pub async fn route(app: &App) -> Result<Route> {
+/// `whole_book` is for a translation or a plugin. A phone stops an app in the background, so only a computer does them.
+pub async fn route(app: &App, whole_book: bool) -> Result<Route> {
     let route = |via, name| Route { via, name };
-    if let Some(source) = source::selected(app)? {
+    if let Some(source) = source::selected(app)?.filter(|_| app.config().computer || !whole_book) {
         return Ok(route(Via::Local, Some(source.name())));
     }
     let without_source = match sync::computer_online(app).await {
@@ -410,7 +411,7 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
         } else {
             prompt::build(&app, &question.book_id, place, reading, &question.question).await?
         };
-        let route = route(&app).await?;
+        let route = route(&app, false).await?;
         let result = match route.via {
             Via::None => Err(Error::new("queued", "nobody can answer now")),
             _ => stream(&app, &question.id, run, &route, prompt.clone()).await,
@@ -688,8 +689,8 @@ pub async fn watch(app: App) {
         tokio::select! {
             () = changed => {}
             () = app.ai().running.wake.notified() => {}
-            // Without a source, for example on a phone, this device takes no claims.
-            () = tokio::time::sleep(QUEUE_CHECK), if super::has_source(&app) => {}
+            // Without a source, this device takes no claims. A phone must rest, so it looks only after an event.
+            () = tokio::time::sleep(QUEUE_CHECK), if app.config().computer && super::has_source(&app) => {}
         }
     }
 }
@@ -728,7 +729,7 @@ fn stop_lost(app: &App, store: &Store) {
     }
 }
 
-/// Takes the oldest question of the queue. A computer answers one queued question at a time.
+/// Takes the oldest question of the queue. A device answers one queued question at a time.
 fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
     if !super::has_source(app) || app.ai().running.work().values().any(|work| work.queued) {
         return Ok(());

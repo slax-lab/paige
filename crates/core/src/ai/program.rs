@@ -170,7 +170,8 @@ impl Process {
     }
 
     /// `file` is the name and the content of a file next to the working directory, for text that does not belong in
-    /// the list of arguments. The program finds it at `../<name>`.
+    /// the list of arguments. The program finds it at `../<name>`. A name that starts with `work/` is in the working
+    /// directory.
     /// `environment` is for settings of the program that have no argument.
     pub fn start_with_file(
         program: &Path,
@@ -182,7 +183,11 @@ impl Process {
         let work = directory.path().join("work");
         std::fs::create_dir(&work)?;
         if let Some((name, content)) = file {
-            std::fs::write(directory.path().join(name), content)?;
+            let path = directory.path().join(name);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, content)?;
         }
         let errors = std::fs::File::create(directory.path().join("errors"))?;
 
@@ -250,7 +255,12 @@ impl Process {
     pub fn failure(&self) -> Error {
         let errors = std::fs::read(self.directory.path().join("errors")).unwrap_or_default();
         let errors = String::from_utf8_lossy(&errors[..errors.len().min(8192)]).to_lowercase();
-        let unknown = ["unknown option", "unexpected argument", "unrecognized subcommand"];
+        let unknown = [
+            "unknown option",
+            "unexpected argument",
+            "unrecognized subcommand",
+            "provided but not defined",
+        ];
         if unknown.iter().any(|text| errors.contains(text)) {
             Error::new("programOutdated", "the program does not know an option")
         } else {

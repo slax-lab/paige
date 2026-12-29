@@ -1,7 +1,7 @@
 //! The message that Paige writes each day without a question.
 //!
 //! It is a `qa` record without a book and without a question. Its ID has the date, so all devices share one message for
-//! a day. A computer with an AI source puts it into the queue of the questions. The queue decides which computer writes.
+//! a day. A device with an AI source puts it into the queue of the questions. The queue decides which device writes.
 
 use std::time::Duration;
 
@@ -109,7 +109,7 @@ fn next(app: &App, id: &str) -> Result<Next> {
     })
 }
 
-/// Starts the message of a day on a computer. `date` is the local date of the user, such as `2026-01-31`.
+/// Starts the message of a day. `date` is the local date of the user, such as `2026-01-31`.
 /// Returns `true` when the day needs no more calls.
 pub async fn start(app: &App, date: &str, language: &str) -> Result<bool> {
     check_date(date)?;

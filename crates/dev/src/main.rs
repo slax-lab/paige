@@ -1,7 +1,7 @@
 //! Serves the real core over HTTP for browser tests. It has no access control, so it listens on this computer only.
 //! Usage: paige-dev <data directory> <port> [phone] [test-library] [first-run]
 //! PAIGE_ONLINE is the address of a stand-in for Project Gutenberg and Open Library.
-//! PAIGE_PROGRAMS is the directory of stand-ins for `claude` and `codex`. Without it, this device has no programs.
+//! PAIGE_PROGRAMS is the directory of stand-ins for `claude`, `codex` and `agy`. Without it, this device has no programs.
 //! PAIGE_ANTHROPIC is the address of a stand-in for the Anthropic API.
 //! PAIGE_PUBLIC_MODELS is the address of a stand-in for the public list of models. Without it, there is no list.
 //! PAIGE_PACKS is a directory of content packs. `test-library` without it has no packs.

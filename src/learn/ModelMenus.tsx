@@ -7,19 +7,19 @@ import { Menu, type MenuItem } from "../ui/Menu";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { newest } from "./models";
+import { apiName, isApi, slotOf } from "./providers";
 import { errorText, texts } from "./text";
 
 const EFFORTS: Record<Effort, string> = { low: "Low", medium: "Medium", high: "High", xhigh: "XHigh", max: "Max" };
-const PROGRAMS = { claude: "Claude", codex: "ChatGPT" };
+const PROGRAMS = { claude: "Claude", codex: "ChatGPT", agy: "Antigravity" };
 
 type Program = Extract<AiSource, { type: keyof typeof PROGRAMS }>;
 
-const isProgram = (source?: AiSource): source is Program => source?.type === "claude" || source?.type === "codex";
+const isProgram = (source?: AiSource): source is Program => !!source && !isApi(source);
 
-const nameOf = (source: AiSource) =>
-  isProgram(source) ? PROGRAMS[source.type] : source.type === "openai" ? hostOf(source.baseUrl) : "Claude API";
+const nameOf = (source: AiSource) => (isApi(source) ? apiName(source) : PROGRAMS[source.type]);
 
-/** The menus of this computer. */
+/** The menus of this device. */
 export function OwnMenus({ sources, onChange }: { sources: Commands["ai.sources"]["result"]; onChange: () => void }) {
   const models = useData(() => call("ai.models"), []).data;
   return <ModelMenus {...sources} models={models} select={(source) => call("ai.select", { source })} onChange={onChange} />;
@@ -45,6 +45,8 @@ export function RemoteMenus({ computer, onChange }: { computer: string; onChange
 function ModelMenus(props: {
   claude: boolean;
   codex: boolean;
+  /** Not set by a computer with an older app. */
+  agy?: boolean;
   selected?: AiSource;
   recent: AiSource[];
   models?: AiOffer["models"];
@@ -82,10 +84,11 @@ function ModelMenus(props: {
   // The program can have a level that this model does not have.
   const effort = model?.efforts.find((level) => level === program?.effort) ?? model?.effort;
 
-  const programs = (["claude", "codex"] as const).filter((type) => props[type] || selected?.type === type);
-  const apis = recent.filter((source) => !isProgram(source));
+  const programs = (["claude", "codex", "agy"] as const).filter((type) => props[type] || selected?.type === type);
+  const apis = recent.filter(isApi);
   // The order must not change with each choice.
-  apis.sort((a, b) => a.type.localeCompare(b.type));
+  apis.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+  const slot = selected && slotOf(selected);
   const ais = [
     ...programs.map((type): [AiSource, string] => [
       recent.find((source) => source.type === type) ?? { type },
@@ -94,11 +97,11 @@ function ModelMenus(props: {
     ...apis.map((source): [AiSource, string] => [source, "API"]),
   ].map(
     ([source, note]): MenuItem => ({
-      key: source.type,
+      key: slotOf(source),
       label: nameOf(source),
       note,
-      checked: selected?.type === source.type,
-      onSelect: () => selected?.type !== source.type && void choose(source),
+      checked: slot === slotOf(source),
+      onSelect: () => slot !== slotOf(source) && void choose(source),
     }),
   );
   if (!ais.length) return null;
@@ -197,12 +200,4 @@ function ModelName({ name, onClose, onDone }: { name: string; onClose: () => voi
     </Dialog>,
     document.body,
   );
-}
-
-function hostOf(address: string): string {
-  try {
-    return new URL(address).hostname;
-  } catch {
-    return address;
-  }
 }

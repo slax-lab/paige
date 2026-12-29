@@ -1,4 +1,4 @@
-//! The AI source of this computer, and one answer from it.
+//! The AI source of this device, and one answer from it. A phone can have an API, but no program.
 
 use std::time::Duration;
 
@@ -6,16 +6,19 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use super::{Prompt, claude, codex, http, models, program};
+use super::{Prompt, agy, claude, codex, http, models, program};
 use crate::{App, Error, Result};
 
 /// The longest time for one answer.
 const LIMIT: Duration = Duration::from_secs(5 * 60);
+/// The longest time for the list of the models of a service.
+const LIST_LIMIT: Duration = Duration::from_secs(20);
 /// The longest answer in bytes.
 const MAX_ANSWER: usize = 200_000;
-/// The choice stays on this computer, because the programs and the keys are here.
+/// The choice stays on this device, because the programs and the keys are here.
 const SELECTED: &str = "ai.source";
-/// The last choice of each type, so that a change to another source and back keeps the model and the address.
+/// The last choice of each program and each service, so that a change to another source and back keeps the model and the
+/// address.
 const RECENT: &str = "ai.recent";
 /// The levels that the user can choose, from the shortest thinking to the longest. The programs also have levels that
 /// start other agents. They make no sense for one answer.
@@ -63,6 +66,7 @@ impl Choice {
 pub enum AiSource {
     Claude(Choice),
     Codex(Choice),
+    Agy(Choice),
     Anthropic { model: String },
     Openai { base_url: String, model: String },
 }
@@ -73,6 +77,7 @@ impl AiSource {
         match self {
             Self::Claude(_) => "Claude".into(),
             Self::Codex(_) => "ChatGPT".into(),
+            Self::Agy(_) => "Antigravity".into(),
             Self::Anthropic { .. } => CLAUDE_API.into(),
             Self::Openai { base_url, .. } => host(base_url).unwrap_or_else(|| "API".into()),
         }
@@ -83,6 +88,7 @@ impl AiSource {
         match self {
             Self::Claude(_) => "claude",
             Self::Codex(_) => "codex",
+            Self::Agy(_) => "agy",
             Self::Anthropic { .. } => "anthropic",
             Self::Openai { .. } => "openai",
         }
@@ -91,7 +97,7 @@ impl AiSource {
     /// The name of the key in the key store. A key belongs to one server, so a new address cannot get an old key.
     fn key_name(&self) -> Option<String> {
         match self {
-            Self::Claude(_) | Self::Codex(_) => None,
+            Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => None,
             Self::Anthropic { .. } => Some(ANTHROPIC_KEY.into()),
             Self::Openai { base_url, .. } => {
                 let origin = Url::parse(base_url).ok()?.origin().ascii_serialization();
@@ -100,9 +106,27 @@ impl AiSource {
         }
     }
 
+    fn is_program(&self) -> bool {
+        matches!(self, Self::Claude(_) | Self::Codex(_) | Self::Agy(_))
+    }
+
+    /// `true` for two choices of one program or of one server. Only the last one stays.
+    fn is_same(&self, other: &Self) -> bool {
+        self.kind() == other.kind() && self.key_name() == other.key_name()
+    }
+
+    /// A server in the local network often needs no key.
+    fn needs_key(&self) -> bool {
+        match self {
+            Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => false,
+            Self::Anthropic { .. } => true,
+            Self::Openai { base_url, .. } => !Url::parse(base_url).is_ok_and(|url| is_local(&url)),
+        }
+    }
+
     fn check(&self) -> Result<()> {
         let model = match self {
-            Self::Claude(choice) | Self::Codex(choice) => return choice.check(),
+            Self::Claude(choice) | Self::Codex(choice) | Self::Agy(choice) => return choice.check(),
             Self::Anthropic { model } => model,
             Self::Openai { base_url, model } => {
                 check_address(base_url)?;
@@ -120,11 +144,8 @@ fn host(address: &str) -> Option<String> {
     Url::parse(address).ok()?.host_str().map(Into::into)
 }
 
-/// Only an address on this computer or in the local network can use plain HTTP.
-fn check_address(address: &str) -> Result<()> {
-    let bad = || Error::new("badAddress", "the address of the API is not usable");
-    let url = Url::parse(address).map_err(|_| bad())?;
-    let local = match url.host_str().ok_or_else(bad)?.trim_matches(['[', ']']) {
+fn is_local(url: &Url) -> bool {
+    match url.host_str().unwrap_or_default().trim_matches(['[', ']']) {
         "localhost" => true,
         name if name.ends_with(".local") => true,
         name => match name.parse() {
@@ -132,26 +153,29 @@ fn check_address(address: &str) -> Result<()> {
             Ok(std::net::IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
             Err(_) => false,
         },
-    };
-    let good = url.scheme() == "https" || (url.scheme() == "http" && local);
+    }
+}
+
+/// Only an address on this computer or in the local network can use plain HTTP.
+fn check_address(address: &str) -> Result<()> {
+    let bad = || Error::new("badAddress", "the address of the API is not usable");
+    let url = Url::parse(address).map_err(|_| bad())?;
+    let good = url.scheme() == "https" || (url.scheme() == "http" && is_local(&url));
     (good && url.username().is_empty() && url.password().is_none())
         .then_some(())
         .ok_or_else(bad)
 }
 
 pub fn selected(app: &App) -> Result<Option<AiSource>> {
-    if !app.config().computer {
-        return Ok(None);
-    }
     app.store()?.local(SELECTED).map(Option::flatten)
 }
 
-/// The last choice of each type, with the source that is selected now.
+/// The last choices, with the source that is selected now.
 fn recent(app: &App) -> Result<Vec<AiSource>> {
     let mut recent: Vec<AiSource> = app.store()?.local(RECENT)?.unwrap_or_default();
     // An older app saved only the selected source.
     if let Some(selected) = selected(app)?
-        && !recent.iter().any(|source| source.kind() == selected.kind())
+        && !recent.iter().any(|source| source.is_same(&selected))
     {
         recent.push(selected);
     }
@@ -159,10 +183,10 @@ fn recent(app: &App) -> Result<Vec<AiSource>> {
 }
 
 pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) -> Result<()> {
-    if !app.config().computer {
-        return Err(Error::new("notComputer", "only a computer has an AI source"));
-    }
     if let Some(source) = &source {
+        if source.is_program() && !app.config().computer {
+            return Err(Error::new("notComputer", "only a computer can run a program"));
+        }
         source.check()?;
         let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
         if let (Some(name), Some(key)) = (source.key_name(), key) {
@@ -171,7 +195,7 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
     }
     let mut recent = recent(app)?;
     if let Some(source) = &source {
-        recent.retain(|old| old.kind() != source.kind());
+        recent.retain(|old| !old.is_same(source));
         recent.push(source.clone());
     }
     app.store()?.set_local(RECENT, &recent)?;
@@ -189,6 +213,9 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
 pub struct Offer {
     claude: bool,
     codex: bool,
+    /// A computer with an older app does not have it.
+    #[serde(default)]
+    agy: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     selected: Option<AiSource>,
     recent: Vec<AiSource>,
@@ -197,11 +224,12 @@ pub struct Offer {
 
 pub async fn offer(app: &App) -> Result<Offer> {
     if !app.config().computer {
-        return Err(Error::new("notComputer", "only a computer has an AI source"));
+        return Err(Error::new("notComputer", "only a computer answers other devices"));
     }
     Ok(Offer {
         claude: program::find(app, "claude").await.is_some(),
         codex: program::find(app, "codex").await.is_some(),
+        agy: program::find(app, "agy").await.is_some(),
         selected: selected(app)?,
         recent: recent(app)?,
         models: models::models(app).await,
@@ -210,8 +238,10 @@ pub async fn offer(app: &App) -> Result<Offer> {
 
 /// A choice from another device. It cannot send the text of a book to an address that the user did not save here.
 pub async fn select_offered(app: &App, source: AiSource) -> Result<()> {
-    let is_program = matches!(source, AiSource::Claude(_) | AiSource::Codex(_));
-    if app.config().computer && !is_program && !recent(app)?.contains(&source) {
+    if !app.config().computer {
+        return Err(Error::new("notComputer", "no other device chooses for a phone"));
+    }
+    if !source.is_program() && !recent(app)?.contains(&source) {
         return Err(Error::new("notOffered", "this computer does not have the source"));
     }
     select(app, Some(source), None).await
@@ -244,17 +274,42 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
         return Err(Error::not_found("the key"));
     }
     app.secrets()?.delete(id).await?;
-    // The Claude API needs a key. Without a source, questions go to another computer or wait.
-    if id == ANTHROPIC_KEY {
-        let is_api = |source: &AiSource| matches!(source, AiSource::Anthropic { .. });
-        let mut recent = recent(app)?;
-        recent.retain(|source| !is_api(source));
-        app.store()?.set_local(RECENT, &recent)?;
-        if selected(app)?.as_ref().is_some_and(is_api) {
-            app.store()?.set_local(SELECTED, &None::<AiSource>)?;
-        }
+    // Without its key, a public service cannot answer. Without a source, questions go to another computer or wait.
+    let is_lost = |source: &AiSource| source.needs_key() && source.key_name().as_deref() == Some(id);
+    let mut recent = recent(app)?;
+    recent.retain(|source| !is_lost(source));
+    app.store()?.set_local(RECENT, &recent)?;
+    if selected(app)?.as_ref().is_some_and(is_lost) {
+        app.store()?.set_local(SELECTED, &None::<AiSource>)?;
+        app.emit("ai.selected", ());
     }
     Ok(())
+}
+
+/// The names of the models that a service offers to this key. `key` is one that the user did not save yet.
+pub async fn api_models(app: &App, source: &AiSource, key: Option<String>) -> Result<Vec<String>> {
+    if let AiSource::Openai { base_url, .. } = source {
+        check_address(base_url)?;
+    }
+    let name = source
+        .key_name()
+        .ok_or_else(|| Error::new("badRequest", "a program has no key"))?;
+    let key = match key.map(|key| key.trim().to_string()).filter(|key| !key.is_empty()) {
+        Some(key) => Some(key),
+        None => app.secrets()?.get(&name).await?,
+    };
+    let list = async {
+        match source {
+            AiSource::Openai { base_url, .. } => http::openai_models(base_url, key.as_deref()).await,
+            _ => {
+                let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;
+                http::anthropic_models(app, &key).await
+            }
+        }
+    };
+    tokio::time::timeout(LIST_LIMIT, list)
+        .await
+        .map_err(|_| Error::new("timeout", "the list of models took too long"))?
 }
 
 /// The value of the command `ai.sources`.
@@ -264,27 +319,22 @@ pub struct Sources {
     computer: bool,
     claude: bool,
     codex: bool,
+    agy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected: Option<AiSource>,
     recent: Vec<AiSource>,
-    has_key: bool,
     keys: Vec<Key>,
 }
 
 pub async fn sources(app: &App) -> Result<Sources> {
-    let selected = selected(app)?;
-    let has_key = match selected.as_ref().and_then(AiSource::key_name) {
-        Some(name) => app.secrets()?.get(&name).await?.is_some(),
-        None => false,
-    };
     let computer = app.config().computer;
     Ok(Sources {
         computer,
         claude: computer && program::find(app, "claude").await.is_some(),
         codex: computer && program::find(app, "codex").await.is_some(),
-        selected,
-        recent: if computer { recent(app)? } else { Vec::new() },
-        has_key,
+        agy: computer && program::find(app, "agy").await.is_some(),
+        selected: selected(app)?,
+        recent: recent(app)?,
         keys: keys(app).await?,
     })
 }
@@ -315,7 +365,7 @@ impl Output {
     }
 }
 
-/// Answers with the AI source of this computer. Sends each new piece of text to `text`.
+/// Answers with the AI source of this device. Sends each new piece of text to `text`.
 /// Returns the name of the service, for example "Claude". The caller drops the future to stop.
 pub async fn answer_locally(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     run(app, prompt, text, Effort::Normal).await
@@ -382,6 +432,10 @@ async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effo
                     },
                 };
                 codex::answer(app, &prompt, &mut output, &choice, effort == Effort::Search).await
+            }
+            AiSource::Agy(choice) => {
+                let choice = models::complete(app, |models| &models.agy, choice);
+                agy::answer(app, &prompt, &mut output, effort, &choice).await
             }
             AiSource::Anthropic { model } => {
                 let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;

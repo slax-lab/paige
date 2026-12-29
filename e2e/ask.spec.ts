@@ -229,10 +229,11 @@ test("the user connects an API and tries it", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
   await page.goto(url);
   await openSettings(page, "AI");
-  await page.getByRole("radio", { name: /其他 API/ }).click();
+  await page.getByRole("radio", { name: /API 密钥/ }).click();
+  await page.getByLabel("服务商").selectOption("其他（兼容 OpenAI 接口）");
   await page.getByLabel("地址").fill("http://api.example/v1");
   await page.getByRole("textbox", { name: "API 密钥" }).fill("test-key");
-  await page.getByLabel("模型").fill("test-model");
+  await page.getByLabel("模型", { exact: true }).fill("test-model");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("地址不对。请用 https 开头的地址。")).toBeVisible();
 
@@ -266,16 +267,75 @@ test("the user deletes a saved key, also after the choice of no AI", async ({ pa
     await key.getByRole("button", { name: "确定删除" }).click();
     await expect(keys).toHaveCount(left);
   }
-  await page.getByRole("radio", { name: /其他 API/ }).click();
+  await page.getByRole("radio", { name: /API 密钥/ }).click();
   await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toHaveCount(0);
 });
 
-test("a phone sends the user to the computer", async ({ page, device }) => {
-  const { url } = await device({ testLibrary: true, phone: true });
-  await page.goto(url);
+/** A stand-in for a service with a list of models. It answers each question with the same text. */
+async function service() {
+  const seen: { path?: string; key?: string; model?: string }[] = [];
+  const server = createServer(async (request, reply) => {
+    let body = "";
+    for await (const part of request) body += part;
+    seen.push({ path: request.url, key: request.headers.authorization, model: body && JSON.parse(body).model });
+    if (request.url === "/v1/models") return void reply.end(JSON.stringify({ data: [{ id: "small" }, { id: "large" }] }));
+    const answer = { choices: [{ delta: { content: "因为路有弯。" }, finish_reason: "stop" }] };
+    reply.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify(answer)}\n\n`);
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, seen, close: () => server.close() };
+}
+
+test("a phone answers with its own key, without a computer", async ({ page, device }) => {
+  const { url, seen, close } = await service();
+  const phone = await device({ testLibrary: true, phone: true, packs });
+  await page.goto(phone.url);
   await openSettings(page, "AI");
-  await expect(page.getByText("手机的问题由你的电脑回答。")).toBeVisible();
-  await expect(page.locator(".settings-page").getByRole("radio")).toHaveCount(0);
+  const content = page.locator(".settings-page");
+  await expect(content.getByText("现在由你的电脑回答，电脑要开机。")).toBeVisible();
+  await expect(content.getByRole("radio")).toHaveCount(2);
+  await expect(content.getByRole("radio", { name: /我的电脑/ })).toBeChecked();
+
+  await content.getByRole("radio", { name: /API 密钥/ }).click();
+  await expect(content.getByRole("link", { name: "去 Claude API 创建密钥" })).toBeVisible();
+  await content.getByLabel("服务商").selectOption("DeepSeek");
+  await expect(content.getByLabel("地址")).toHaveCount(0);
+  await content.getByLabel("服务商").selectOption("其他（兼容 OpenAI 接口）");
+  await content.getByLabel("地址").fill(url);
+  await content.getByRole("textbox", { name: "API 密钥" }).fill("phone-key");
+  await content.getByRole("button", { name: "读取模型列表" }).click();
+  await content.getByLabel("从 2 个里选").selectOption("large");
+  await expect(content.getByLabel("模型", { exact: true })).toHaveValue("large");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-key-${test.info().project.name}.png`, fullPage: true });
+  expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await content.getByRole("button", { name: "保存" }).click();
+  await expect(content.getByText("已保存。", { exact: true })).toBeVisible();
+  await expect(content.getByText("现在由你的电脑回答")).toHaveCount(0);
+  await expect(content.getByRole("textbox", { name: "API 密钥" })).toHaveValue("");
+
+  await ask(phone, "为什么弯？");
+  await page.getByRole("button", { name: "学习" }).click();
+  await expect(page.getByText("因为路有弯。")).toBeVisible();
+  expect(seen).toContainEqual({ path: "/v1/chat/completions", key: "Bearer phone-key", model: "large" });
+
+  // Without the key, the computer answers again.
+  await openSettings(page, "AI");
+  await content.getByRole("radio", { name: /我的电脑/ }).click();
+  await expect(content.getByText("现在由你的电脑回答")).toBeVisible();
+  expect((await phone.call<AiRoute>("ai.route")).via).toBe("none");
+  close();
+});
+
+test("a question that waits gets its answer when the phone gets a key", async ({ page, device }) => {
+  const { url, close } = await service();
+  const phone = await device({ testLibrary: true, phone: true, packs, queueWait: 10 });
+  await ask(phone, "为什么弯？");
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await expect(page.getByText("在排队。现在没有电脑在线")).toBeVisible();
+  await phone.call("ai.select", { source: { type: "openai", baseUrl: url, model: "small" } });
+  await expect(page.getByText("因为路有弯。")).toBeVisible();
+  close();
 });
 
 test("the menu has a new model that an old claude does not know", async ({ page, device }) => {

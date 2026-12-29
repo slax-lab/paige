@@ -23,6 +23,7 @@ const HELP: &str = "Paige without a window, for a computer that is always on.
   paige-host relay off                 Do not use a backup relay.
   paige-host ai claude                 Answer with the program `claude` of this computer.
   paige-host ai codex                  Answer with the program `codex` of this computer.
+  paige-host ai agy                    Answer with the program `agy` of this computer (Google Antigravity).
   paige-host ai anthropic <model>      Answer with the Claude API. Asks for the key.
   paige-host ai openai <url> <model>   Answer with a compatible service. Asks for the key.
   paige-host ai off                    Do not answer questions.
@@ -47,7 +48,7 @@ pub async fn run(args: &[&str]) -> Result<(), Error> {
         ["uninstall"] => return service::uninstall(),
         ["run"] => return serve(&data()?).await,
         ["connect" | "status" | "devices" | "leave"] | ["connect" | "remove" | "relay", _] => {}
-        ["ai", "claude" | "codex" | "off"] | ["ai", "anthropic", _] | ["ai", "openai", _, _] => {}
+        ["ai", "claude" | "codex" | "agy" | "off"] | ["ai", "anthropic", _] | ["ai", "openai", _, _] => {}
         _ => return Err(Error::new("usage", "wrong arguments")),
     }
     let data = data()?;
@@ -130,8 +131,8 @@ fn source_name(sources: &Value) -> String {
     let kind = text(selected, "type");
     match kind {
         "" => "off".into(),
-        "claude" | "codex" if sources[kind] == false => format!("{kind}, but this program is not installed"),
-        "claude" | "codex" => kind.into(),
+        "claude" | "codex" | "agy" if sources[kind] == false => format!("{kind}, but this program is not installed"),
+        "claude" | "codex" | "agy" => kind.into(),
         _ => format!("{kind} {}", text(selected, "model")),
     }
 }

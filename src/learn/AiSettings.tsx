@@ -1,14 +1,18 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { type CallError, call } from "../api";
 import type { AiSource, Commands } from "../commands";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
+import { ApiFields } from "./ApiFields";
 import { useRoute } from "./Ask";
 import { ConfirmButton, Loaded } from "./parts";
+import { CLAUDE, isApi, providerOf } from "./providers";
 import { errorText, texts } from "./text";
 
 type Sources = Commands["ai.sources"]["result"];
-type Type = AiSource["type"] | "none";
+type Type = "claude" | "codex" | "agy" | "api" | "none";
+
+const typeOf = (source?: AiSource): Type => (!source ? "none" : isApi(source) ? "api" : source.type);
 
 /** Who answers, for the list of the settings. */
 export function useAiSummary(): string | undefined {
@@ -20,21 +24,26 @@ export function useAiSummary(): string | undefined {
   return sources.computer || route.name ? text.aiNotSet : text.aiOffline;
 }
 
-/** A page of the settings: the AI source of this computer. */
+/** A page of the settings: the AI source of this device. */
 export function AiSettings() {
   const sources = useData(() => call("ai.sources"), []);
   return (
     <>
       <Loaded from={sources}>
-        {(data) => (data.computer ? <SourceForm sources={data} onSaved={sources.reload} /> : <Phone />)}
+        {(data) => (
+          <>
+            {!data.computer && !data.selected && <Computer />}
+            <SourceForm sources={data} onSaved={sources.reload} />
+          </>
+        )}
       </Loaded>
       <DailyChoice />
     </>
   );
 }
 
-/** A phone has no source. It shows the computer that answers. */
-function Phone() {
+/** On a phone without its own source: the computer that answers. */
+function Computer() {
   const text = useText(texts);
   const [data] = useRoute();
   const route = data?.route;
@@ -81,16 +90,20 @@ function DailyChoice() {
 
 function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Promise<void> }) {
   const text = useText(texts);
-  const { selected } = sources;
-  const [type, setType] = useState<Type>(selected?.type ?? "none");
+  const { selected, computer } = sources;
+  const [type, setType] = useState<Type>(typeOf(selected));
+  const lastApi = selected && isApi(selected) ? selected : sources.recent.findLast(isApi);
+  const [provider, setProvider] = useState(lastApi ? providerOf(lastApi) : CLAUDE);
   const [state, setState] = useState<{ status: "saved" | "testing" | "good" | "failed"; detail?: string }>();
   const busy = state?.status === "testing";
 
   const run = async (work: () => Promise<typeof state>) => {
     try {
       setState(await work());
+      return true;
     } catch (reason) {
       setState({ status: "failed", detail: errorText(text, (reason as CallError).code) });
+      return false;
     }
   };
 
@@ -117,17 +130,10 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
   const choose = (next: Type) => {
     setType(next);
     setState(undefined);
-    if (next === "none") void save(null);
+    if (next === "api") return;
+    if (next === "none") return void save(null);
     // The model that the user chose for this program stays.
-    const last = sources.recent.find((source) => source.type === next);
-    if (next === "claude" || next === "codex") void save(last ?? { type: next });
-  };
-
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const field = (name: string) => String(new FormData(event.currentTarget).get(name) ?? "").trim();
-    if (type === "anthropic") void save({ type, model: field("model") }, field("key"));
-    if (type === "openai") void save({ type, baseUrl: field("address"), model: field("model") }, field("key"));
+    void save(sources.recent.find((source) => source.type === next) ?? { type: next });
   };
 
   const option = (value: Type, label: string, note: string, available = true, fields?: ReactNode) => (
@@ -149,88 +155,41 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
     </div>
   );
 
-  const same = selected?.type === type;
-  const keyField = (
-    <label>
-      {text.key}
-      <input
-        name="key"
-        type="password"
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={same && sources.hasKey ? text.keySaved : undefined}
-      />
-      <span className="small muted">{text.keyNote}</span>
-    </label>
-  );
-  const saveButton = (
-    <div className="learn-row">
-      <button type="submit" disabled={busy}>
-        {text.save}
-      </button>
-    </div>
-  );
+  const same = selected && typeOf(selected) === type && (!isApi(selected) || providerOf(selected) === provider);
 
   return (
-    <form className="learn-ai" onSubmit={submit} autoComplete="off">
+    // Enter in a field must not reload the page. The button in the fields saves.
+    <form className="learn-ai" onSubmit={(event) => event.preventDefault()} autoComplete="off">
       <div className="rows-group" role="radiogroup" aria-label={text.aiChoose}>
         <h2 className="rows-title">{text.aiChoose}</h2>
         <div className="rows">
-        {option("claude", text.claude, sources.claude ? text.installedClaude : text.missingClaude, sources.claude)}
-        {option("codex", text.codex, sources.codex ? text.installedCodex : text.missingCodex, sources.codex)}
-        {option(
-          "anthropic",
-          text.anthropic,
-          text.anthropicNote,
-          true,
-          <div className="learn-fields">
-            {keyField}
-            <label>
-              {text.model}
-              <input
-                name="model"
-                required
-                spellCheck={false}
-                defaultValue={selected?.type === "anthropic" ? selected.model : "claude-opus-5-6"}
-              />
-            </label>
-            {saveButton}
-          </div>,
-        )}
-        {option(
-          "openai",
-          text.openai,
-          text.openaiNote,
-          true,
-          <div className="learn-fields">
-            <label>
-              {text.address}
-              <input
-                name="address"
-                type="url"
-                required
-                spellCheck={false}
-                placeholder="https://example.com/v1"
-                defaultValue={selected?.type === "openai" ? selected.baseUrl : undefined}
-              />
-            </label>
-            {keyField}
-            <label>
-              {text.model}
-              <input
-                name="model"
-                required
-                spellCheck={false}
-                defaultValue={selected?.type === "openai" ? selected.model : undefined}
-              />
-            </label>
-            {saveButton}
-          </div>,
-        )}
-        {option("none", text.aiNone, text.aiNoneNote)}
+          {computer && (
+            <>
+              {option("claude", text.claude, sources.claude ? text.installed : text.missingClaude, sources.claude)}
+              {option("codex", text.codex, sources.codex ? text.installed : text.missingCodex, sources.codex)}
+              {option("agy", text.agy, sources.agy ? text.installed : text.missingAgy, sources.agy)}
+            </>
+          )}
+          {option(
+            "api",
+            text.api,
+            computer ? text.apiNote : text.apiNotePhone,
+            true,
+            <ApiFields
+              sources={sources}
+              provider={provider}
+              onProvider={(id) => {
+                setProvider(id);
+                setState(undefined);
+              }}
+              busy={busy}
+              onSave={save}
+            />,
+          )}
+          {computer ? option("none", text.aiNone, text.aiNoneNote) : option("none", text.aiMyComputer, text.aiMyComputerNote)}
         </div>
-        <p className="rows-note">{text.aiNote}</p>
-        {selected && same && (
+        <p className="rows-note">{computer ? text.aiNote : text.aiNotePhone}</p>
+        {same && (
           <div className="rows learn-ai-test">
             <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
               {text.test}

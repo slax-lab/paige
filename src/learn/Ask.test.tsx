@@ -96,7 +96,7 @@ test("a failed send keeps the question, also when the panel closes", async () =>
 test("the panel tells where the question goes", async () => {
   for (const [route, computer, expected] of [
     [{ via: "computer", name: "书房" }, false, "问题由你的电脑“书房”回答"],
-    [{ via: "none" }, false, "现在没有电脑在线。问题会先排队，电脑上线后回答。还没有连接电脑的话，请到“设置”里连接。"],
+    [{ via: "none" }, false, "现在没有电脑在线。问题会先排队，电脑上线后回答。想马上得到回答，请到“设置”里连接电脑，或填写 API 密钥。"],
     [
       { via: "none", name: "书房" },
       false,
@@ -151,7 +151,7 @@ test("many events make one request for the route at a time", async () => {
   expect(answers).toHaveLength(1);
   // The first answer appears, although an event came in the meantime. One more request then gets the news.
   answers[0]?.();
-  await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。还没有连接电脑的话，请到“设置”里连接。");
+  await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。想马上得到回答，请到“设置”里连接电脑，或填写 API 密钥。");
   await waitFor(() => expect(answers).toHaveLength(2), { timeout: 3000 });
 });
 
@@ -166,7 +166,7 @@ test("each state of a question has its own action", async () => {
   render(<AskPanel bookId="b" onGoTo={onGoTo} />);
   await screen.findByText("额度用完了。请等额度恢复，或换一个 AI。");
   screen.getByText("已停止。");
-  await screen.findByText("在排队。这台电脑很快会回答。");
+  await screen.findByText("在排队。很快会回答。");
   fireEvent.click(screen.getAllByRole("button", { name: "再问一次" })[0] as HTMLElement);
   await waitFor(() => expect(calls).toContainEqual(["ai.retry", { id: "f" }]));
   fireEvent.click(screen.getAllByRole("button", { name: "银线" })[0] as HTMLElement);
@@ -333,4 +333,17 @@ test("a phone has no menus for a computer with an older app", async () => {
   await screen.findByText("问题由你的电脑“书房”回答");
   expect(screen.queryByRole("button", { name: /^(AI|模型|思考强度) / })).toBeNull();
   expect(calls.some(([name]) => name === "ai.models")).toBe(false);
+});
+
+test("a phone with its own key has the menu of its services, and no line about a computer", async () => {
+  const deepseek = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+  const kimi = { type: "openai", baseUrl: "https://api.moonshot.cn/v1", model: "kimi-k3" };
+  replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
+  replies["ai.sources"] = { computer: false, selected: deepseek, recent: [kimi, deepseek], keys: [] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("AI DeepSeek");
+  expect(screen.queryByText(/电脑/)).toBeNull();
+  // Both services have the same type.
+  await pick("AI DeepSeek", /^Kimi/);
+  expect(selections()).toEqual([kimi]);
 });
