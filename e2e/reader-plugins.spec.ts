@@ -304,6 +304,10 @@ test("the buttons fit on a small phone, and a phone cannot install", async ({ br
   await page.screenshot({ path: info.outputPath("phone-panel.png") });
   await openSettings(page, phone);
   await expect(page.getByText("请在电脑上安装插件。")).toBeVisible();
+  // The translation is not a plugin file, but the user must find it here too.
+  await expect(page.locator(".settings-list li", { hasText: "小舒自带" }).locator("strong")).toHaveText(["翻译", "人物"]);
+  await page.getByRole("heading", { name: "插件" }).evaluate((item) => item.scrollIntoView());
+  await page.screenshot({ path: info.outputPath("phone-settings.png") });
   await expect(page.getByRole("button", { name: "安装插件" })).toHaveCount(0);
   await context.close();
 });
