@@ -662,7 +662,7 @@ button.row-button {
   }
 
   .nav-icon svg {
-    stroke-width: 1.7;
+    stroke-width: 2;
   }
 
   .frame > nav button[aria-current] .nav-icon {
@@ -672,7 +672,7 @@ button.row-button {
 
   .frame > nav button[aria-current] svg {
     fill: currentColor;
-    fill-rule: evenodd;
+    stroke-width: 2.6;
   }
 
   @media (prefers-reduced-motion: no-preference) {
