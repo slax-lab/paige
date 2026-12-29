@@ -11,10 +11,10 @@ import { providers, texts } from "../voice/text";
 import "./voice.css";
 
 export function Voice({ from }: { from: ReturnType<typeof useData<VoiceSettings>> }) {
-  return <Loaded from={from}>{(data) => <Form settings={data} reload={from.reload} />}</Loaded>;
+  return <Loaded from={from}>{(data) => <Form settings={data} onSave={from.setData} />}</Loaded>;
 }
 
-function Form({ settings, reload }: { settings: VoiceSettings; reload: () => Promise<void> }) {
+function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: VoiceSettings) => void }) {
   const text = useText(texts);
   const names = useText(providers);
   const { enabled, provider, hasKey } = settings;
@@ -50,9 +50,8 @@ function Form({ settings, reload }: { settings: VoiceSettings; reload: () => Pro
     setBusy(true);
     setError(undefined);
     try {
-      await call("ai.setVoice", { enabled, provider, ...change });
+      onSave(await call("ai.setVoice", { enabled, provider, ...change }));
       if (change.enabled === undefined) reset();
-      await reload();
       if (change.key) requestAnimationFrame(() => manage.current?.focus({ preventScroll: true }));
     } catch (reason) {
       setError((reason as CallError).code === "badKey" ? text.badKey : text.saveFailed);

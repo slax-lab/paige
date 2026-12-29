@@ -7,6 +7,28 @@ use tokio_websockets::ServerBuilder;
 const ID: &str = "abcd1234abcd1234abcd1234abcd1234";
 const KEY: &str = r#"{"app":"123456","access":"demoId","secret":"example-secret"}"#;
 
+#[tokio::test]
+async fn voice_cancellation_during_key_lookup_prevents_a_late_start() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(crate::Config {
+        data: directory.path().into(),
+        key_store: false,
+        ..Default::default()
+    })
+    .unwrap();
+    crate::open_for_test(&app).unwrap();
+    let change = json!({"provider":"doubao","enabled":true,"key":"example-key"});
+    app.call("ai.setVoice", change).await.unwrap();
+
+    // Keep the key lookup pending until the app cancels the recording.
+    let guard = app.ai().voice_settings.lock().await;
+    let mut pending = std::pin::pin!(app.call("ai.startVoice", json!({"provider":"doubao"})));
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    app.ai().voice.cancel(None);
+    drop(guard);
+    assert_eq!(pending.await.unwrap_err().code, "cancelled");
+}
+
 fn chunk(last: bool) -> Chunk {
     Chunk {
         id: ID.into(),
@@ -119,16 +141,19 @@ async fn voice_streams_to_four_local_services_and_replaces_the_preview() {
         };
         let client = request(provider, key, ID).unwrap().uri(&url).unwrap();
         let recorder = Recorder::default();
-        recorder.begin(
-            Protocol {
-                provider,
-                id: ID.into(),
-                stable: String::new(),
-            },
-            client,
-        );
+        recorder.reserve(ID);
+        recorder
+            .begin(
+                Protocol {
+                    provider,
+                    id: ID.into(),
+                    stable: String::new(),
+                },
+                client,
+            )
+            .unwrap();
         let server = tokio::spawn(serve(listener, provider));
-        let mut updates = recorder.session().as_ref().unwrap().updates.clone();
+        let mut updates = recorder.current().session.as_ref().unwrap().updates.clone();
         recorder.chunk(chunk(false)).await.unwrap();
         let preview = timeout(
             Duration::from_secs(5),
@@ -143,7 +168,7 @@ async fn voice_streams_to_four_local_services_and_replaces_the_preview() {
         drop(preview);
         assert_eq!(recorder.chunk(chunk(true)).await.unwrap(), "这句话");
         server.await.unwrap();
-        assert!(recorder.session().is_none());
+        assert!(recorder.current().session.is_none());
         assert!(recorder.chunk(chunk(true)).await.is_err());
     }
 }
@@ -154,22 +179,36 @@ async fn voice_cancellation_closes_the_connection_and_discards_late_audio() {
     let url = format!("ws://{}/speech", listener.local_addr().unwrap());
     let client = request(Provider::Aliyun, "example-key", ID).unwrap().uri(&url).unwrap();
     let recorder = Recorder::default();
-    recorder.begin(
-        Protocol {
-            provider: Provider::Aliyun,
-            id: ID.into(),
-            stable: String::new(),
-        },
-        client,
-    );
+    recorder.reserve("old");
+    recorder.reserve(ID);
+    recorder
+        .begin(
+            Protocol {
+                provider: Provider::Aliyun,
+                id: ID.into(),
+                stable: String::new(),
+            },
+            client,
+        )
+        .unwrap();
     let (tcp, _) = listener.accept().await.unwrap();
     let (_, mut ws) = ServerBuilder::new().accept(tcp).await.unwrap();
     assert!(ws.next().await.unwrap().unwrap().is_text());
+    let old = Protocol {
+        provider: Provider::Aliyun,
+        id: "old".into(),
+        stable: String::new(),
+    };
+    let client = request(Provider::Aliyun, "example-key", "old")
+        .unwrap()
+        .uri(&url)
+        .unwrap();
+    assert_eq!(recorder.begin(old, client).unwrap_err().code, "cancelled");
     let mut bad = chunk(false);
     bad.audio = BASE64_STANDARD.encode([0; 6402]);
     assert_eq!(recorder.chunk(bad).await.unwrap_err().code, "badRequest");
     recorder.cancel(Some("old"));
-    assert!(recorder.session().is_some());
+    assert_eq!(recorder.current().id, ID);
     recorder.cancel(Some(ID));
     assert_eq!(recorder.chunk(chunk(true)).await.unwrap_err().code, "cancelled");
     assert!(!matches!(timeout(Duration::from_secs(3),ws.next()).await.unwrap(),Some(Ok(m)) if m.is_binary()));

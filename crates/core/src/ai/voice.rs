@@ -33,10 +33,16 @@ impl Provider {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize, PartialEq)]
 struct Settings {
     enabled: bool,
     provider: Provider,
+}
+
+impl Settings {
+    fn status(&self, saved: bool) -> Value {
+        json!({"enabled": self.enabled, "provider": self.provider, "hasKey": saved})
+    }
 }
 
 #[derive(Deserialize)]
@@ -103,30 +109,53 @@ fn load(app: &App) -> Result<Settings> {
     Ok(app.store()?.local("voice")?.unwrap_or_default())
 }
 
-pub(super) async fn settings(app: &App) -> Result<Value> {
-    let settings = load(app)?;
-    let saved = app
+async fn has_key(app: &App, provider: Provider) -> Result<bool> {
+    Ok(app
         .secrets()?
         .names()
         .await?
         .iter()
-        .any(|name| name == settings.provider.secret());
-    Ok(json!({"enabled": settings.enabled, "provider": settings.provider, "hasKey": saved}))
+        .any(|name| name == provider.secret()))
+}
+
+pub(super) async fn settings(app: &App) -> Result<Value> {
+    let _guard = app.ai().voice_settings.lock().await;
+    let settings = load(app)?;
+    Ok(settings.status(has_key(app, settings.provider).await?))
 }
 
 pub(super) async fn change(app: &App, change: Change) -> Result<Value> {
-    let name = change.settings.provider.secret();
-    if let Some(key) = credential(&change)? {
-        app.secrets()?.set(name, &key).await?;
-    } else if change.delete_key {
-        app.secrets()?.delete(name).await?;
+    let key = credential(&change)?;
+    let _guard = app.ai().voice_settings.lock().await;
+    let previous = load(app)?;
+    let next = change.settings;
+    let name = next.provider.secret();
+    let store = app.store()?;
+    let secrets = app.secrets()?;
+    // A database error must not replace or delete the old key.
+    if next != previous {
+        store.set_local("voice", &next)?;
     }
+    let saved = match key {
+        Some(key) => secrets.set(name, &key).await.map(|_| true),
+        None if change.delete_key => secrets.delete(name).await.map(|_| false),
+        None => has_key(app, next.provider).await,
+    };
+    let saved = match saved {
+        Ok(saved) => saved,
+        Err(error) => {
+            if next != previous {
+                store.set_local("voice", &previous)?;
+            }
+            return Err(error);
+        }
+    };
     app.ai().voice.cancel(None);
-    app.store()?.set_local("voice", &change.settings)?;
-    settings(app).await
+    Ok(next.status(saved))
 }
 
 pub(super) async fn saved_key(app: &App, provider: Provider) -> Result<String> {
+    let _guard = app.ai().voice_settings.lock().await;
     let current = load(app)?;
     if !current.enabled || current.provider != provider {
         return Err(Error::new("disabled", "speech recognition is off for this provider"));

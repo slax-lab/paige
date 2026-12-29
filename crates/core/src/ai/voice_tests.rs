@@ -3,6 +3,42 @@ use crate::{App, Config, open_for_test};
 use serde_json::json;
 
 #[tokio::test]
+async fn voice_keeps_the_key_and_selection_after_a_storage_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: directory.path().into(),
+        key_store: false,
+        ..Default::default()
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    let first = json!({"enabled":true,"provider":"elevenlabs","key":"old-example"});
+    let saved = app.call("ai.setVoice", first).await.unwrap();
+    let folder = app.library_directory().unwrap();
+    let db = rusqlite::Connection::open(folder.join("paige.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail_voice BEFORE INSERT ON local WHEN NEW.key = 'voice'
+         BEGIN SELECT RAISE(ABORT, 'test write error'); END;",
+    )
+    .unwrap();
+    let replace = json!({"enabled":false,"provider":"elevenlabs","key":"new-example"});
+    let delete = json!({"enabled":false,"provider":"elevenlabs","deleteKey":true});
+    for change in [replace.clone(), delete] {
+        assert!(app.call("ai.setVoice", change).await.is_err());
+        assert_eq!(app.call("ai.voice", json!({})).await.unwrap(), saved);
+        let key = app.secrets().unwrap().get("voice.elevenlabs").await.unwrap();
+        assert_eq!(key.as_deref(), Some("old-example"));
+    }
+
+    db.execute_batch("DROP TRIGGER fail_voice").unwrap();
+    std::fs::create_dir(folder.join("secrets.json.new")).unwrap();
+    assert!(app.call("ai.setVoice", replace).await.is_err());
+    assert_eq!(app.call("ai.voice", json!({})).await.unwrap(), saved);
+    let key = app.secrets().unwrap().get("voice.elevenlabs").await.unwrap();
+    assert_eq!(key.as_deref(), Some("old-example"));
+}
+
+#[tokio::test]
 async fn voice_settings_are_local_and_keys_stay_separate() {
     let directory = tempfile::tempdir().unwrap();
     let config = || Config {

@@ -118,6 +118,20 @@ test("the provider dropdown asks only for the selected service's credentials", a
   await expect(page.getByRole("button", { name: "语音输入" })).toHaveCount(0);
 });
 
+test("a provider switch uses the saved settings even if another read fails", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await here.call("ai.setVoice", { enabled: true, provider: "elevenlabs", key: "example-key" });
+  await page.goto(here.url);
+  await openSettings(page, "语音识别");
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+  await page.route("**/call/ai.voice", (route) => route.abort());
+  await choose(page, "Soniox");
+  await page.getByLabel("Soniox API 密钥").fill("new-example");
+  await page.getByRole("button", { name: "保存密钥" }).click();
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+  expect(await here.call("ai.voice")).toEqual({ enabled: true, provider: "soniox", hasKey: true });
+});
+
 test("a saved key stays private during edits and failed saves", async ({ page, device }) => {
   const here = await device({ testLibrary: true, phone: true });
   await here.call("ai.setVoice", { provider: "elevenlabs", enabled: true, key: "first-example" });
@@ -206,6 +220,57 @@ test("an empty draft opens the microphone and Back cancels the recording", async
   await expect(mic).toBeVisible();
   await expect(page.getByLabel("想问什么")).toHaveValue("");
   expect(await here.call("ai.questions")).toEqual([]);
+});
+
+test("a dialog over the feed stops recording and keeps the draft", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await here.call("ai.ask", { question: "这座桥有多长？" });
+  await here.call("ai.setVoice", { provider: "doubao", enabled: true, key: "example-key" });
+  await microphone(page);
+  let cancelled = 0;
+  await page.route("**/call/ai.startVoice", (route) => route.fulfill({ json: "local-stream" }));
+  await page.route("**/call/ai.voiceChunk", (route) => route.fulfill({ json: "一段语音" }));
+  await page.route("**/call/ai.cancelVoice", (route) => {
+    cancelled++;
+    return route.fulfill({ body: "null", contentType: "application/json" });
+  });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  const input = page.getByLabel("想问什么");
+  await expect(page.getByRole("button", { name: "语音输入" })).toBeVisible();
+  await input.click();
+  await input.fill("保留这段文字");
+  await expect(input).toHaveValue("保留这段文字");
+  for (const [i, name] of ["聊聊", "阅读记录"].entries()) {
+    await page.getByRole("button", { name: "语音输入" }).click();
+    if (!i) await page.getByRole("button", { name: "开始录音" }).click();
+    await expect(page.getByText("一段语音")).toBeVisible();
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect.poll(() => page.evaluate(() =>
+      (window as unknown as { tracks: MediaStreamTrack[] }).tracks.at(-1)?.readyState
+    )).toBe("ended");
+    await expect.poll(() => cancelled).toBe(i + 1);
+    await back(page);
+    await expect(input).toHaveValue("保留这段文字");
+    await expect(page.getByRole("timer")).toHaveCount(0);
+  }
+  // Escape belongs to the dialog while the feed has a transcript for review.
+  await page.getByRole("button", { name: "语音输入" }).click();
+  await expect(page.getByText("一段语音")).toBeVisible();
+  await input.click();
+  await input.fill("修改后的草稿");
+  await expect(input).toHaveValue("修改后的草稿");
+  await page.getByRole("button", { name: "结束录音" }).click();
+  const insert = page.getByRole("button", { name: "插入文字" });
+  await expect(insert).toBeVisible();
+  await page.getByRole("button", { name: "聊聊", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(insert).toBeVisible();
+  await expect(input).toHaveValue("修改后的草稿");
+  expect(await here.call("ai.questions")).toHaveLength(1);
 });
 
 for (const provider of ["elevenlabs", "soniox", "doubao", "aliyun", "tencent", "iflytek"]) {

@@ -34,7 +34,6 @@ enum Update {
 }
 
 struct Session {
-    id: String,
     audio: mpsc::Sender<Frame>,
     updates: watch::Receiver<Update>,
     task: tokio::task::JoinHandle<()>,
@@ -47,22 +46,39 @@ impl Drop for Session {
 }
 
 #[derive(Default)]
-pub(in crate::ai) struct Recorder(Mutex<Option<Session>>);
+struct Recording {
+    id: String,
+    session: Option<Session>,
+}
+
+#[derive(Default)]
+pub(in crate::ai) struct Recorder(Mutex<Recording>);
 
 impl Recorder {
-    fn session(&self) -> MutexGuard<'_, Option<Session>> {
+    fn current(&self) -> MutexGuard<'_, Recording> {
         self.0.lock().unwrap_or_else(|error| error.into_inner())
     }
 
+    // A slow key lookup must not restart a cancelled recording or replace a newer one.
+    fn reserve(&self, id: &str) {
+        *self.current() = Recording {
+            id: id.to_owned(),
+            session: None,
+        };
+    }
+
     pub(in crate::ai) fn cancel(&self, id: Option<&str>) {
-        let mut session = self.session();
-        if id.is_none() || session.as_ref().is_some_and(|s| Some(s.id.as_str()) == id) {
-            *session = None;
+        let mut current = self.current();
+        if id.is_none_or(|id| current.id == id) {
+            *current = Recording::default();
         }
     }
 
-    fn begin(&self, protocol: Protocol, client: ClientBuilder<'static>) -> String {
-        let id = protocol.id.clone();
+    fn begin(&self, protocol: Protocol, client: ClientBuilder<'static>) -> Result<String> {
+        let mut current = self.current();
+        if current.id != protocol.id {
+            return Err(stopped());
+        }
         let (audio, input) = mpsc::channel(1);
         let (output, updates) = watch::channel(Update::Preview(String::new()));
         let task = tokio::spawn(async move {
@@ -72,19 +88,18 @@ impl Recorder {
                 .unwrap_or_else(|_| Err(failed()));
             output.send_replace(Update::Finished(result));
         });
-        *self.session() = Some(Session {
-            id: id.clone(),
-            audio,
-            updates,
-            task,
-        });
-        id
+        current.session = Some(Session { audio, updates, task });
+        Ok(current.id.clone())
     }
 
     pub(in crate::ai) async fn chunk(&self, chunk: Chunk) -> Result<String> {
         let (audio, mut updates) = {
-            let guard = self.session();
-            let session = guard.as_ref().filter(|s| s.id == chunk.id).ok_or_else(stopped)?;
+            let current = self.current();
+            let session = current
+                .session
+                .as_ref()
+                .filter(|_| current.id == chunk.id)
+                .ok_or_else(stopped)?;
             (session.audio.clone(), session.updates.clone())
         };
         // A frame contains at most 200 ms of 16 kHz mono PCM16.
@@ -119,15 +134,16 @@ fn stopped() -> Error {
 }
 
 pub(in crate::ai) async fn start(app: &App, Request { provider }: Request) -> Result<String> {
-    let key = saved_key(app, provider).await?;
     let id = library::new_id()?;
+    app.ai().voice.reserve(&id);
+    let key = saved_key(app, provider).await?;
     let client = request(provider, &key, &id)?;
     let protocol = Protocol {
         provider,
         id,
         stable: String::new(),
     };
-    Ok(app.ai().voice.begin(protocol, client))
+    app.ai().voice.begin(protocol, client)
 }
 
 async fn connect(protocol: &mut Protocol, client: ClientBuilder<'static>) -> Result<Socket> {

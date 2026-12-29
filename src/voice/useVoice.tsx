@@ -67,15 +67,24 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
     setError("");
   }
 
+  // A dialog can cover the composer without removing it from the page.
+  function covered(event: Event) {
+    const dialog = event.target instanceof Element && event.target.closest("dialog[open]");
+    return dialog && !dialog.contains(field.current);
+  }
+
   useLayoutEffect(() => {
     // Android can hide the page while the system asks for permission.
     const hide = () => { if (document.hidden && session.current?.started) cancel(); };
+    const onFocus = (event: FocusEvent) => { if (session.current && covered(event)) cancel(); };
     document.addEventListener("visibilitychange", hide);
+    document.addEventListener("focusin", onFocus);
     return () => {
       document.removeEventListener("visibilitychange", hide);
+      document.removeEventListener("focusin", onFocus);
       cancel();
     };
-  }, [draftKey]);
+  }, [draftKey, field]);
 
   useLayoutEffect(() => {
     const line = transcript.current;
@@ -85,7 +94,7 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
   useLayoutEffect(() => {
     if (!phase) return;
     const dismiss = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || covered(event)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       cancel();
