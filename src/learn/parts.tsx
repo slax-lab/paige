@@ -23,7 +23,7 @@ export function Loaded<T>(props: {
 }
 
 /** A button that asks once more before it acts. */
-export function ConfirmButton(props: { label: string; confirm: string; onConfirm: () => void }) {
+export function ConfirmButton(props: { label: string; icon?: ReactNode; confirm: string; onConfirm: () => void }) {
   const [asked, setAsked] = useState(false);
   useEffect(() => {
     if (!asked) return;
@@ -33,11 +33,13 @@ export function ConfirmButton(props: { label: string; confirm: string; onConfirm
   return (
     <button
       type="button"
+      aria-label={props.icon && !asked ? props.label : undefined}
+      title={props.icon && !asked ? props.label : undefined}
       className={asked ? "learn-small danger" : "learn-small plain"}
       onBlur={() => setAsked(false)}
       onClick={() => (asked ? props.onConfirm() : setAsked(true))}
     >
-      {asked ? props.confirm : props.label}
+      {asked ? props.confirm : props.icon ?? props.label}
     </button>
   );
 }

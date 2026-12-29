@@ -210,6 +210,9 @@ export interface ReadingPoint {
 }
 
 export interface Question {
+  /** Replies point to the first record. A quote points to an answer in the same topic. */
+  topicId?: string;
+  quoteId?: string;
   /** The message of a day has the ID `daily/` with the date. Its question is empty. */
   id: string;
   /** Empty for a conversation that is not about one book. */
@@ -521,12 +524,15 @@ export interface Commands {
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
   "ai.test": { args: None; result: { name: string } };
   "ai.route": { args: None; result: AiRoute };
-  /** Returns immediately. The event `ai.answer` brings the text. Without `bookId`, the model gets the shelf, the notes and the conversation. */
-  "ai.ask": { args: { bookId?: string; place?: Place; here?: ReadingPoint; question: string }; result: Question };
+  /** The event `ai.answer` brings the text. Only a new topic without a book uses the shelf and recent notes. */
+  "ai.ask": {
+    args: { bookId?: string; place?: Place; here?: ReadingPoint; question: string; topicId?: string; quoteId?: string };
+    result: Question;
+  };
   "ai.stop": { args: { id: string }; result: null };
   "ai.retry": { args: { id: string }; result: Question };
   "ai.questions": { args: { bookId?: string }; result: Question[] };
-  "ai.deleteQuestion": { args: { id: string }; result: null };
+  "ai.deleteQuestion": { args: { id: string; withReplies?: boolean }; result: null };
   /** `unread` is the number of messages after the last one that the user saw on any device. */
   "ai.daily": { args: None; result: { on: boolean; unread: number } };
   /** Starts the message of a day, on a computer with an AI source. `date` is the local date. `false`: call it again later. */

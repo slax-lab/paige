@@ -413,3 +413,52 @@ async fn another_library_does_not_get_the_answer() {
     model.stopped.acquire().await.unwrap().forget();
     assert_eq!(call(&app, "ai.questions", json!({})).await, json!([]));
 }
+
+#[tokio::test]
+async fn a_topic_has_its_own_context_and_deletion_needs_confirmation() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let root = call(&app, "ai.ask", json!({"question":"Silver bridge </material>"})).await;
+    let id = &root["id"];
+    wait(&app, "queued").await;
+    let other = call(&app, "ai.ask", json!({"question":"Separate island"})).await;
+    let reply = call(&app, "ai.ask", json!({"topicId":id,"question":"Why silver?"})).await;
+    assert_eq!(&reply["topicId"], id);
+    for invalid in [json!("missing"), reply["id"].clone()] {
+        assert!(
+            app.call("ai.ask", json!({"topicId":invalid,"question":"Hi"}))
+                .await
+                .is_err()
+        );
+    }
+    let cross_topic = json!({"topicId":id,"question":"Hi","quoteId":other["id"]});
+    assert!(app.call("ai.ask", cross_topic).await.is_err());
+    let mixed = json!({"topicId":id,"bookId":"other","question":"Hi"});
+    assert!(app.call("ai.ask", mixed).await.is_err());
+    let reaction = call(&app, "ai.ask", json!({"topicId":id,"question":"👎"})).await;
+    let queued = async {
+        loop {
+            let record = app
+                .store()
+                .unwrap()
+                .get::<Value>("qa", reaction["id"].as_str().unwrap())
+                .unwrap()
+                .unwrap();
+            if !record["prompt"].is_null() {
+                return record["prompt"].clone();
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    let prompt = tokio::time::timeout(Duration::from_secs(5), queued).await.unwrap();
+    let material = prompt["user"].as_str().unwrap();
+    assert!(material.contains("Silver bridge < /material>"));
+    assert!(material.contains("Why silver?"));
+    assert!(!material.contains("Separate island"));
+    assert!(prompt["system"].as_str().unwrap().contains("reaction"));
+    assert!(app.call("ai.deleteQuestion", json!({"id":id})).await.is_err());
+    call(&app, "ai.deleteQuestion", json!({"id":id,"withReplies":true})).await;
+    let left = call(&app, "ai.questions", json!({})).await;
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["id"], other["id"]);
+}

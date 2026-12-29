@@ -114,7 +114,7 @@ test("the learning page has a box for a question and the conversation", async ({
   await page.goto(url);
   await page.getByRole("button", { name: "学习" }).click();
   await expect(page.getByText("小舒每天会在这里给你写几句话。")).toBeVisible();
-  await expect(page.getByPlaceholder("和小舒聊聊……")).toBeVisible();
+  await expect(page.getByPlaceholder("和小舒聊个新话题……")).toBeVisible();
   await page.setViewportSize({ width: 320, height: 568 });
   const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   expect(fits).toBe(true);

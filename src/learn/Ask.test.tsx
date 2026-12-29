@@ -116,6 +116,7 @@ test("no line repeats the AI that the menu shows", async () => {
   replies["ai.sources"] = { computer: true, claude: true, recent: [], selected: { type: "claude" } };
   for (const bookId of ["b", undefined]) {
     const { container } = render(<Composer bookId={bookId} onAsked={async () => {}} />);
+    if (!bookId) fireEvent.click(await screen.findByRole("button", { name: "选择 AI" }));
     await screen.findByRole("button", { name: /Claude/ });
     expect(container.textContent).not.toContain("问题发给");
     expect(container.querySelector(".learn-form > p.small")).toBeNull();

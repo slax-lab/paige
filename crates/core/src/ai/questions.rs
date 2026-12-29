@@ -14,7 +14,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
-use super::prompt::{Point, Reading};
+use super::prompt::Reading;
 use super::{Prompt, daily, prompt, source};
 use crate::store::now_ms;
 use crate::sync::Computer;
@@ -45,6 +45,10 @@ pub enum Status {
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_id: Option<String>,
     /// Empty for a conversation that is not about one book.
     pub book_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -232,14 +236,46 @@ pub async fn route(app: &App) -> Result<Route> {
     Ok(route(Via::None, without_source))
 }
 
-pub fn ask(app: &App, book_id: String, place: Option<Place>, here: Option<Point>, question: &str) -> Result<Question> {
-    let question = prompt::check_question(question)?.to_string();
+pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
+    let super::Ask {
+        book_id,
+        place,
+        here,
+        question,
+        topic_id,
+        quote_id,
+    } = args;
+    let question = prompt::check_question(&question)?.to_string();
+    if let Some(id) = &topic_id {
+        let store = app.store()?;
+        if !book_id.is_empty()
+            || place.is_some()
+            || here.is_some()
+            || store
+                .get::<Stored>(KIND, id)?
+                .is_none_or(|root| root.question.topic_id.is_some())
+        {
+            return Err(Error::new("badRequest", "invalid topic"));
+        }
+        if let Some(quote) = &quote_id
+            && quote != id
+            && store
+                .get::<Stored>(KIND, quote)?
+                .is_none_or(|item| item.question.topic_id.as_ref() != Some(id))
+        {
+            return Err(Error::new("badRequest", "invalid quote"));
+        }
+    } else if quote_id.is_some() {
+        return Err(Error::new("badRequest", "a quote needs a topic"));
+    }
     let reading = Reading::new(app, &book_id, here)?;
     let created_at = now_ms();
     answer(
         app,
         Question {
             id: format!("{created_at:x}{:016x}", random()),
+            topic_id,
+            quote_id,
             book_id,
             place,
             reading,
@@ -258,6 +294,8 @@ pub fn queue(app: &App, id: String, prompt: Prompt) -> Result<()> {
     let stored = Stored {
         question: Question {
             id,
+            topic_id: None,
+            quote_id: None,
             book_id: String::new(),
             place: None,
             reading: Reading::default(),
@@ -341,7 +379,9 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
             reading => reading,
         };
         let place = question.place.as_ref();
-        let prompt = if question.book_id.is_empty() {
+        let prompt = if let Some(topic) = &question.topic_id {
+            prompt::discussion(&app, topic, question)?
+        } else if question.book_id.is_empty() {
             prompt::talk(&app, &question.id, &question.question).await?
         } else {
             prompt::build(&app, &question.book_id, place, reading, &question.question).await?
@@ -526,7 +566,14 @@ pub fn list(app: &App, book_id: Option<&str>) -> Result<Vec<Question>> {
     Ok(questions)
 }
 
-pub fn delete(app: &App, id: &str) -> Result<()> {
+pub fn delete(app: &App, id: &str, with_replies: bool) -> Result<()> {
+    for reply in list(app, None)?.iter().filter(|q| q.topic_id.as_deref() == Some(id)) {
+        if !with_replies {
+            return Err(Error::new("hasReplies", "confirm deletion of the conversation"));
+        }
+        app.ai().running.stop(&reply.id);
+        app.delete(KIND, &reply.id)?;
+    }
     app.ai().running.stop(id);
     app.delete(KIND, id)?;
     app.ai().running.wake.notify_one();
