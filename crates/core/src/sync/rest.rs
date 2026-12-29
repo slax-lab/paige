@@ -201,6 +201,12 @@ impl Rest {
         }
     }
 
+    /// For a device without a network of its own: waits until no work runs, or the app is there again.
+    pub async fn until_free(&self) {
+        let is_free = |state: &State| !state.is_background || state.holds == 0;
+        let _ = self.0.subscribe().wait_for(is_free).await;
+    }
+
     /// Waits until the network is open, but not for ever.
     pub async fn open(&self) {
         let _ = timeout(OPEN_LIMIT, self.0.subscribe().wait_for(|state| state.is_open)).await;

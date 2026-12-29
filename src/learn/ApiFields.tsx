@@ -39,7 +39,7 @@ export function ApiFields(props: {
 function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields>[0]) {
   const text = useText(texts);
   const known = PROVIDERS.find((one) => one.id === provider);
-  const last = [sources.selected, ...sources.recent].filter(isApi).find((one) => providerOf(one) === provider);
+  const last = [...sources.recent, sources.selected].filter(isApi).findLast((one) => providerOf(one) === provider);
   const [address, setAddress] = useState(known?.baseUrl ?? (last?.type === "openai" ? last.baseUrl : ""));
   const [key, setKey] = useState("");
   const [model, setModel] = useState(last?.model ?? (provider === CLAUDE ? "claude-opus-5-6" : ""));
@@ -78,6 +78,9 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
   };
 
   const save = async () => {
+    // Each known service needs a key. A server of the user can work without one.
+    if (known && !hasKey && !key.trim()) return setError(text.errors.noKey);
+    setError(undefined);
     if (await onSave(source, key.trim())) setKey("");
   };
 

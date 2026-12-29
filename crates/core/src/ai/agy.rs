@@ -13,6 +13,8 @@ use crate::{App, Error, Result};
 
 /// The longest time for the removal of one record.
 const CLEAN_LIMIT: Duration = Duration::from_secs(5);
+/// The longest time for the default model. It is shorter than the limit for the whole list.
+const DEFAULT_LIMIT: Duration = Duration::from_secs(10);
 
 /// `--no-server` keeps the work in this process, so the end of the process is the end of the work.
 const ARGS: &[&str] = &[
@@ -66,9 +68,10 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Eff
     };
     let result = talk(&mut process, &mut record, new, prompt, output).await;
     drop(process);
-    // The app can end right after the answer, so this does not wait in the background.
+    // The app can end right after the answer, so this waits for the removal. The removal is a task of its own, so a stop
+    // now does not interrupt it.
     if let Some(mut record) = record {
-        record.remove().await;
+        let _ = tokio::spawn(record.remove()).await;
     }
     result
 }
@@ -170,12 +173,13 @@ fn directory(app: &App) -> Option<PathBuf> {
 
 /// The program prints `<id>-<level><tab><name> (<Level>)`, one line for each level. Neither command uses quota.
 pub async fn models(program: &Path) -> Result<Vec<Model>> {
+    let default = lines(program, &["-p=/model", "--output-format", "json", "--no-server"]);
     let (list, default) = tokio::join!(
         lines(program, &["models"]),
-        lines(program, &["-p=/model", "--output-format", "json", "--no-server"]),
+        tokio::time::timeout(DEFAULT_LIMIT, default),
     );
     // Without the default model, the list is still good.
-    let default = default.unwrap_or_default();
+    let default = default.ok().and_then(Result::ok).unwrap_or_default();
     let default = default.iter().find_map(|line| serde_json::from_str::<Value>(line).ok());
     let default = default.map(|answer| answer["command"]["data"]["id"].clone());
     Ok(group(&list?, default.as_ref().and_then(Value::as_str)))

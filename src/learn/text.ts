@@ -305,7 +305,7 @@ const en: typeof zh = {
   dailyFrom: "From your shelf, notes and questions",
   dailyOn: "Paige writes to me each day",
   dailyNote:
-    "A computer with an AI writes once a day while it runs Paige. It sends the shelf, how far you have read, your highlights, your notes, the latest questions and the exercises you got wrong to the AI.",
+    "A device with an AI writes once a day while it runs Paige. It sends the shelf, how far you have read, your highlights, your notes, the latest questions and the exercises you got wrong to the AI.",
   close: "Stop here",
   more: (count) => `${count} earlier`,
   deletedBook: "Deleted book",

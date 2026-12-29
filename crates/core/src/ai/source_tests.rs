@@ -530,7 +530,7 @@ mod programs {
             case "$1" in
             models) printf 'Fetching...\ngem-4-neon-high\tGem Neon (High)\ngem-4-neon-low\tGem Neon (Low)\npro-orchestrator\tPro\nclaude-x-5-5-medium\tClaude X 5.5 (Medium)\n' ;;
             -p=/model) echo '{{"status":"SUCCESS","command":{{"data":{{"id":"gem-4-neon-high"}}}}}}' ;;
-            conversations) rm "$PWD/saved" ;;
+            conversations) touch cleaning; sleep 0.3; rm "$PWD/saved" ;;
             *)
                 cp "$here/.agents/agents/paige.md" agent
                 printf '%s\n' "$@" > arguments
@@ -596,6 +596,17 @@ mod programs {
         tokio::select! {
             _ = computer.ask() => panic!("there is no answer"),
             () = async { while !asked.exists() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } } => {}
+        }
+        no_record(&computer).await;
+    }
+
+    #[tokio::test]
+    async fn agy_leaves_no_record_after_a_stop_during_the_removal() {
+        let computer = agy(AGY_ANSWER).await;
+        let cleaning = computer.path().join("cleaning");
+        tokio::select! {
+            _ = computer.ask() => panic!("the removal is not at its end"),
+            () = async { while !cleaning.exists() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } } => {}
         }
         no_record(&computer).await;
     }
@@ -831,6 +842,7 @@ async fn a_compatible_server_streams_an_answer() {
 async fn a_compatible_server_reports_each_problem() {
     for (status, reply, code) in [
         (401, r#"{"error":{"code":"invalid_api_key"}}"#, "badKey"),
+        (401, "[]", "badKey"),
         (
             400,
             r#"[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]"#,

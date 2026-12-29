@@ -300,6 +300,10 @@ test("a phone answers with its own key, without a computer", async ({ page, devi
   await expect(content.getByRole("link", { name: "去 Claude API 创建密钥" })).toBeVisible();
   await content.getByLabel("服务商").selectOption("DeepSeek");
   await expect(content.getByLabel("地址")).toHaveCount(0);
+  await content.getByLabel("模型", { exact: true }).fill("test-model");
+  await content.getByRole("button", { name: "保存" }).click();
+  await expect(content.getByText("请填写 API 密钥。")).toBeVisible();
+  await expect(content.getByText("现在由你的电脑回答，电脑要开机。")).toBeVisible();
   await content.getByLabel("服务商").selectOption("其他（兼容 OpenAI 接口）");
   await content.getByLabel("地址").fill(url);
   await content.getByRole("textbox", { name: "API 密钥" }).fill("phone-key");

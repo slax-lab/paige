@@ -91,7 +91,7 @@ fn start(directory: &std::path::Path, name: &str) -> App {
     let app = App::new(Config {
         data: directory.join(name),
         device_name: name.into(),
-        computer: name != "phone",
+        computer: !name.starts_with("phone"),
         ..Default::default()
     })
     .unwrap();
@@ -290,6 +290,42 @@ async fn one_computer_of_two_answers_a_question_from_a_phone() {
     sync(&devices);
     assert_eq!(model.asked(), 1);
     assert_eq!(question(&a).await, question(&b).await);
+}
+
+#[tokio::test]
+async fn a_phone_with_a_source_answers_only_its_own_queued_questions() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let (asks, other) = (start(dir.path(), "phone"), start(dir.path(), "phone 2"));
+    use_model(&other, &model).await;
+    ask(&asks).await;
+    wait(&asks, "queued").await;
+    sync(&[&asks, &other]);
+    model.release.add_permits(2);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(model.asked(), 0);
+    assert_eq!(question(&other).await["status"], "queued");
+
+    use_model(&asks, &model).await;
+    assert_eq!(wait(&asks, "done").await["answer"], "half done");
+}
+
+#[tokio::test]
+async fn the_system_keeps_a_phone_awake_until_its_own_answer_ends() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let phone = start(dir.path(), "phone");
+    use_model(&phone, &model).await;
+    ask(&phone).await;
+    while model.asked() == 0 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    phone.set_foreground(false);
+    let half = Duration::from_millis(500);
+    assert!(tokio::time::timeout(half, phone.background_work()).await.is_err());
+    model.release.add_permits(1);
+    wait(&phone, "done").await;
+    tokio::time::timeout(half, phone.background_work())
+        .await
+        .expect("the work ends");
 }
 
 #[tokio::test]

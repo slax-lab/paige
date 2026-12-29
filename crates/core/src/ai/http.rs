@@ -173,8 +173,8 @@ async fn open(request: RequestBuilder) -> Result<Response> {
     }
     let mut body: Value = serde_json::from_slice(&body).unwrap_or_default();
     // Google puts the error of a question into a list.
-    if body.is_array() {
-        body = body[0].take();
+    if let Value::Array(errors) = body {
+        body = errors.into_iter().next().unwrap_or_default();
     }
     Err(failure(Some(status), &body["error"]))
 }
