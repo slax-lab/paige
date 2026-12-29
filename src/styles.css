@@ -606,11 +606,11 @@ button.row-button {
 @media (max-width: 719px) {
   .frame {
     grid-template: 1fr auto / 1fr;
+    --nav-active: #1664b5;
+    --nav-pill: #deedff;
   }
 
   .frame > nav {
-    --nav-active: #1664b5;
-    --nav-pill: #deedff;
     order: 1;
     flex-direction: row;
     gap: 0;
@@ -620,12 +620,12 @@ button.row-button {
     background: var(--paper);
   }
 
-  :root[data-theme="dark"] .frame > nav {
+  :root[data-theme="dark"] .frame {
     --nav-active: #80baff;
     --nav-pill: #1c2c40;
   }
 
-  :root[data-theme="eink"] .frame > nav {
+  :root[data-theme="eink"] .frame {
     --nav-active: var(--paper);
     --nav-pill: var(--ink);
   }

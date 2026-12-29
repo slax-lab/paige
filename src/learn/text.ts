@@ -76,6 +76,19 @@ const zh = {
 
   // The learning page
   title: "学习",
+  feed: "学习动态",
+  paige: "小舒",
+  me: "我",
+  chat: "聊聊",
+  resume: "接着聊",
+  backFeed: "返回学习页",
+  like: "点赞",
+  dislike: "反对",
+  messageActions: "消息操作",
+  quoteAnswer: "引用回复",
+  newTopic: "和小舒聊个新话题……",
+  removeTopic: "删除话题和全部回复",
+  sentTopic: "只发送这个话题的原文、近期回复、引用和你的消息。",
   askPaige: "和小舒聊聊……",
   conversation: "你和小舒的对话",
   dailyNone: "小舒每天会在这里给你写几句话。",
@@ -147,6 +160,7 @@ const zh = {
   tryAgain: "再试一次",
 
   errors: {
+    hasReplies: "请在学习页删除话题和全部回复。",
     noSource: "还没有选择 AI。",
     notComputer: "只有电脑可以选择 AI。",
     noComputer: "连不上你的电脑，没有换成。",
@@ -257,6 +271,19 @@ const en: typeof zh = {
   finished: (right, all) => `Done. ${right} of ${all} correct.`,
 
   title: "Learn",
+  feed: "Learning feed",
+  paige: "Paige",
+  me: "Me",
+  chat: "Chat",
+  resume: "Continue",
+  backFeed: "Back to Learn",
+  like: "Like",
+  dislike: "Disagree",
+  messageActions: "Message actions",
+  quoteAnswer: "Quote reply",
+  newTopic: "Start a topic with Paige…",
+  removeTopic: "Delete topic and all replies",
+  sentTopic: "Only this topic, recent replies, your quote and your message go to the model.",
   askPaige: "Talk with Paige…",
   conversation: "Your conversation with Paige",
   dailyNone: "Paige writes you a few lines here each day.",
@@ -326,6 +353,7 @@ const en: typeof zh = {
   tryAgain: "Try again",
 
   errors: {
+    hasReplies: "Delete the topic and its replies from Learn.",
     noSource: "No AI is chosen yet.",
     notComputer: "Only a computer can choose an AI.",
     noComputer: "Your computer is not reachable, so nothing changed.",

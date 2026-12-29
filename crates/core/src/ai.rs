@@ -22,7 +22,7 @@ mod source;
 #[cfg(test)]
 mod source_tests;
 
-pub use questions::{KIND as QUESTION, recover, watch};
+pub use questions::{KIND as QUESTION, after_merge, recover, watch};
 pub use source::{
     AiSource, Offer, answer_in_background, answer_locally, can_search, offer, search_locally, select_offered,
 };
@@ -73,6 +73,10 @@ struct Ask {
     book_id: String,
     place: Option<Place>,
     here: Option<prompt::Point>,
+    topic_id: Option<String>,
+    quote_id: Option<String>,
+    #[serde(default)]
+    reaction: bool,
     question: String,
 }
 
@@ -85,6 +89,14 @@ struct StartDaily {
 #[derive(Deserialize)]
 struct SetDaily {
     on: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteQuestion {
+    id: String,
+    #[serde(default)]
+    with_replies: bool,
 }
 
 #[derive(Deserialize)]
@@ -121,19 +133,14 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             reply(serde_json::json!({ "name": name? }))
         }
         "route" => reply(questions::route(app).await?),
-        "ask" => {
-            let Ask {
-                book_id,
-                place,
-                here,
-                question,
-            } = args(value)?;
-            reply(questions::ask(app, book_id, place, here, &question)?)
-        }
+        "ask" => reply(questions::ask(app, args(value)?)?),
         "stop" => reply(questions::stop(app, &args::<Id>(value)?.id)?),
         "retry" => reply(questions::retry(app, &args::<Id>(value)?.id)?),
         "questions" => reply(questions::list(app, args::<List>(value)?.book_id.as_deref())?),
-        "deleteQuestion" => reply(questions::delete(app, &args::<Id>(value)?.id)?),
+        "deleteQuestion" => {
+            let DeleteQuestion { id, with_replies } = args(value)?;
+            reply(questions::delete(app, &id, with_replies)?)
+        }
         "daily" => reply(daily::state(app)?),
         "startDaily" => {
             let StartDaily { date, language } = args(value)?;

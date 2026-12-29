@@ -67,10 +67,10 @@ export const texts = {
     plugins: "插件",
     plugin: {
       none: "没有适合这本书的插件。",
-      note: "插件只在这本书里打开，不影响其他书。打开时不会发送内容。",
+      note: "只用于这本书",
       more: "在电脑的“设置 → 插件”里可以安装更多插件。",
       translation: "把整本英文书译成中文，逐段对照。",
-      open: (name: string) => `打开“${name}”`,
+      brief: "从这一页开始，处理全书。正文会分段发给 AI，会用掉较多额度。笔记和问答不会发送。",
       start: "开始",
       goOn: "继续",
       restart: "重新开始",
@@ -214,10 +214,11 @@ export const texts = {
     plugins: "Plugins",
     plugin: {
       none: "No plugin fits this book.",
-      note: "A plugin is on only in this book. To turn it on does not send anything.",
+      note: "Only for this book",
       more: "You can install more plugins on a computer, in Settings under “Plugins”.",
       translation: "Translates a whole English book into Chinese, paragraph by paragraph.",
-      open: (name: string) => `Open “${name}”`,
+      brief:
+        "It starts at this page. The text of the whole book goes to the AI in parts and uses much of your quota. Your notes and questions do not go.",
       start: "Start",
       goOn: "Continue",
       restart: "Start again",

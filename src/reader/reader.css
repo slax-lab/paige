@@ -1206,7 +1206,7 @@
   }
 
   .reader-panel[data-small],
-  .reader[data-panel="layout"] .reader-panel {
+  .reader:is([data-panel="layout"], [data-panel="plugins"]) .reader-panel {
     height: auto;
     max-height: 78%;
   }
@@ -1574,13 +1574,60 @@
   display: grid;
 }
 
-.reader-plugins input {
-  width: 22px;
-  min-height: 22px;
-  height: 22px;
-  accent-color: var(--moss);
+.reader-plugins li:last-child {
+  border-bottom: 0;
 }
 
+.reader-plugins input {
+  appearance: none;
+  position: relative;
+  width: 46px;
+  min-height: 28px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--muted);
+  border-radius: 14px;
+  background: none;
+  cursor: pointer;
+  transition: background var(--motion);
+}
+
+.reader-plugins input::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--motion);
+}
+
+.reader-plugins input:checked {
+  border-color: var(--moss);
+  background: var(--moss);
+}
+
+.reader-plugins input:checked::before {
+  background: var(--on-moss);
+  transform: translateX(18px);
+}
+
+/* The work starts below the name, not below the icon. */
+.reader-plugin-work {
+  display: grid;
+  gap: var(--gap-2);
+  margin-inline-start: calc(22px + var(--gap-3));
+}
+
+.reader-panel h2 > .small {
+  margin-inline-start: var(--gap-2);
+  font-weight: 400;
+}
+
+.reader-plugin-work progress,
 .reader-plugin progress {
   width: 100%;
   height: 6px;
@@ -1709,4 +1756,9 @@
 /* Above the bar of the reader, so its buttons stay free. */
 .devices-notice.reader-ready {
   bottom: calc(2 * var(--touch) + var(--gap-6) + env(safe-area-inset-bottom));
+}
+
+/* The notice would cover the buttons of an open panel, so it comes after the panel closes. */
+:root:has(.reader[data-panel]) .reader-ready {
+  display: none;
 }

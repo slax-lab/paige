@@ -66,6 +66,13 @@ export function useWorker(by: By, work: string): string {
   return data.computer ? by.noneHere : by.none;
 }
 
+/** For a panel that says that the book is ready, so no notice follows. */
+export function useSeen(bookId: string, status: TranslationState["status"]) {
+  useEffect(() => {
+    if (status === "done" && document.visibilityState === "visible") call("translation.seen", { bookId }).catch(reportError);
+  }, [status, bookId]);
+}
+
 export function TranslationPanel(props: {
   bookId: string;
   state: TranslationState;
@@ -78,10 +85,7 @@ export function TranslationPanel(props: {
   const [error, setError] = useState<string>();
   const by = useWorker(text.by, "translationWork");
   const { status, done, total, hasText, computer = "" } = state;
-  // The panel already says that the book is ready, so no notice follows.
-  useEffect(() => {
-    if (status === "done" && document.visibilityState === "visible") call("translation.seen", { bookId }).catch(reportError);
-  }, [status, bookId]);
+  useSeen(bookId, status);
   const messageOf = (code: string) => errors[code] ?? unknownError;
 
   const run = (action: Promise<null>) =>
