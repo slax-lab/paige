@@ -132,3 +132,36 @@ test("the user disconnects this device", async ({ page, device }) => {
   await eventually(async () => (await computer.call<unknown[]>("devices.list")).length).toBe(1);
   expect(await phone.call<Book[]>("library.list")).toHaveLength(1);
 });
+
+test("a computer takes a backup relay, and a phone does not show the setting", async ({ page, context, device }) => {
+  const { computer, phone } = await pair(device);
+  await page.goto(computer.url);
+  await openDevices(page);
+  const setting = page.getByRole("button", { name: /^备用中转/ });
+  await expect(setting).toContainText("关闭");
+  await setting.click();
+  const dialog = page.getByRole("dialog");
+  const address = page.getByLabel("中转地址");
+  await address.fill("https://relay.example");
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("以 relay:// 开头");
+  // Nothing listens at this port.
+  const relay = "relay://127.0.0.1:1/?id=JX2PRJM-RT4BORE-4AC7WH7-RLS7EGA-PEBLCYB-OKX465T-DJYBMZL-XRNLKQ6";
+  await address.fill(relay);
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(setting).toContainText("连接不上");
+  // The usual connection still works.
+  await expect(row(page, "Test phone")).toContainText("在线");
+
+  const phonePage = await context.newPage();
+  await phonePage.goto(phone.url);
+  await openDevices(phonePage);
+  await expect(row(phonePage, "Test computer")).toBeVisible();
+  await expect(phonePage.getByRole("button", { name: "备用中转" })).toHaveCount(0);
+
+  await setting.click();
+  await expect(address).toHaveValue(relay);
+  await dialog.getByRole("button", { name: "关闭备用中转" }).click();
+  await expect(setting).toContainText("关闭");
+});

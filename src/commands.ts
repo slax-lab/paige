@@ -626,6 +626,10 @@ export interface Commands {
   "devices.join": { args: { code: string }; result: { name: string } };
   /** With the ID of this device, this device leaves the others. */
   "devices.remove": { args: { deviceId: string }; result: null };
+  /** The relay of Syncthing where this computer waits when the usual ways fail. */
+  "devices.relay": { args: None; result: RelayState };
+  /** `null` turns it off. Fails with `badRelay`, on a phone with `notComputer`, and without other devices with `noDevices`. */
+  "devices.setRelay": { args: { address: string | null }; result: RelayState };
 
   "sync.state": { args: None; result: SyncState };
   "sync.now": { args: None; result: SyncState };
@@ -648,6 +652,11 @@ export interface Commands {
   "shell.update": { args: None; result: UpdateState };
   /** Installs the new version and starts the app again. Fails with `noUpdate` if there is none. */
   "shell.installUpdate": { args: None; result: UpdateState };
+}
+
+export interface RelayState {
+  address?: string;
+  status: "off" | "connecting" | "ready" | "failed";
 }
 
 export interface Events {

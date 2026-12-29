@@ -5,6 +5,7 @@
 //! `removedDevice` record with the same ID removes it for ever: a device that comes back uses a new key. So the order in
 //! which the devices hear about a change does not matter.
 
+mod backup;
 mod pairing;
 mod saved;
 #[cfg(test)]
@@ -24,6 +25,7 @@ use tokio::task::JoinHandle;
 
 use crate::app::{args, reply, unknown};
 use crate::{App, Error, Result, Store, sync};
+pub(crate) use backup::{address as backup_address, transport as backup_transport};
 pub(crate) use saved::DIRECTORY;
 pub(crate) use saved::lock;
 use saved::{DATABASE, Saved};
@@ -80,6 +82,7 @@ pub struct Session {
     pub devices: watch::Sender<Vec<DeviceInfo>>,
     pub engine: Mutex<Option<Arc<sync::Engine>>>,
     work: Mutex<Option<JoinHandle<()>>>,
+    pub relay: backup::Waiting,
 }
 
 /// The content of a `device` record. Its ID is the public key.
@@ -160,6 +163,15 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             // The user wants to know who is online.
             app.devices().rest.stay(sync::rest::LONG);
             return reply(list(&app)?);
+        }
+        "relay" => {
+            resume(&app).await?;
+            return reply(backup::state(&app)?);
+        }
+        "setRelay" => {
+            let backup::Choice { address } = args(value)?;
+            resume(&app).await?;
+            return reply(backup::set(&app, address.as_deref())?);
         }
         "showCode" => return reply(pairing::show(&app).await?),
         "waitForDevice" => return reply(pairing::wait_for_device(&app).await?),
@@ -313,6 +325,7 @@ fn connect(app: &App, key: SecretKey) -> Result<Arc<Session>> {
         key,
         engine: Mutex::default(),
         work: Mutex::default(),
+        relay: backup::Waiting::default(),
     });
     let worker = session.clone();
     *lock(&session.work) = Some(tokio::spawn(async move { sync::run(&worker).await }));
@@ -359,7 +372,7 @@ pub(crate) fn is_about_devices(kinds: &Value) -> bool {
     let kinds = kinds.as_array().into_iter().flatten();
     kinds
         .filter_map(Value::as_str)
-        .any(|kind| matches!(kind, DEVICE | REMOVED))
+        .any(|kind| matches!(kind, DEVICE | REMOVED | backup::RELAY))
 }
 
 /// Reads the group again after a change of the records.
@@ -418,7 +431,7 @@ async fn disconnect(app: &App, wait: bool) {
 async fn forget(app: &App, removed: bool) -> Result<()> {
     disconnect(app, false).await;
     // The records go without a trace. As deleted records, they would later remove the devices of the next group.
-    app.store()?.erase(&[DEVICE, REMOVED], sync::LOCAL)?;
+    app.store()?.erase(&[DEVICE, REMOVED, backup::RELAY], sync::LOCAL)?;
     app.update_state(|state| {
         if let AppState::Open { removed: old, .. } = state {
             *old = removed;

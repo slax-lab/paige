@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { BookProgress, Device, SyncState } from "../commands";
+import type { BookProgress, Device, RelayState, SyncState } from "../commands";
 import { Dialog } from "../ui/Dialog";
 import { Mark } from "../ui/Mark";
 import { useLanguage, useText } from "../ui/text";
@@ -63,6 +63,7 @@ export function DeviceSettings({ from, removed }: { from: Devices; removed: bool
   return (
     <>
       {devices && devices.length > 1 && <Sync state={sync} onChange={setSync} />}
+      {devices && devices.length > 1 && devices.some((device) => device.current && device.computer) && <Relay />}
       <DeviceList devices={devices} error={error} removed={removed} onChange={load} />
     </>
   );
@@ -148,6 +149,82 @@ function Sync({ state, onChange }: { state?: SyncState; onChange: (state: SyncSt
       <ErrorText>{error}</ErrorText>
       <p className="rows-note">{text.syncNote}</p>
     </div>
+  );
+}
+
+/** The relay for the time when the devices do not find each other in the usual ways. */
+function Relay() {
+  const text = useText(texts);
+  const [state, setState] = useState<RelayState>();
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const load = () => void call("devices.relay").then(setState, () => {});
+    load();
+    return on("devices.changed", load);
+  }, []);
+  if (!state) return null;
+  return (
+    <div className="rows">
+      <button type="button" className="row" onClick={() => setOpen(true)}>
+        <span className="row-text">
+          <span>{text.relay}</span>
+          <span className="small muted">{text.relayStates[state.status]}</span>
+        </span>
+        <span className="row-next">
+          <Mark name="next" size={16} />
+        </span>
+      </button>
+      {open && <RelayDialog state={state} onChange={setState} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+function RelayDialog({ state, onChange, onClose }: { state: RelayState; onChange: (state: RelayState) => void; onClose: () => void }) {
+  const text = useText(texts);
+  const [address, setAddress] = useState(state.address ?? "");
+  const { busy, error, run } = useAction();
+  const save = (value: string | null) =>
+    run(async () => {
+      onChange(await call("devices.setRelay", { address: value }));
+      onClose();
+    });
+  return (
+    <Dialog title={text.relay} onClose={onClose}>
+      <p>{text.relayText}</p>
+      <p className="small muted">{text.relayWarning}</p>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          save(address);
+        }}
+      >
+        <label className="devices-field">
+          {text.relayAddress}
+          <input
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="relay://"
+            autoCapitalize="none"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <ErrorText>{error}</ErrorText>
+        <div className="devices-actions">
+          <button type="button" onClick={onClose}>
+            {text.cancel}
+          </button>
+          {state.address && (
+            <button type="button" className="danger" disabled={busy} onClick={() => save(null)}>
+              {text.relayOff}
+            </button>
+          )}
+          <button type="submit" disabled={busy || !address.trim()}>
+            {busy ? text.wait : text.relaySave}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

@@ -198,7 +198,7 @@ pub fn hide(app: &App) {
 async fn wait(app: &App, code: String, step: u64) -> Result<String> {
     let keys = slow_keys(code, step).await?;
     let local = app.stand_ins().network.clone();
-    let endpoint = network::open(keys.key.clone(), ALPN, local.as_deref()).await?;
+    let endpoint = network::open(keys.key.clone(), ALPN, local.as_deref(), None).await?;
     let mut calls = JoinSet::new();
     let name = loop {
         tokio::select! {
@@ -339,7 +339,7 @@ async fn meet(app: &App, code: &str) -> Result<DeviceInfo> {
     };
     let local = app.stand_ins().network.clone();
     // This key only makes the connection. The name and the real key go to a device that knows the code.
-    let endpoint = network::open(SecretKey::generate(), ALPN, local.as_deref()).await?;
+    let endpoint = network::open(SecretKey::generate(), ALPN, local.as_deref(), None).await?;
     let result = async {
         let (connection, proof) = find(&endpoint, code, local).await?;
         let (mut send, mut receive) = connection.open_bi().await.map_err(protocol::gone)?;
@@ -372,7 +372,7 @@ async fn find(endpoint: &Endpoint, code: &str, local: Option<PathBuf>) -> Result
             let keys = slow_keys(code, step).await?;
             loop {
                 // The key comes from the code, so a device that answers with this key knows the code.
-                match network::connect(&endpoint, keys.key.public(), ALPN, local.as_deref()).await {
+                match network::connect(&endpoint, keys.key.public(), ALPN, local.as_deref(), None).await {
                     Ok(connection) => return Ok((connection, keys.proof)),
                     Err(_) => sleep(Duration::from_secs(1)).await,
                 }
