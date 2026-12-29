@@ -52,6 +52,14 @@ const zh = {
   syncNow: "现在同步",
   justNow: "刚刚",
 
+  relay: "备用中转",
+  relayStates: { off: "关闭", connecting: "正在连接…", ready: "可以使用", failed: "连接不上，小舒会自动再试" },
+  relayText: "平时的连接方式都不通时，其他设备可以通过一台 Syncthing 中转服务器找到这台电脑。只需要在电脑上设置，其他设备会自动知道。",
+  relayWarning: "中转服务器看不到书和笔记的内容，但能看到设备的网络地址、连接时间和数据量。请使用你自己的服务器，或你得到允许使用的服务器。",
+  relayAddress: "中转地址",
+  relaySave: "保存",
+  relayOff: "关闭备用中转",
+
   computer: "电脑",
   phone: "手机或平板",
   thisDevice: "这台设备",
@@ -73,6 +81,7 @@ const zh = {
     keyStore: "系统的钥匙串没有打开。请解锁后再试。",
     storage: "这台设备不能保存数据。请检查剩余空间。",
     notFound: "这台设备已经不在列表里。",
+    badRelay: "这不是 Syncthing 中转服务器的地址。请复制服务器显示的完整地址，以 relay:// 开头，包含 id。",
     clockAhead: "有一台设备的时间不对。请在系统设置里打开自动设置时间。",
     deviceVersion: "有一台设备上的小舒版本不同。请把所有设备更新到最新版。",
     badBook: "有一本书的文件没有完整传过来。小舒会再试。",
@@ -138,6 +147,16 @@ const en: DeviceText = {
   syncNow: "Sync now",
   justNow: "just now",
 
+  relay: "Backup relay",
+  relayStates: { off: "Off", connecting: "Connecting…", ready: "Ready", failed: "Not reachable. Paige tries again by itself" },
+  relayText:
+    "When the usual ways to connect fail, your other devices can find this computer through a relay server of Syncthing. Set it only on the computer. The other devices get it by themselves.",
+  relayWarning:
+    "The relay cannot read your books or notes. It sees the network addresses of your devices, the time and the amount of data. Use your own server, or one that you are allowed to use.",
+  relayAddress: "Address of the relay",
+  relaySave: "Save",
+  relayOff: "Turn off the backup relay",
+
   computer: "Computer",
   phone: "Phone or tablet",
   thisDevice: "This device",
@@ -160,6 +179,7 @@ const en: DeviceText = {
     keyStore: "The key store of the system is locked. Unlock it and try again.",
     storage: "This device cannot save data. Check the free space.",
     notFound: "This device is no longer in the list.",
+    badRelay: "This is not the address of a Syncthing relay. Copy the full address that the server shows. It starts with relay:// and has an id.",
     clockAhead: "The clock of one device is wrong. Set the time automatically in its system settings.",
     deviceVersion: "One device has another version of Paige. Update Paige on all devices.",
     badBook: "The file of one book did not arrive completely. Paige tries again.",

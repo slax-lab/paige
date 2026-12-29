@@ -6,6 +6,7 @@ mod books;
 pub mod network;
 pub mod protocol;
 pub mod rest;
+pub mod syncthing;
 #[cfg(test)]
 mod tests;
 
@@ -339,6 +340,7 @@ pub async fn run(session: &Arc<Session>) {
             tokio::select! {
                 _ = async { tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers()) } => {}
                 () = rest.until_rest() => {}
+                () = session.relay.changed() => {}
             }
             // The interface gets no event. It would ask for the state again, and that opens the network.
             *lock(&session.engine) = None;
@@ -352,10 +354,11 @@ pub async fn run(session: &Arc<Session>) {
     tokio::join!(writes, work);
 }
 
-async fn open(session: &Session) -> Arc<Engine> {
+async fn open(session: &Arc<Session>) -> Arc<Engine> {
     let local = session.app.stand_ins().network.clone();
     let endpoint = loop {
-        match network::open(session.key.clone(), protocol::ALPN, local.as_deref()).await {
+        let backup = devices::backup_transport(session);
+        match network::open(session.key.clone(), protocol::ALPN, local.as_deref(), backup).await {
             Ok(endpoint) => break endpoint,
             Err(error) => {
                 session.app.log().failure("sync network", &error);
@@ -585,7 +588,8 @@ impl Engine {
         if let Some(connection) = peer.live() {
             return Ok(connection);
         }
-        match network::connect(&self.endpoint, peer.key, protocol::ALPN, self.local.as_deref()).await {
+        let backup = devices::backup_address(&self.app, &peer.info.id);
+        match network::connect(&self.endpoint, peer.key, protocol::ALPN, self.local.as_deref(), backup).await {
             Ok(connection) => {
                 self.adopt(peer, connection.clone())?;
                 *failed_at = None;
@@ -877,6 +881,7 @@ impl Engine {
         // A closed connection can have no path any more.
         let way = match connection.paths().iter().find(|path| path.is_selected()) {
             Some(path) if path.is_relay() => "relay",
+            Some(path) if path.remote_addr().is_custom() => "backup relay",
             Some(_) => "direct",
             None => "unknown path",
         };

@@ -72,6 +72,8 @@ GitHub Actions 不打 macOS 和 iOS 的包，因为 GitHub 经常没有空闲的
 
    终端提示运行 `sudo loginctl enable-linger "$USER"` 时，运行它。否则服务只在用户登录后启动。
 
+需要备用中转时，运行 `paige-host relay <地址>`，关闭时运行 `paige-host relay off`。
+
 用 `paige-host status` 查看状态，用 `paige-host help` 查看全部命令。
 
 更新时，先下载新版本，再运行第 1 步的解压命令和 `paige-host install`。它不会自动更新。各设备的版本不同时，同步可能停止。
