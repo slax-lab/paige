@@ -98,7 +98,7 @@ test("the user selects text in the book and asks about it", async ({ page, devic
   const panel = page.locator(".learn-ask");
   await expect(panel.locator("form")).toContainText("蜗牛缩进壳里");
   await expect(panel.locator("form")).not.toContainText("关于整本书");
-  await expect(panel.getByRole("button", { name: "AI Claude" })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "模型 Claude · 默认模型" })).toBeVisible();
   await expect(panel).not.toContainText("问题发给");
   await expect(panel.getByLabel("想问什么")).toBeFocused();
   await panel.getByLabel("想问什么").fill("它怕风吗？");

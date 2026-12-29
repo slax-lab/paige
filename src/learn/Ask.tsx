@@ -94,7 +94,6 @@ export function Composer(props: {
   const text = useText(texts);
   const { bookId, place, answering } = props;
   const draftKey = props.topicId ? `topic/${props.topicId}` : (bookId ?? "");
-  const [showModels, setShowModels] = useState(false);
   const [draft, setDraft] = useState(drafts.get(draftKey) ?? "");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -221,19 +220,7 @@ export function Composer(props: {
         />
         {voice.status}
         <div className="learn-composer-row">
-          {!voice.active && !bookId && (own || route?.route.name) && (
-            <button
-              type="button"
-              className="plain learn-icon"
-              title={text.chooseAi}
-              aria-label={text.chooseAi}
-              aria-expanded={showModels}
-              onClick={() => setShowModels(!showModels)}
-            >
-              <Mark name="controls" size={20} />
-            </button>
-          )}
-          <span className="learn-choices" title={sent} hidden={voice.active || (!bookId && !showModels)}>
+          <span className="learn-choices" title={sent} hidden={voice.active}>
             {route && own ? (
               <OwnMenus sources={route.sources} onChange={reloadRoute} />
             ) : (

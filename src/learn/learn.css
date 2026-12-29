@@ -174,11 +174,11 @@ form.learn-form {
 .learn-composer-row {
   position: relative;
   display: flex;
-  align-items: flex-end;
-  gap: 2px;
+  align-items: flex-start;
+  gap: var(--gap-1);
 }
 
-/* The menus use more lines when the space is small. The button stays at the right of the last line. */
+/* The menus take the free space, so the microphone and the send button stay at the right on the same line. */
 .learn-choices {
   display: flex;
   flex: 1;
@@ -192,9 +192,73 @@ form.learn-form {
   flex-basis: 100%;
 }
 
-.learn-model {
-  padding: 2px 5px;
-  overflow-wrap: anywhere;
+.learn-choices[hidden] {
+  display: none;
+}
+
+/* The model and the level are one pill. A long name of a model gets shorter, and the level stays complete. */
+.learn-pill {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 99px;
+  background: var(--sunken);
+}
+
+:root[data-theme="eink"] .learn-pill {
+  border: 1px solid var(--ink);
+}
+
+.learn-pill .menu-button {
+  min-height: 34px;
+  padding-inline: 12px;
+  font-size: var(--text-small);
+}
+
+.learn-pill .menu:first-child .menu-button {
+  color: var(--ink);
+}
+
+.learn-pill .menu-button:is(:hover, [aria-expanded="true"]) {
+  background: var(--moss-soft);
+}
+
+.learn-pill .menu + .menu {
+  flex: none;
+}
+
+.learn-pill .menu:not(:last-child) .menu-button {
+  padding-right: 6px;
+}
+
+.learn-pill .menu + .menu .menu-button {
+  padding-left: 6px;
+}
+
+/* One arrow is enough for the pill. */
+.learn-pill .menu:not(:last-child) .menu-button svg {
+  display: none;
+}
+
+/* The list also has the AIs at its end. */
+.learn-pill .menu-list {
+  max-height: min(440px, 60vh);
+}
+
+/* A draft during an answer brings a third button. On a narrow phone, the name of the model needs the space of the level. */
+@media (max-width: 400px) {
+  .learn-composer-row:has(> .learn-send:nth-of-type(3)) .menu + .menu {
+    display: none;
+  }
+}
+
+.learn-pill .menu + .menu::before {
+  content: "";
+  align-self: center;
+  width: 1px;
+  height: 14px;
+  background: var(--line);
 }
 
 .learn-send {
@@ -733,18 +797,13 @@ form.learn-form {
 }
 
 .learn .learn-composer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--gap-1);
-  padding: var(--gap-1) var(--gap-1) var(--gap-1) var(--gap-4);
+  padding: 14px var(--gap-2) var(--gap-2);
   border-radius: 24px;
   box-shadow: none;
 }
 
 .learn .learn-composer-quote {
-  grid-column: 1 / -1;
-  margin: var(--gap-2) var(--gap-2) 0 0;
+  margin: 0 0 0 var(--gap-2);
   padding-right: var(--touch);
   border-left: 2px solid var(--moss);
   border-radius: 0;
@@ -772,25 +831,17 @@ form.learn-form {
 .learn .learn-composer textarea {
   min-height: 24px;
   max-height: min(186px, 25dvh);
-  padding: 0;
+  padding: 0 var(--gap-2);
   font-size: 16px;
   line-height: 1.5;
 }
 
-.learn .learn-composer-row {
-  align-items: center;
-}
-
-.learn .learn-choices[hidden] {
-  display: none;
-}
-
-.learn .learn-composer:has(.learn-choices:not([hidden])) .learn-composer-row {
-  grid-column: 1 / -1;
-}
-
 .learn .learn-send {
   width: var(--touch);
+  min-height: var(--touch);
+}
+
+.learn .learn-pill .menu-button {
   min-height: var(--touch);
 }
 
@@ -1083,6 +1134,10 @@ form.learn-form {
     min-height: var(--touch);
   }
 
+  .learn-pill .menu-button {
+    min-height: var(--touch);
+  }
+
   /* The sign stays small, but a finger can hit it. */
   .learn-composer-quote > button::after {
     content: "";
@@ -1142,15 +1197,8 @@ form.learn-form {
   color: var(--on-moss);
 }
 
-.learn-composer:has(.learn-voice-controls) .learn-choices[hidden],
 .learn-composer:has(.learn-voice-controls):not(:has(.learn-voice-note)) textarea:placeholder-shown:not(:focus) {
   display: none;
-}
-
-.learn-composer:has(.learn-voice-controls) > :is(textarea, .learn-composer-row),
-.learn-voice-note,
-.learn-voice-preview {
-  grid-column: 1 / -1;
 }
 
 .learn-voice-note,
@@ -1166,14 +1214,6 @@ form.learn-form {
   user-select: text;
   white-space: pre-wrap;
   color: var(--moss);
-}
-
-.learn .learn-composer:has(.learn-voice-controls) {
-  padding-left: var(--gap-1);
-}
-
-.learn .learn-composer:has(.learn-voice-controls) > :is(textarea, .learn-voice-preview, .learn-voice-note) {
-  padding: var(--gap-2) var(--gap-3) 0;
 }
 
 .learn-voice-controls,

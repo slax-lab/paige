@@ -116,7 +116,6 @@ test("no line repeats the AI that the menu shows", async () => {
   replies["ai.sources"] = { computer: true, claude: true, recent: [], selected: { type: "claude" } };
   for (const bookId of ["b", undefined]) {
     const { container } = render(<Composer bookId={bookId} onAsked={async () => {}} />);
-    if (!bookId) fireEvent.click(await screen.findByRole("button", { name: "选择 AI" }));
     await screen.findByRole("button", { name: /Claude/ });
     expect(container.textContent).not.toContain("问题发给");
     expect(container.querySelector(".learn-form > p.small")).toBeNull();
@@ -214,11 +213,11 @@ test("a computer chooses the AI, the model and the level", async () => {
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
   await pick("思考强度 Medium", /^XHigh/);
   await menu("思考强度 XHigh");
-  await pick("AI Claude", /^ChatGPT/);
+  await pick("模型 Opus 5.5", /^ChatGPT/);
   await menu("模型 GPT-A");
   await menu("思考强度 Medium");
   // The model of each AI comes back.
-  await pick("AI ChatGPT", /^Claude/);
+  await pick("模型 GPT-A", /^Claude/);
   await menu("模型 Opus 5.5");
   // This model has no levels.
   await pick("模型 Opus 5.5", /^Haiku 4.5/);
@@ -287,9 +286,9 @@ test("a choice that is not saved goes back and tells the problem", async () => {
   replies["ai.sources"] = computer;
   replies["ai.select"] = { code: "storage", message: "x" };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
-  await pick("AI Claude", /^ChatGPT/);
+  await pick("模型 Opus 5.5", /^ChatGPT/);
   await screen.findByText("没有保存成功。请检查磁盘空间。");
-  await menu("AI Claude");
+  await menu("模型 Opus 5.5");
 });
 
 test("the menu keeps an API that the user used before", async () => {
@@ -297,8 +296,8 @@ test("the menu keeps an API that the user used before", async () => {
   replies["ai.models"] = models;
   replies["ai.sources"] = { ...computer, recent: [api, claude] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
-  await pick("AI Claude", /^localhost/);
-  await screen.findByText("small");
+  await pick("模型 Opus 5.5", /^localhost.*API · small/);
+  await menu("模型 small");
   expect(selections()).toEqual([api]);
 });
 
@@ -321,9 +320,9 @@ test("a phone shows and changes the model of the computer", async () => {
   expect(calls).toContainEqual(["ai.selectRemote", { source: { type: "claude", model: "opus", effort: "low" } }]);
   expect(selections()).toEqual([]);
   replies["ai.selectRemote"] = { code: "noComputer", message: "x" };
-  await pick("AI Claude", /^ChatGPT/);
+  await pick("模型 Opus 5.5", /^ChatGPT/);
   await screen.findByText("连不上你的电脑，没有换成。");
-  await menu("AI Claude");
+  await menu("模型 Opus 5.5");
 });
 
 test("a phone has no menus for a computer with an older app", async () => {
@@ -341,9 +340,9 @@ test("a phone with its own key has the menu of its services, and no line about a
   replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
   replies["ai.sources"] = { computer: false, selected: deepseek, recent: [kimi, deepseek], keys: [] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
-  await menu("AI DeepSeek");
+  await menu("模型 deepseek-flash");
   expect(screen.queryByText(/电脑/)).toBeNull();
   // Both services have the same type.
-  await pick("AI DeepSeek", /^Kimi/);
+  await pick("模型 deepseek-flash", /^Kimi/);
   expect(selections()).toEqual([kimi]);
 });
