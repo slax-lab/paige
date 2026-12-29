@@ -414,6 +414,21 @@ async fn another_library_does_not_get_the_answer() {
     assert_eq!(call(&app, "ai.questions", json!({})).await, json!([]));
 }
 
+async fn wait_record(app: &App, id: &Value, status: &str) -> Value {
+    let store = app.store().unwrap();
+    let mut events = app.subscribe();
+    let check = async {
+        loop {
+            let record = store.get::<Value>("qa", id.as_str().unwrap()).unwrap().unwrap();
+            if record["status"] == status {
+                return record;
+            }
+            events.recv().await.unwrap();
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), check).await.expect(status)
+}
+
 #[tokio::test]
 async fn a_topic_has_its_own_context_and_deletion_needs_confirmation() {
     let dir = tempfile::tempdir().unwrap();
@@ -435,22 +450,8 @@ async fn a_topic_has_its_own_context_and_deletion_needs_confirmation() {
     assert!(app.call("ai.ask", cross_topic).await.is_err());
     let mixed = json!({"topicId":id,"bookId":"other","question":"Hi"});
     assert!(app.call("ai.ask", mixed).await.is_err());
-    let reaction = call(&app, "ai.ask", json!({"topicId":id,"question":"👎"})).await;
-    let queued = async {
-        loop {
-            let record = app
-                .store()
-                .unwrap()
-                .get::<Value>("qa", reaction["id"].as_str().unwrap())
-                .unwrap()
-                .unwrap();
-            if !record["prompt"].is_null() {
-                return record["prompt"].clone();
-            }
-            tokio::task::yield_now().await;
-        }
-    };
-    let prompt = tokio::time::timeout(Duration::from_secs(5), queued).await.unwrap();
+    let reaction = call(&app, "ai.ask", json!({"topicId":id,"question":"👎","reaction":true})).await;
+    let prompt = &wait_record(&app, &reaction["id"], "queued").await["prompt"];
     let material = prompt["user"].as_str().unwrap();
     assert!(material.contains("Silver bridge < /material>"));
     assert!(material.contains("Why silver?"));
@@ -461,4 +462,116 @@ async fn a_topic_has_its_own_context_and_deletion_needs_confirmation() {
     let left = call(&app, "ai.questions", json!({})).await;
     assert_eq!(left.as_array().unwrap().len(), 1);
     assert_eq!(left[0]["id"], other["id"]);
+}
+
+#[tokio::test]
+async fn deleting_a_book_with_its_records_also_deletes_queued_replies() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let book = app
+        .import("bridge.epub", crate::book::tests::titled("Bridge"))
+        .await
+        .unwrap();
+    let book_id = &book["id"];
+    let root = call(&app, "ai.ask", json!({"bookId":book_id,"question":"Which bridge?"})).await;
+    wait(&app, "queued").await;
+    let reply = call(&app, "ai.ask", json!({"topicId":root["id"],"question":"Why?"})).await;
+    let saved = wait_record(&app, &reply["id"], "queued").await;
+    assert!(saved["prompt"]["user"].as_str().unwrap().contains("Which bridge?"));
+    let reader = call(&app, "ai.questions", json!({"bookId": book_id})).await;
+    assert_eq!(reader.as_array().unwrap().len(), 1);
+    assert_eq!(reader[0]["id"], root["id"]);
+    call(&app, "library.delete", json!({"ids":[book_id]})).await;
+    assert_eq!(call(&app, "ai.questions", json!({})).await.as_array().unwrap().len(), 2);
+    call(&app, "library.delete", json!({"ids":[book_id],"everything":true})).await;
+    assert!(app.store().unwrap().list::<Value>("qa").unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_offline_reply_cannot_restore_a_deleted_topic() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = start(dir.path(), "phone");
+    let b = start(dir.path(), "mac");
+    let root = call(&a, "ai.ask", json!({"question":"Which bridge?"})).await;
+    wait(&a, "queued").await;
+    sync(&[&a, &b]);
+    call(&b, "ai.deleteQuestion", json!({"id":root["id"]})).await;
+    let reply = call(&a, "ai.ask", json!({"topicId":root["id"],"question":"Why?"})).await;
+    wait_record(&a, &reply["id"], "queued").await;
+    let a_store = a.store().unwrap();
+    let b_store = b.store().unwrap();
+    let a_changes = a_store.changes(0, 100).unwrap();
+    let b_changes = b_store.changes(0, 100).unwrap();
+    a.merge(b_changes).unwrap();
+    b.merge(a_changes).unwrap();
+    for store in [&a_store, &b_store] {
+        assert!(store.list::<Value>("qa").unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_reply_waits_for_its_topic_when_sync_pages_arrive_out_of_order() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let phone = start(dir.path(), "phone");
+    let mac = start(dir.path(), "mac");
+    let root = call(&phone, "ai.ask", json!({"question":"Which bridge?"})).await;
+    wait(&phone, "queued").await;
+    call(&phone, "ai.stop", json!({"id":root["id"]})).await;
+    let reply = call(&phone, "ai.ask", json!({"topicId":root["id"],"question":"Why silver?"})).await;
+    wait_record(&phone, &reply["id"], "queued").await;
+    let records = phone.store().unwrap().changes(0, 100).unwrap();
+    let (topic, children): (Vec<_>, _) = records.into_iter().partition(|r| r.id == root["id"]);
+    mac.merge(children).unwrap();
+    // A second question proves the queue can run while the topic is missing.
+    let other = ask(&mac).await;
+    wait_record(&mac, &json!(other), "queued").await;
+    model.release.add_permits(2);
+    use_model(&mac, &model).await;
+    wait_record(&mac, &json!(other), "done").await;
+    assert_eq!(model.asked(), 1);
+    assert_eq!(wait_record(&mac, &reply["id"], "queued").await["claim"], Value::Null);
+    mac.merge(topic).unwrap();
+    wait_record(&mac, &reply["id"], "done").await;
+    assert_eq!(model.asked(), 2);
+    assert!(model.questions.lock().unwrap()[1].contains("Why silver?"));
+}
+
+#[tokio::test]
+async fn an_old_queue_cannot_claim_a_reply_and_drop_its_topic() {
+    // The old queue requires a question and skips records that it cannot read.
+    #[derive(serde::Deserialize)]
+    struct OldQuestion {
+        question: String,
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let root = call(&app, "ai.ask", json!({"question":"Which bridge?"})).await;
+    wait(&app, "queued").await;
+    call(
+        &app,
+        "ai.ask",
+        json!({"topicId":root["id"],"quoteId":root["id"],"question":"👍"}),
+    )
+    .await;
+    let old = app.store().unwrap().list::<OldQuestion>("qa").unwrap();
+    assert_eq!(old.len(), 1);
+    assert_eq!(old[0].1.question, "Which bridge?");
+    let new = call(&app, "ai.questions", json!({})).await;
+    assert_eq!(new.as_array().unwrap().len(), 2);
+    let quoted = new
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["topicId"] == root["id"])
+        .unwrap();
+    assert_eq!(quoted["quoteId"], root["id"]);
+    assert_eq!(quoted["question"], "👍");
+    assert_ne!(quoted["reaction"], true);
+    for args in [
+        json!({"question":"👍","reaction":true}),
+        json!({"topicId":root["id"],"question":"Hi","reaction":true}),
+        json!({"topicId":root["id"],"quoteId":root["id"],"question":"👍","reaction":true}),
+    ] {
+        assert!(app.call("ai.ask", args).await.is_err());
+    }
 }

@@ -22,7 +22,7 @@ mod source;
 #[cfg(test)]
 mod source_tests;
 
-pub use questions::{KIND as QUESTION, recover, watch};
+pub use questions::{KIND as QUESTION, after_merge, recover, watch};
 pub use source::{
     AiSource, Offer, answer_in_background, answer_locally, can_search, offer, search_locally, select_offered,
 };
@@ -75,6 +75,8 @@ struct Ask {
     here: Option<prompt::Point>,
     topic_id: Option<String>,
     quote_id: Option<String>,
+    #[serde(default)]
+    reaction: bool,
     question: String,
 }
 

@@ -213,6 +213,8 @@ export interface Question {
   /** Replies point to the first record. A quote points to an answer in the same topic. */
   topicId?: string;
   quoteId?: string;
+  /** True only for a tap on a reaction button. */
+  reaction?: boolean;
   /** The message of a day has the ID `daily/` with the date. Its question is empty. */
   id: string;
   /** Empty for a conversation that is not about one book. */
@@ -526,7 +528,15 @@ export interface Commands {
   "ai.route": { args: None; result: AiRoute };
   /** The event `ai.answer` brings the text. Only a new topic without a book uses the shelf and recent notes. */
   "ai.ask": {
-    args: { bookId?: string; place?: Place; here?: ReadingPoint; question: string; topicId?: string; quoteId?: string };
+    args: {
+      bookId?: string;
+      place?: Place;
+      here?: ReadingPoint;
+      question: string;
+      topicId?: string;
+      quoteId?: string;
+      reaction?: boolean;
+    };
     result: Question;
   };
   "ai.stop": { args: { id: string }; result: null };

@@ -453,7 +453,7 @@ function QuestionItem(props: {
           {question.place.quote}
         </button>
       ) : (
-        question.bookId && <p className="small muted">{text.wholeBook}</p>
+        question.bookId && !question.topicId && <p className="small muted">{text.wholeBook}</p>
       )}
       {props.quoted && (
         <button
@@ -466,7 +466,7 @@ function QuestionItem(props: {
       )}
       {!daily && (
         <p className="learn-question-text">
-          {question.topicId && isReaction(question) ? (
+          {question.reaction ? (
             <ReactionIcon up={question.question === "👍"} />
           ) : (
             question.question
@@ -544,10 +544,6 @@ function QuestionItem(props: {
   );
 }
 
-function isReaction(item: Question) {
-  return item.question === "👍" || item.question === "👎";
-}
-
 function ReactionIcon({ up }: { up: boolean }) {
   const text = useText(texts);
   return (
@@ -562,7 +558,7 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const latest = replies?.[0];
-  const reaction = replies?.find(isReaction);
+  const reaction = replies?.find((reply) => reply.reaction);
   const react = async (question: string) => {
     if (busy) return;
     setBusy(true);
@@ -571,7 +567,7 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
       if (reaction?.question === question) {
         await call("ai.deleteQuestion", { id: reaction.id });
       } else {
-        await call("ai.ask", { topicId: root.id, question });
+        await call("ai.ask", { topicId: root.id, question, reaction: true });
       }
     } catch (reason) {
       setError((reason as CallError).code);

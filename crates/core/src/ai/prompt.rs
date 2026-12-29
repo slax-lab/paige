@@ -307,7 +307,7 @@ pub fn discussion(app: &App, topic: &str, current: &questions::Question) -> Resu
     {
         material.push_str(&format!("Quoted answer: {}\n", part(&q.answer)));
     }
-    let rule = if matches!(current.question.as_str(), "👍" | "👎") {
+    let rule = if current.reaction {
         "The reader sent a reaction to the original message. Use the language of that message. \
          Respond to one specific detail in one or two sentences. A thumbs up can invite a new thought. \
          A thumbs down can invite a different view. Do not assume an emotion or a preference. \
