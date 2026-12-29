@@ -510,6 +510,24 @@ async fn an_offline_reply_cannot_restore_a_deleted_topic() {
 }
 
 #[tokio::test]
+async fn an_upgrade_removes_replies_to_topics_deleted_by_an_older_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let root = call(&app, "ai.ask", json!({"question":"Which bridge?"})).await;
+    wait(&app, "queued").await;
+    let reply = call(&app, "ai.ask", json!({"topicId":root["id"],"question":"Why silver?"})).await;
+    wait_record(&app, &reply["id"], "queued").await;
+    // The old app sees only the root, so it writes just one deletion record.
+    app.store().unwrap().delete("qa", root["id"].as_str().unwrap()).unwrap();
+    app.open(AppState::Closed, None);
+    open(&app, dir.path());
+    let other = call(&app, "ai.ask", json!({"question":"Where is the island?"})).await;
+    let saved = wait_record(&app, &other["id"], "queued").await;
+    assert!(!saved["prompt"]["user"].as_str().unwrap().contains("Why silver?"));
+    assert_eq!(app.store().unwrap().list::<Value>("qa").unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_reply_waits_for_its_topic_when_sync_pages_arrive_out_of_order() {
     let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
     let phone = start(dir.path(), "phone");
@@ -522,12 +540,17 @@ async fn a_reply_waits_for_its_topic_when_sync_pages_arrive_out_of_order() {
     let records = phone.store().unwrap().changes(0, 100).unwrap();
     let (topic, children): (Vec<_>, _) = records.into_iter().partition(|r| r.id == root["id"]);
     mac.merge(children).unwrap();
+    mac.open(AppState::Closed, None);
+    open(&mac, dir.path());
     // A second question proves the queue can run while the topic is missing.
-    let other = ask(&mac).await;
-    wait_record(&mac, &json!(other), "queued").await;
+    let other = call(&mac, "ai.ask", json!({"question":"Where is the island?"})).await;
+    let saved = wait_record(&mac, &other["id"], "queued").await;
+    assert!(!saved["prompt"]["user"].as_str().unwrap().contains("Why silver?"));
+    assert_eq!(call(&mac, "ai.questions", json!({})).await.as_array().unwrap().len(), 1);
+    assert!(mac.call("ai.retry", json!({"id":reply["id"]})).await.is_err());
     model.release.add_permits(2);
     use_model(&mac, &model).await;
-    wait_record(&mac, &json!(other), "done").await;
+    wait_record(&mac, &other["id"], "done").await;
     assert_eq!(model.asked(), 1);
     assert_eq!(wait_record(&mac, &reply["id"], "queued").await["claim"], Value::Null);
     mac.merge(topic).unwrap();

@@ -341,9 +341,10 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
     if daily::is_daily(id) {
         return Err(Error::new("badRequest", "the app itself writes this message again"));
     }
-    let stored: Stored = app
-        .store()?
-        .get(KIND, id)?
+    let store = app.store()?;
+    let stored = store
+        .get::<Stored>(KIND, id)?
+        .filter(|stored| has_topic(&store, stored))
         .ok_or_else(|| Error::not_found("the question"))?;
     if app.ai().running.work().get(id).is_some_and(|work| !work.queued) {
         return Ok(stored.view(app));
@@ -579,15 +580,27 @@ pub fn stop(app: &App, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// A reply can arrive before its topic. Keep it out of history, prompts and the queue until the topic arrives.
+fn available(store: &Store) -> Result<Vec<Stored>> {
+    let records = store.list::<Stored>(KIND)?;
+    let topics: HashSet<_> = records
+        .iter()
+        .filter(|(_, stored)| stored.question.topic_id.is_none())
+        .map(|(id, _)| id.clone())
+        .collect();
+    Ok(records
+        .into_iter()
+        .map(|(_, stored)| stored)
+        .filter(|stored| stored.question.topic_id.as_ref().is_none_or(|id| topics.contains(id)))
+        .collect())
+}
+
 /// The newest question comes first.
 pub fn list(app: &App, book_id: Option<&str>) -> Result<Vec<Question>> {
-    let stored = app.store()?.list::<Stored>(KIND)?;
-    let mut questions: Vec<Question> = stored
+    let mut questions: Vec<Question> = available(app.store()?.as_ref())?
         .into_iter()
-        .filter(|(_, stored)| {
-            book_id.is_none_or(|id| stored.question.book_id == id && stored.question.topic_id.is_none())
-        })
-        .map(|(_, stored)| stored.view(app))
+        .filter(|stored| book_id.is_none_or(|id| stored.question.book_id == id && stored.question.topic_id.is_none()))
+        .map(|stored| stored.view(app))
         .collect();
     questions.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
     Ok(questions)
@@ -607,35 +620,33 @@ pub fn delete(app: &App, id: &str, with_replies: bool) -> Result<()> {
     Ok(())
 }
 
-/// The other device can delete the topic while this device writes a reply, or send the reply after the deletion.
-pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
-    let store = app.store()?;
-    let mut deleted = HashSet::new();
-    for record in changed.iter().filter(|r| r.kind == KIND) {
-        let topic = if record.deleted {
-            record.id.as_str()
-        } else if let Some(id) = record.data["topicId"].as_str() {
-            id
-        } else {
-            continue;
-        };
-        // An unknown topic may arrive on a later page. Only a deletion record permits removal.
-        if store.is_known(KIND, topic)? && store.get::<serde_json::Value>(KIND, topic)?.is_none() {
-            deleted.insert(topic);
+/// Only a deletion record permits removal. An unknown topic may arrive on a later page.
+fn remove_deleted_replies(store: &Store, mut remove: impl FnMut(&str) -> Result<()>) -> Result<()> {
+    let records = store.list::<Stored>(KIND)?;
+    let ids: HashSet<_> = records.iter().map(|(id, _)| id).collect();
+    for (id, stored) in &records {
+        if let Some(topic) = &stored.question.topic_id
+            && !ids.contains(topic)
+            && store.is_known(KIND, topic)?
+            && store.get::<serde_json::Value>(KIND, topic)?.is_none()
+        {
+            remove(id)?;
         }
     }
-    if !deleted.is_empty() {
-        for (id, stored) in store.list::<Stored>(KIND)? {
-            if stored
-                .question
-                .topic_id
-                .as_deref()
-                .is_some_and(|topic| deleted.contains(topic))
-            {
-                app.ai().running.stop(&id);
-                app.delete(KIND, &id)?;
-            }
-        }
+    Ok(())
+}
+
+/// A reply and its topic deletion can arrive in either order.
+pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
+    if changed
+        .iter()
+        .any(|r| r.kind == KIND && (r.deleted || r.data["topicId"].is_string()))
+    {
+        let store = app.store()?;
+        remove_deleted_replies(&store, |id| {
+            app.ai().running.stop(id);
+            app.delete(KIND, id)
+        })?;
     }
     Ok(())
 }
@@ -685,6 +696,8 @@ pub async fn watch(app: App) {
 
 /// Ends the questions that this device worked on when the app stopped. Runs before the library can get new questions.
 pub fn recover(store: &Store, device: &str) -> Result<()> {
+    // Older versions can delete a topic without seeing its replies.
+    remove_deleted_replies(store, |id| store.delete(KIND, id))?;
     for (id, mut stored) in store.list::<Stored>(KIND)? {
         if !stored.is_mine(device) {
             continue;
@@ -724,9 +737,8 @@ fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
         matches!(stored.question.status, Status::Queued | Status::Answering)
             && stored.prompt.is_some()
             && stored.is_free()
-            && has_topic(store, stored)
     };
-    let queue = store.list::<Stored>(KIND)?.into_iter().map(|(_, stored)| stored);
+    let queue = available(store)?.into_iter();
     let Some(mut stored) = queue.filter(waiting).min_by_key(|stored| stored.question.created_at) else {
         return Ok(());
     };
