@@ -1,83 +1,81 @@
 .settings {
-  display: grid;
-  gap: var(--gap-6);
-  max-width: 640px;
+  max-width: 560px;
   margin: 0 auto;
 }
 
-.settings > section {
-  /* The hidden parts of a choice stay in the scroll area. Without this, a click can scroll the whole window. */
-  position: relative;
+.settings-menu,
+.settings-page {
   display: grid;
-  justify-items: start;
-  gap: var(--gap-3);
+  gap: var(--gap-5);
   min-width: 0;
 }
 
-.settings-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+.settings h1:focus {
+  outline: 0;
 }
 
-.settings-choice {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--gap-2);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.settings-choice label {
+button.settings-back {
   display: flex;
   align-items: center;
-  min-height: 36px;
-  padding: 0 var(--gap-4);
-  border: var(--border) solid var(--line);
+  gap: var(--gap-1);
+  margin: calc(-1 * var(--gap-3)) 0 var(--gap-1) calc(-1 * var(--gap-2));
+  padding: 0 var(--gap-3) 0 var(--gap-1);
+  color: var(--muted);
+}
+
+/* The list stays on the left, and it is quieter than the page. */
+.settings-wide {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: var(--gap-6);
+  max-width: 832px;
+}
+
+.settings-wide .settings-menu {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  gap: var(--gap-4);
+}
+
+.settings-wide .settings-menu .rows {
+  overflow: visible;
+  border: 0;
+  background: none;
+}
+
+.settings-wide .settings-menu .rows > ::before {
+  content: none;
+}
+
+.settings-wide .settings-menu .row {
+  min-height: 40px;
+  padding: var(--gap-1) var(--gap-3);
   border-radius: var(--radius);
-  background: var(--panel);
-  cursor: pointer;
 }
 
-.settings-choice input {
-  position: absolute;
-  opacity: 0;
+.settings-wide .settings-menu .row-value {
+  font-size: var(--text-small);
 }
 
-.settings-choice label:has(:checked) {
-  border-color: var(--moss);
+.settings-wide .settings-menu .row-next {
+  display: none;
+}
+
+.settings-wide .settings-menu [aria-current] {
   background: var(--moss-soft);
   color: var(--moss);
-  font-weight: 600;
 }
 
-.settings-choice label:has(:focus-visible) {
-  outline: 2px solid var(--moss);
-  outline-offset: 2px;
+.settings-wide .settings-menu [aria-current] .row-value:not(.error) {
+  color: inherit;
 }
 
-:root[data-theme="eink"] .settings-choice label:has(:checked) {
-  background: var(--ink);
-  color: var(--paper);
+:root[data-theme="eink"] .settings-wide .settings-menu [aria-current] {
+  outline: var(--border) solid var(--ink);
+  outline-offset: calc(-1 * var(--border));
 }
 
-@media (pointer: coarse) {
-  .settings-choice label {
-    min-height: var(--touch);
-  }
-}
-
-.settings-check {
-  display: flex;
-  align-items: center;
-  gap: var(--gap-2);
-  cursor: pointer;
-}
-
-.settings-list,
 .settings-licences {
   width: 100%;
   margin: 0;
@@ -85,26 +83,17 @@
   list-style: none;
 }
 
-.settings-list li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gap-2);
-  padding: var(--gap-3) 0;
-  border-bottom: var(--border) solid var(--line);
+.settings-licence-list > :not(summary) {
+  margin: 0;
+  padding: 0 var(--gap-4) var(--gap-3);
 }
 
-.settings-list li > div {
-  display: grid;
-  flex: 1 1 200px;
-  min-width: 0;
-  overflow-wrap: anywhere;
+.settings-licence-list > summary::-webkit-details-marker {
+  display: none;
 }
 
-@media (max-width: 719px) {
-  .settings-list li > div {
-    flex-basis: 100%;
-  }
+.settings-licence-list[open] > summary .row-next {
+  transform: rotate(90deg);
 }
 
 .settings-plugin {
@@ -129,15 +118,11 @@
 }
 
 .settings-app {
-  font: 600 var(--text-large) / 1.4 var(--serif);
+  font-family: var(--serif);
 }
 
 .settings summary {
   cursor: pointer;
-}
-
-.settings-licences {
-  margin-top: var(--gap-3);
 }
 
 .settings-licences summary {
@@ -169,6 +154,7 @@
 
 .settings-update {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--gap-2) var(--gap-3);
@@ -182,7 +168,7 @@
   background: var(--panel);
 }
 
-.settings-update-notice .settings-update p {
+.settings-update p {
   flex: 1 1 200px;
 }
 

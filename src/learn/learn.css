@@ -1034,42 +1034,16 @@ form.learn-form {
 
 /* ---- The AI settings ---- */
 
-.learn-ai form,
-.learn-ai fieldset {
+.learn-ai {
   display: grid;
-  gap: var(--gap-3);
-  width: 100%;
+  gap: var(--gap-5);
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 
-.learn-ai fieldset {
-  gap: 0;
+.learn-ai-test {
+  margin-top: var(--gap-3);
 }
 
-.learn-source {
-  padding: var(--gap-3) 0;
-  border-bottom: var(--border) solid var(--line);
-}
-
-.learn-source > label {
-  display: flex;
-  align-items: start;
-  gap: var(--gap-3);
-}
-
-.learn-source > label > input {
-  flex: none;
-  width: 18px;
-  min-height: 0;
-  height: 18px;
-  margin: 3px 0 0;
-  accent-color: var(--moss);
-}
-
-.learn-source > label > span,
 .learn-fields > label {
   display: grid;
   gap: var(--gap-1);
@@ -1079,17 +1053,11 @@ form.learn-form {
 .learn-fields {
   display: grid;
   gap: var(--gap-3);
-  max-width: 420px;
-  padding: var(--gap-3) 0 var(--gap-1) calc(18px + var(--gap-3));
+  padding: 0 var(--gap-4) var(--gap-4);
 }
 
 .learn-fields input {
   width: 100%;
-}
-
-.learn-ai-state {
-  justify-content: flex-start;
-  min-height: 36px;
 }
 
 @media (pointer: coarse) {

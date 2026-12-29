@@ -79,6 +79,7 @@ export const OPEN_LINK = `(() => { const link = document.createElement("a"); lin
 /** Opens the log from the settings and shares it. A synthetic click on iOS counts as a tap, because WebKit runs the script for the app. */
 export async function shareLog(app) {
   await app.click("设置", "Settings");
+  await app.click("关于", "About");
   await app.click("查看日志", "View log");
   await app.wait(`!!document.querySelector(".log-lines li")`);
   const text = await app.evaluate(`document.querySelector(".log-lines").textContent`);

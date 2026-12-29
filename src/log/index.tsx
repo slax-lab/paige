@@ -10,12 +10,12 @@ import { shareLog } from "./share";
 import { texts } from "./text";
 
 /** Opens the log. This also works when the data does not open. */
-export function LogButton() {
+export function LogButton({ className }: { className?: string }) {
   const text = useText(texts);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)}>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
         {text.open}
       </button>
       {open && <LogDialog onClose={() => setOpen(false)} />}

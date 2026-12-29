@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./device";
 import { epub, importBook } from "./epub";
+import { openSettings } from "./settings";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "日志" });
 const lines = (page: Page) => dialog(page).getByRole("list", { name: "日志内容" });
 
 async function openLog(page: Page) {
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "关于");
   await page.getByRole("button", { name: "查看日志" }).click();
   await expect(lines(page)).toBeVisible();
 }
@@ -42,7 +43,7 @@ test("a user who cannot connect a device finds the cause in the log", async ({ p
   const one = await device({ testLibrary: true });
   await expect(one.call("devices.join", { code: "0420" })).rejects.toThrow("wrongCode");
   await page.goto(one.url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "关于");
   await page.getByRole("button", { name: "查看日志" }).click();
   await dialog(page).getByLabel("只看错误").check();
   await expect(lines(page).getByRole("listitem")).toHaveCount(1);
@@ -86,7 +87,7 @@ test("the dialog tells the user when the log does not load", async ({ page, devi
   const one = await device({ testLibrary: true });
   await page.goto(one.url);
   await page.route("**/core/call/log.read", (route) => route.fulfill({ status: 400, json: { code: "storage", message: "" } }));
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "关于");
   await page.getByRole("button", { name: "查看日志" }).click();
   await expect(dialog(page).getByRole("alert")).toBeVisible();
   await page.unroute("**/core/call/log.read");

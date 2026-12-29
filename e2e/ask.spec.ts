@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AiRoute, Pack, Question } from "../src/commands";
 import { type Device, expect, test } from "./device";
+import { openSettings } from "./settings";
 
 const packs = "tests/fixtures/packs";
 
@@ -218,7 +219,7 @@ test("a question on a phone without a computer waits", async ({ page, device }) 
 test("a computer without the programs says what to install", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
   await page.goto(url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "AI");
   await expect(page.getByText("没有找到 claude 程序。")).toBeVisible();
   await expect(page.getByRole("radio", { name: /Claude 订阅/ })).toBeDisabled();
   await expect(page.getByRole("radio", { name: /不使用/ })).toBeChecked();
@@ -227,7 +228,7 @@ test("a computer without the programs says what to install", async ({ page, devi
 test("the user connects an API and tries it", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
   await page.goto(url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "AI");
   await page.getByRole("radio", { name: /其他 API/ }).click();
   await page.getByLabel("地址").fill("http://api.example/v1");
   await page.getByRole("textbox", { name: "API 密钥" }).fill("test-key");
@@ -243,7 +244,7 @@ test("the user connects an API and tries it", async ({ page, device }) => {
   await expect(page.getByText("连不上服务。请检查网络。")).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "AI");
   await expect(page.getByLabel("地址")).toHaveValue("http://127.0.0.1:9/v1");
   await expect(page.getByRole("textbox", { name: "API 密钥" })).toHaveValue("");
   await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
@@ -255,7 +256,7 @@ test("the user deletes a saved key, also after the choice of no AI", async ({ pa
   await here.call("ai.select", { source: local, key: "first-key" });
   await here.call("ai.select", { source: { type: "anthropic", model: "m" }, key: "second-key" });
   await page.goto(here.url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "AI");
   await page.getByRole("radio", { name: /不使用/ }).click();
   const keys = page.getByRole("list", { name: "已保存的密钥" }).getByRole("listitem");
   await expect(keys).toHaveCount(2);
@@ -272,10 +273,9 @@ test("the user deletes a saved key, also after the choice of no AI", async ({ pa
 test("a phone sends the user to the computer", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true, phone: true });
   await page.goto(url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "AI");
   await expect(page.getByText("手机的问题由你的电脑回答。")).toBeVisible();
-  const section = page.locator("section", { hasText: "手机的问题由你的电脑回答。" });
-  await expect(section.getByRole("radio")).toHaveCount(0);
+  await expect(page.locator(".settings-page").getByRole("radio")).toHaveCount(0);
 });
 
 test("the menu has a new model that an old claude does not know", async ({ page, device }) => {

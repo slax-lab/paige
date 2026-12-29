@@ -21,6 +21,7 @@ export async function checkDesktop({ start, books, work, out }) {
     await app.wait(`document.body.textContent.includes("early 书.epub")`);
     console.log("ok a file that starts the app");
     await app.click("设置", "Settings");
+    await app.click("后台运行", "In the background");
     await app.wait(`${KEEP_RUNNING}?.checked`);
     await app.evaluate(`(${KEEP_RUNNING}.scrollIntoView({ block: "center" }), 1)`);
     await sleep(300);

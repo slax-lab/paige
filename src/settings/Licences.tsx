@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type data from "virtual:licences";
+import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { texts } from "./text";
 
@@ -18,8 +19,13 @@ export function Licences() {
     );
   };
   return (
-    <details onToggle={(event) => event.currentTarget.open && !data && load()}>
-      <summary>{text.licences}</summary>
+    <details className="settings-licence-list" onToggle={(event) => event.currentTarget.open && !data && load()}>
+      <summary className="row">
+        <span className="row-text">{text.licences}</span>
+        <span className="row-next">
+          <Mark name="next" size={16} />
+        </span>
+      </summary>
       {failed ? (
         <p className="error" role="alert">
           {text.licencesFailed}

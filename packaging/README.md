@@ -56,7 +56,7 @@ GitHub Actions 不打 macOS 和 iOS 的包，因为 GitHub 经常没有空闲的
        mkdir -p ~/.local/bin
        tar -xzf paige-host_0.1.0_linux_x86_64.tar.gz -C ~/.local/bin paige-host
 
-2. 连接手机或另一台电脑。终端显示配对码，在另一台设备的“设置 → 连接设备”里输入它：
+2. 连接手机或另一台电脑。终端显示配对码，在另一台设备的“设置 → 设备与同步 → 连接设备”里输入它：
 
        ~/.local/bin/paige-host connect
 

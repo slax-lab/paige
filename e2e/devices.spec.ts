@@ -3,6 +3,7 @@ import type { Book } from "../src/commands";
 import type { Device } from "./device";
 import { connect, eventually, expect, pair, test } from "./devices";
 import { makeEpub } from "./library-epub";
+import { openSettings } from "./settings";
 
 async function addBook(device: Device, title: string): Promise<Book> {
   const response = await fetch(`${device.url}/core/import/book.epub`, {
@@ -14,7 +15,7 @@ async function addBook(device: Device, title: string): Promise<Book> {
 }
 
 const books = (page: Page) => page.locator(".library-book-title");
-const openSettings = (page: Page) => page.getByRole("button", { name: "设置", exact: true }).click();
+const openDevices = (page: Page) => openSettings(page, "设备与同步");
 const openConnect = (page: Page) => page.getByRole("button", { name: "连接设备" }).click();
 const row = (page: Page, name: string) => page.locator(".devices-list li", { hasText: name });
 const ownCode = (page: Page) => page.locator(".devices-own-code output");
@@ -26,16 +27,16 @@ test("a code connects two devices, and both pages show it", async ({ page, conte
   await page.goto(computer.url);
   // Nobody has to sign in.
   await expect(books(page)).toHaveText(["同步来的书"]);
-  await openSettings(page);
+  await openDevices(page);
   await expect(page.getByText("不用注册")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "同步" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "现在同步" })).toHaveCount(0);
   await openConnect(page);
   await expect(ownCode(page)).toHaveText(/^\d{4} \d{4}$/);
 
   const phone = await device({ phone: true });
   const phonePage = await context.newPage();
   await phonePage.goto(phone.url);
-  await openSettings(phonePage);
+  await openDevices(phonePage);
   await openConnect(phonePage);
   await expect(ownCode(phonePage)).toHaveText(/^\d{4} \d{4}$/);
   // The last digit is enough. The user does not need a button.
@@ -45,7 +46,7 @@ test("a code connects two devices, and both pages show it", async ({ page, conte
   for (const view of [page, phonePage]) await view.getByRole("button", { name: "完成" }).click();
   await expect(row(page, "Test phone")).toContainText("手机或平板 · 在线");
   await expect(row(phonePage, "Test computer")).toContainText("电脑 · 在线");
-  await expect(phonePage.getByText("已同步。")).toBeVisible();
+  await expect(phonePage.getByRole("status")).toHaveText("已同步");
   await phonePage.getByRole("button", { name: "书架" }).click();
   await expect(books(phonePage)).toHaveText(["同步来的书"]);
 });
@@ -53,7 +54,7 @@ test("a code connects two devices, and both pages show it", async ({ page, conte
 test("a wrong code says what to do, and a pasted text works", async ({ page, device }) => {
   const [computer, phone] = [await device(), await device({ phone: true })];
   await page.goto(phone.url);
-  await openSettings(page);
+  await openDevices(page);
   await openConnect(page);
   await expect(ownCode(page)).toHaveText(/\d/);
   const dialog = page.getByRole("dialog");
@@ -70,7 +71,7 @@ test("a wrong code says what to do, and a pasted text works", async ({ page, dev
 test("a code ends when the user closes the dialog", async ({ page, device }) => {
   const [computer, phone] = [await device(), await device({ phone: true })];
   await page.goto(computer.url);
-  await openSettings(page);
+  await openDevices(page);
   await openConnect(page);
   await expect(ownCode(page)).toHaveText(/\d/);
   const code = await ownCode(page).innerText();
@@ -81,7 +82,7 @@ test("a code ends when the user closes the dialog", async ({ page, device }) => 
 test("an ended code offers a new one", async ({ page, device }) => {
   const computer = await device();
   await page.goto(computer.url);
-  await openSettings(page);
+  await openDevices(page);
   await openConnect(page);
   await expect(ownCode(page)).toHaveText(/\d/);
   // This is also what the page gets after 5 minutes.
@@ -97,11 +98,13 @@ test("a removed device keeps its books and stops the sync", async ({ page, conte
   const titles = async () => (await phone.call<Book[]>("library.list")).map(({ title }) => title);
   await eventually(titles).toEqual(["以前的书"]);
   await page.goto(computer.url);
-  await openSettings(page);
+  await openDevices(page);
   const phonePage = await context.newPage();
   await phonePage.goto(phone.url);
-  await openSettings(phonePage);
-  await page.getByRole("button", { name: "移除“Test phone”" }).click();
+  await openDevices(phonePage);
+  await row(page, "Test phone").getByRole("button").click();
+  await page.getByRole("dialog", { name: "Test phone", exact: true }).getByRole("button", { name: "移除" }).click();
+  await expect(page.getByRole("dialog")).toContainText("移除“Test phone”？");
   await page.getByRole("dialog").getByRole("button", { name: "移除" }).click();
   await expect(phonePage.getByText("这台设备已被你的另一台设备移除。")).toBeVisible();
   await expect(page.locator(".devices-list")).toHaveCount(0);
@@ -120,7 +123,7 @@ test("the user disconnects this device", async ({ page, device }) => {
   await addBook(computer, "留下的书");
   await eventually(async () => (await phone.call<Book[]>("library.list")).length).toBe(1);
   await page.goto(phone.url);
-  await openSettings(page);
+  await openDevices(page);
   await page.getByRole("button", { name: "断开这台设备" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "断开", exact: true }).click();
   await expect(page.getByText("不用注册")).toBeVisible();

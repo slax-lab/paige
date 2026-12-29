@@ -275,7 +275,7 @@ const ROUTE_PAUSE = 1000;
  * Who answers now. One request runs at a time, because a computer that stopped answers none of them for some seconds.
  * A request can itself change the sync state, so the pause prevents a loop without a rest.
  */
-function useRoute() {
+export function useRoute() {
   const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"] }>();
   const reload = useRef(() => {});
   useEffect(() => {

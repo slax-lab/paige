@@ -9,6 +9,7 @@ import { connect, deviceId, eventually, expect, pair, test } from "./devices";
 import type { Device } from "./device";
 import { epub, importBook, sampleBook } from "./epub";
 import { select } from "./select";
+import { openSettings, settingsRow } from "./settings";
 
 // Two devices do the work here. The engine of the browser makes no difference, except in the first test.
 
@@ -151,7 +152,7 @@ test("a large book continues after the computer stopped", async ({ page, device 
   await page.goto(phone.url);
   // The phone notices the end of the computer after 10 seconds of silence.
   await expect(page.locator(".library-book-foot")).toContainText(/暂停在 \d+%/, { timeout: 15_000 });
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await openSettings(page, "设备与同步");
   await expect(page.locator(".devices-books")).toContainText("还有 1 本书要下载");
   await expect(page.locator(".devices-books")).toContainText("连接恢复后会自动继续");
   await computer.restart();
@@ -256,6 +257,8 @@ test("the panel for questions does not ask without end when the clock of the com
 
   await page.route("**/sync.state", (route) => route.fulfill({ json: { status: "failed", errorCode: "clockAhead" } }));
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "设置" }).click();
+  await expect(settingsRow(page, "设备与同步")).toContainText("同步没有完成");
+  await settingsRow(page, "设备与同步").click();
   await expect(page.getByText("有一台设备的时间不对。请在系统设置里打开自动设置时间。")).toBeVisible();
 });

@@ -10,7 +10,7 @@ const RELEASES = "https://github.com/slax-lab/paige/releases/latest";
 let later: string | null = null;
 
 /** Only the app on a computer has this. In a browser and on a phone the command is unknown. */
-function useUpdate() {
+export function useUpdate() {
   const [update, setUpdate] = useState<UpdateState>();
   useEffect(() => {
     call("shell.update").then(setUpdate, () => {});
@@ -22,7 +22,14 @@ function useUpdate() {
 /** In the settings: the new version, if there is one. */
 export function Update() {
   const update = useUpdate();
-  return update ? <Message update={update} /> : null;
+  if (!update) return null;
+  return (
+    <div className="rows">
+      <div className="row">
+        <Message update={update} />
+      </div>
+    </div>
+  );
 }
 
 /** Above the shelf and the learning page. It does not disturb a reader in a book. */
