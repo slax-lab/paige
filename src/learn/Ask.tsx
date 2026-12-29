@@ -4,6 +4,7 @@ import type { AiRoute, Commands, Events, Place, Question, ReadingPoint } from ".
 import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
+import { useVoice } from "../voice/useVoice";
 import { Markdown } from "./Markdown";
 import { OwnMenus, RemoteMenus } from "./ModelMenus";
 import { ConfirmButton, Loaded } from "./parts";
@@ -108,14 +109,6 @@ export function Composer(props: {
     }
   }, [place, props.quote?.id, bookId]);
 
-  // The field grows with the text.
-  useLayoutEffect(() => {
-    const element = field.current;
-    if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${element.scrollHeight}px`;
-  }, [draft]);
-
   const stop = (id: string) => {
     setError(undefined);
     call("ai.stop", { id }).catch((reason: CallError) => setError(reason.code));
@@ -127,9 +120,19 @@ export function Composer(props: {
     setDraft(next);
   };
 
+  const voice = useVoice(field, change, draftKey, sending);
+
+  // The field grows with the text.
+  useLayoutEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${element.scrollHeight}px`;
+  }, [draft, voice.active]);
+
   const ask = async () => {
     const question = draft.trim();
-    if (!question || sending) return;
+    if (!question || sending || voice.busy) return;
     setSending(true);
     setError(undefined);
     try {
@@ -199,6 +202,7 @@ export function Composer(props: {
             )}
           </blockquote>
         )}
+        {voice.error}
         <textarea
           ref={field}
           rows={1}
@@ -213,8 +217,9 @@ export function Composer(props: {
           onChange={(event) => change(event.target.value)}
           onKeyDown={onKeyDown}
         />
+        {voice.status}
         <div className="learn-composer-row">
-          {!bookId && (route?.sources.computer || route?.route.name) && (
+          {!voice.active && !bookId && (route?.sources.computer || route?.route.name) && (
             <button
               type="button"
               className="plain learn-icon"
@@ -226,7 +231,7 @@ export function Composer(props: {
               <Mark name="controls" size={20} />
             </button>
           )}
-          <span className="learn-choices" title={sent} hidden={!bookId && !showModels}>
+          <span className="learn-choices" title={sent} hidden={voice.active || (!bookId && !showModels)}>
             {route?.sources.computer ? (
               <OwnMenus sources={route.sources} onChange={reloadRoute} />
             ) : (
@@ -234,13 +239,14 @@ export function Composer(props: {
               route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
             )}
           </span>
-          {(!answering || draft.trim()) && (
+          {voice.controls ?? voice.button}
+          {!voice.active && (!!draft.trim() || (!answering && !voice.button)) && (
             <button
               type="submit"
               className="primary learn-send"
               aria-label={text.send}
               title={text.send}
-              disabled={!draft.trim() || sending}
+              disabled={!draft.trim() || sending || voice.busy}
             >
               <Mark name="send" size={20} />
             </button>

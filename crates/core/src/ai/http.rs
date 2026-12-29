@@ -89,7 +89,7 @@ pub async fn openai(
 }
 
 /// A redirect could send the key and the text to another server, so this client does not follow redirects.
-fn client() -> Result<reqwest::Client> {
+pub(super) fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent("Paige")
         .connect_timeout(std::time::Duration::from_secs(10))
@@ -98,7 +98,7 @@ fn client() -> Result<reqwest::Client> {
 }
 
 /// Keeps the key out of debug output.
-fn header(value: &str) -> Result<reqwest::header::HeaderValue> {
+pub(super) fn header(value: &str) -> Result<reqwest::header::HeaderValue> {
     let mut value = reqwest::header::HeaderValue::from_str(value)
         .map_err(|_| Error::new("badKey", "the API key contains characters that are not allowed"))?;
     value.set_sensitive(true);

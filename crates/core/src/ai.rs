@@ -21,6 +21,9 @@ mod questions;
 mod source;
 #[cfg(test)]
 mod source_tests;
+mod voice;
+#[cfg(test)]
+mod voice_tests;
 
 pub use questions::{KIND as QUESTION, after_merge, recover, watch};
 pub use source::{
@@ -32,6 +35,7 @@ pub use source::{
 pub struct State {
     login_path: program::LoginPath,
     running: questions::Running,
+    voice: voice::stream::Recorder,
     models: models::Cache,
 }
 
@@ -39,6 +43,7 @@ impl State {
     /// Stops all work. The next start of the app ends the questions.
     pub fn stop_all(&self) {
         self.running.stop_all();
+        self.voice.cancel(None);
     }
 }
 
@@ -112,6 +117,15 @@ struct List {
 
 pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
     match action {
+        "voice" => reply(voice::settings(app).await?),
+        "setVoice" => reply(voice::change(app, args(value)?).await?),
+        "voiceToken" => reply(voice::token(app, args(value)?).await?),
+        "startVoice" => reply(voice::stream::start(app, args(value)?).await?),
+        "voiceChunk" => reply(app.ai().voice.chunk(args(value)?).await?),
+        "cancelVoice" => {
+            app.ai().voice.cancel(Some(&args::<Id>(value)?.id));
+            reply(())
+        }
         "sources" => reply(source::sources(app).await?),
         "select" => {
             let Select { source, key } = args(value)?;

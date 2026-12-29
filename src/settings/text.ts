@@ -4,6 +4,7 @@ const zh = {
   sections: {
     devices: "设备与同步",
     ai: "AI",
+    voice: "语音识别",
     catalogs: "书库",
     plugins: "插件",
     look: "外观与语言",
@@ -66,6 +67,8 @@ const zh = {
   licences: "使用的开源软件",
   licencesNote: "小舒使用下面这些开源软件。感谢它们的作者。点开一项，可以看许可证全文。",
   licencesFailed: "没有读到许可证。请关闭后再打开一次。",
+  offVoice: "未启用",
+  noVoiceKey: "未填写密钥",
   loading: "正在读取…",
 };
 
@@ -75,6 +78,7 @@ const en: typeof zh = {
   sections: {
     devices: "Devices and sync",
     ai: "AI",
+    voice: "Speech recognition",
     catalogs: "Book catalogs",
     plugins: "Plugins",
     look: "Appearance and language",
@@ -140,6 +144,8 @@ const en: typeof zh = {
   licences: "Open-source software",
   licencesNote: "Paige uses this open-source software. Thank you to its authors. Open an item to read its full licence.",
   licencesFailed: "The licences did not load. Close this list and open it again.",
+  offVoice: "Off",
+  noVoiceKey: "No key",
   loading: "Loading…",
 };
 

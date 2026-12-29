@@ -1,3 +1,4 @@
 CFBundleDisplayName = "小舒";
 CFBundleName = "小舒";
 NSLocalNetworkUsageDescription = "小舒与你的其他设备直接同步书籍。";
+NSMicrophoneUsageDescription = "小舒录下你的问题，把录音发给你选择的语音识别服务。";

@@ -56,6 +56,7 @@ targets:
             LSHandlerRank: Alternate
             LSItemContentTypes: [org.idpf.epub-container]
         LSSupportsOpeningDocumentsInPlace: false
+        NSMicrophoneUsageDescription: Paige records your question and sends the audio to the speech service you select.
         NSLocalNetworkUsageDescription: Paige syncs your books directly with your other devices.
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]

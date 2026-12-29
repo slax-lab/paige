@@ -12,15 +12,17 @@ import { Mark } from "../ui/Mark";
 import { setLanguage, useLanguage, useText } from "../ui/text";
 import { setTheme, useTheme } from "../ui/theme";
 import { useData } from "../ui/useData";
+import { providers } from "../voice/text";
 import { Licences } from "./Licences";
 import "./settings.css";
 import { Plugins } from "./Plugins";
 import { texts } from "./text";
 import { Update, useUpdate } from "./Update";
+import { Voice } from "./Voice";
 
-const sections = ["devices", "ai", "catalogs", "plugins", "look", "background", "about"] as const;
+const sections = ["devices", "ai", "voice", "catalogs", "plugins", "look", "background", "about"] as const;
 export type Section = (typeof sections)[number];
-const groups: Section[][] = [["devices", "ai"], ["catalogs", "plugins"], ["look", "background", "about"]];
+const groups: Section[][] = [["devices", "ai", "voice"], ["catalogs", "plugins"], ["look", "background", "about"]];
 
 /** The list and a page fit side by side. A narrower window shows one of them. */
 const wide = globalThis.matchMedia?.("(min-width: 960px)");
@@ -39,6 +41,10 @@ export function Settings(props: { state: AppState; section?: Section; onSection:
   const isWideNow = useWide();
   const section = props.section ?? (isWideNow ? "devices" : undefined);
   const devices = useDevices();
+  const voice = useData(() => call("ai.voice"), []);
+  const speech = voice.data;
+  const names = useText(providers);
+  const voiceSummary = speech && (!speech.enabled ? text.offVoice : speech.hasKey ? names[speech.provider] : text.noVoiceKey);
   // Only the app on a computer has the shell. The list needs this at once when the user comes back to it.
   const hasShell = !!useData(() => call("shell.state"), []).data;
   const removed = state.status === "open" && state.removed;
@@ -67,7 +73,7 @@ export function Settings(props: { state: AppState; section?: Section; onSection:
       {(isWideNow || !section) && (
         <div className="settings-menu" ref={menu}>
           {!isWideNow && <h1>{text.title}</h1>}
-          <Menu devices={devices} hasShell={hasShell} removed={removed} section={section} onSection={onSection} />
+          <Menu voice={voiceSummary} devices={devices} hasShell={hasShell} removed={removed} section={section} onSection={onSection} />
         </div>
       )}
       {section && (
@@ -85,6 +91,7 @@ export function Settings(props: { state: AppState; section?: Section; onSection:
           </div>
           {section === "devices" && <DeviceSettings from={devices} removed={removed} />}
           {section === "ai" && <AiSettings />}
+          {section === "voice" && <Voice from={voice} />}
           {section === "catalogs" && <Catalogs />}
           {section === "plugins" && <Plugins />}
           {section === "look" && <Look />}
@@ -98,6 +105,7 @@ export function Settings(props: { state: AppState; section?: Section; onSection:
 
 /** The list of the pages. Each row says the current state. */
 function Menu(props: {
+  voice?: string;
   devices: Devices;
   hasShell: boolean;
   removed: boolean;
@@ -114,6 +122,7 @@ function Menu(props: {
   const values: Partial<Record<Section, string>> = {
     devices: deviceState?.text,
     ai,
+    voice: props.voice,
     catalogs: catalogs && text.count(catalogs.length),
     // The page also lists the translation, which is not a plugin file.
     plugins: plugins && text.count(plugins.length + 1),

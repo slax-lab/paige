@@ -1,2 +1,3 @@
 CFBundleDisplayName = "Paige";
 CFBundleName = "Paige";
+NSMicrophoneUsageDescription = "Paige records your question and sends the audio to the speech service you select.";
