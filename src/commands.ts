@@ -182,6 +182,7 @@ export interface AiModel {
 export type AiSource =
   | { type: "claude"; model?: string; effort?: Effort }
   | { type: "codex"; model?: string; effort?: Effort }
+  | { type: "agy"; model?: string; effort?: Effort }
   | { type: "anthropic"; model: string }
   | { type: "openai"; baseUrl: string; model: string };
 
@@ -189,12 +190,13 @@ export type AiSource =
 export interface AiOffer {
   claude: boolean;
   codex: boolean;
+  agy: boolean;
   selected?: AiSource;
   recent: AiSource[];
-  models: { claude: AiModel[]; codex: AiModel[] };
+  models: { claude: AiModel[]; codex: AiModel[]; agy: AiModel[] };
 }
 
-/** Who answers: this computer, another computer of the user, or nobody now. */
+/** Who answers: this device, another computer of the user, or nobody now. */
 export interface AiRoute {
   via: "local" | "computer" | "none";
   /** The name of the service or the computer. With `none`, a computer that is online but has no AI. */
@@ -514,34 +516,37 @@ export interface Commands {
   /** Brings a deleted note back with the same ID, on all devices. */
   "notes.restore": { args: { kind: "highlight"; item: Highlight } | { kind: "bookmark"; item: Bookmark }; result: null };
 
-  /** `computer` is `false` on a phone. A phone has no source of its own. */
+  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. */
   "ai.sources": {
     args: None;
     result: {
       computer: boolean;
       claude: boolean;
       codex: boolean;
+      agy: boolean;
       selected?: AiSource;
-      /** The last choice of each type. */
+      /** The last choice of each program and of each service. */
       recent: AiSource[];
-      hasKey: boolean;
       /** All saved keys, also of sources that are not selected now. */
       keys: { id: string; name: string }[];
     };
   };
   /** Starts the programs to read their models. A program that is not installed has none. */
-  "ai.models": { args: None; result: { claude: AiModel[]; codex: AiModel[] } };
+  "ai.models": { args: None; result: { claude: AiModel[]; codex: AiModel[]; agy: AiModel[] } };
+  /** The models of a service, for the settings. `model` can be empty. Without `key`, it uses the saved key. */
+  "ai.apiModels": { args: { source: AiSource; key?: string }; result: string[] };
   /** The models of the computer that answers. `null` without a computer, or if its app is older. */
   "ai.remote": { args: None; result: AiOffer | null };
   /** Changes the choice of that computer. An API must be one of `recent`. */
   "ai.selectRemote": { args: { source: AiSource }; result: null };
   /** `key` is only for the API types. It goes to the key store of the system. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
-  /** Without its key, the Claude API is not selected any more. */
+  /** Without its key, a public service is not selected any more. */
   "ai.deleteKey": { args: { id: string }; result: null };
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
   "ai.test": { args: None; result: { name: string } };
-  "ai.route": { args: None; result: AiRoute };
+  /** `wholeBook` is for a translation or a plugin. Only a computer does this work. */
+  "ai.route": { args: { wholeBook?: boolean }; result: AiRoute };
   /** The event `ai.answer` brings the text. Only a new topic without a book uses the shelf and recent notes. */
   "ai.ask": {
     args: {

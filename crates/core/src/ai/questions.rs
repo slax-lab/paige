@@ -84,6 +84,9 @@ struct Stored {
     /// Only a queued question has it. The computer that answers does not need the book.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prompt: Option<Prompt>,
+    /// The device that asked. A phone answers only its own questions from the queue. An older app does not save it.
+    #[serde(default, rename = "askedBy", skip_serializing_if = "Option::is_none")]
+    asked_by: Option<String>,
 }
 
 /// Older queues require the field `question`. They must skip replies or they will discard the topic and quote.
@@ -120,7 +123,7 @@ enum Via {
 impl Via {
     fn name(self) -> &'static str {
         match self {
-            Self::Local => "this computer",
+            Self::Local => "this device",
             Self::Computer => "another computer",
             Self::None => "nobody",
         }
@@ -240,9 +243,10 @@ impl Stored {
     }
 }
 
-pub async fn route(app: &App) -> Result<Route> {
+/// `whole_book` is for a translation or a plugin. A phone stops an app in the background, so only a computer does them.
+pub async fn route(app: &App, whole_book: bool) -> Result<Route> {
     let route = |via, name| Route { via, name };
-    if let Some(source) = source::selected(app)? {
+    if let Some(source) = source::selected(app)?.filter(|_| app.config().computer || !whole_book) {
         return Ok(route(Via::Local, Some(source.name())));
     }
     let without_source = match sync::computer_online(app).await {
@@ -331,6 +335,7 @@ pub fn queue(app: &App, id: String, prompt: Prompt) -> Result<()> {
         },
         claim: None,
         prompt: Some(prompt),
+        asked_by: Some(app.device_id()?),
     };
     app.put(KIND, &stored.question.id, &stored)?;
     app.ai().running.wake.notify_one();
@@ -369,6 +374,7 @@ fn answer(app: &App, question: Question) -> Result<Question> {
         question: question.clone(),
         claim: claim(app)?,
         prompt: None,
+        asked_by: Some(app.device_id()?),
     };
     let run = app.ai().running.start(&id, false);
     if let Err(error) = app.put(KIND, &id, &stored) {
@@ -410,7 +416,7 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
         } else {
             prompt::build(&app, &question.book_id, place, reading, &question.question).await?
         };
-        let route = route(&app).await?;
+        let route = route(&app, false).await?;
         let result = match route.via {
             Via::None => Err(Error::new("queued", "nobody can answer now")),
             _ => stream(&app, &question.id, run, &route, prompt.clone()).await,
@@ -458,6 +464,8 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
 /// Gets one answer and passes its text on. Returns the name for `answeredBy`.
 async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) -> Result<String> {
     app.log().info(&format!("question goes to {}", route.via.name()));
+    // A phone that leaves the screen stays awake until the answer ends.
+    let _hold = app.devices().rest.hold();
     let (send, mut pieces) = mpsc::channel(64);
     let answer = async {
         match route.via {
@@ -688,8 +696,8 @@ pub async fn watch(app: App) {
         tokio::select! {
             () = changed => {}
             () = app.ai().running.wake.notified() => {}
-            // Without a source, for example on a phone, this device takes no claims.
-            () = tokio::time::sleep(QUEUE_CHECK), if super::has_source(&app) => {}
+            // Without a source, this device takes no claims. A phone must rest, so it looks only after an event.
+            () = tokio::time::sleep(QUEUE_CHECK), if app.config().computer && super::has_source(&app) => {}
         }
     }
 }
@@ -728,13 +736,15 @@ fn stop_lost(app: &App, store: &Store) {
     }
 }
 
-/// Takes the oldest question of the queue. A computer answers one queued question at a time.
+/// Takes the oldest question of the queue. A device answers one queued question at a time.
 fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
     if !super::has_source(app) || app.ai().running.work().values().any(|work| work.queued) {
         return Ok(());
     }
+    let device = app.device_id()?;
     let waiting = |stored: &Stored| {
-        matches!(stored.question.status, Status::Queued | Status::Answering)
+        (app.config().computer || stored.asked_by.as_ref() == Some(&device))
+            && matches!(stored.question.status, Status::Queued | Status::Answering)
             && stored.prompt.is_some()
             && stored.is_free()
     };

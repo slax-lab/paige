@@ -54,7 +54,7 @@ interface By {
 /** Says which computer and which AI do the work for a whole book. `work` is the kind of its records. */
 export function useWorker(by: By, work: string): string {
   const load = async (): Promise<AiRoute & Commands["ai.sources"]["result"]> => ({
-    ...(await call("ai.route")),
+    ...(await call("ai.route", { wholeBook: true })),
     ...(await call("ai.sources")),
   });
   const { data } = useData(load, [work]);

@@ -62,7 +62,7 @@ GitHub Actions 不打 macOS 和 iOS 的包，因为 GitHub 经常没有空闲的
 
    也可以输入另一台设备显示的配对码：`paige-host connect 12345678`。
 
-3. 选择 AI。使用 `claude` 或 `codex` 时，先用同一个用户安装并登录这个程序：
+3. 选择 AI。使用 `claude`、`codex` 或 `agy` 时，先用同一个用户安装并登录这个程序：
 
        ~/.local/bin/paige-host ai claude
 

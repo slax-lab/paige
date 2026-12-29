@@ -88,6 +88,52 @@ pub async fn openai(
     }
 }
 
+/// The longest list of models in bytes. The list of OpenRouter has about 1 MB.
+const MAX_LIST: usize = 8 * 1024 * 1024;
+
+pub async fn anthropic_models(app: &App, key: &str) -> Result<Vec<String>> {
+    let stand_ins = app.stand_ins();
+    let server = stand_ins.anthropic.as_deref().unwrap_or(ANTHROPIC);
+    let request = client()?
+        .get(format!("{server}/v1/models?limit=1000"))
+        .header("x-api-key", header(key)?)
+        .header("anthropic-version", ANTHROPIC_VERSION);
+    models(request).await
+}
+
+pub async fn openai_models(base_url: &str, key: Option<&str>) -> Result<Vec<String>> {
+    let mut request = client()?.get(format!("{}/models", base_url.trim_end_matches('/')));
+    if let Some(key) = key {
+        request = request.header("authorization", header(&format!("Bearer {key}"))?);
+    }
+    models(request).await
+}
+
+/// Both APIs give the list in the same form.
+async fn models(request: RequestBuilder) -> Result<Vec<String>> {
+    let mut response = open(request).await?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_LIST {
+            return Err(Error::new("badAnswer", "the list of models is too long"));
+        }
+    }
+    let list: Value =
+        serde_json::from_slice(&body).map_err(|_| Error::new("badAnswer", "the service sent text that is not JSON"))?;
+    let list = list["data"]
+        .as_array()
+        .ok_or_else(|| Error::new("badAnswer", "the service sent no list of models"))?;
+    Ok(list
+        .iter()
+        .filter_map(|model| model["id"].as_str())
+        // Google writes `models/` before each name, and accepts the name without it.
+        .map(|id| id.strip_prefix("models/").unwrap_or(id))
+        .filter(|id| !id.trim().is_empty() && id.len() <= 200)
+        .map(Into::into)
+        .collect())
+}
+
 /// A redirect could send the key and the text to another server, so this client does not follow redirects.
 pub(super) fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
@@ -111,23 +157,32 @@ struct Events {
     done: bool,
 }
 
+/// Sends a request. An answer with an error status becomes an error.
+async fn open(request: RequestBuilder) -> Result<Response> {
+    let mut response = request.send().await?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        body.extend_from_slice(&chunk);
+        if body.len() > 64 * 1024 {
+            break;
+        }
+    }
+    let mut body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    // Google puts the error of a question into a list.
+    if let Value::Array(errors) = body {
+        body = errors.into_iter().next().unwrap_or_default();
+    }
+    Err(failure(Some(status), &body["error"]))
+}
+
 impl Events {
     async fn open(request: RequestBuilder) -> Result<Self> {
-        let mut response = request.send().await?;
-        let status = response.status();
-        if !status.is_success() {
-            let mut body = Vec::new();
-            while let Ok(Some(chunk)) = response.chunk().await {
-                body.extend_from_slice(&chunk);
-                if body.len() > 64 * 1024 {
-                    break;
-                }
-            }
-            let body: Value = serde_json::from_slice(&body).unwrap_or_default();
-            return Err(failure(Some(status), &body["error"]));
-        }
         Ok(Self {
-            response,
+            response: open(request).await?,
             buffer: Vec::new(),
             done: false,
         })
@@ -174,9 +229,15 @@ fn failure(status: Option<StatusCode>, error: &Value) -> Error {
         [&error["type"], &error["code"], &error["details"]["error_code"]].map(|kind| kind.as_str().unwrap_or(""));
     let is = |names: &[&str]| kind.iter().any(|kind| names.contains(kind));
     let status = status.map_or(0, |status| status.as_u16());
+    // Google has no code for a wrong key, only this sentence.
+    let message = error["message"].as_str().unwrap_or_default().to_lowercase();
+    let is_key = status == 400 && message.contains("valid") && message.contains("api key");
     if is(&["insufficient_quota", "billing_error", "enforced_spend_limit_reached"]) || status == 402 {
         Error::new("quota", "the API account has no quota")
-    } else if is(&["authentication_error", "permission_error", "invalid_api_key"]) || matches!(status, 401 | 403) {
+    } else if is(&["authentication_error", "permission_error", "invalid_api_key"])
+        || is_key
+        || matches!(status, 401 | 403)
+    {
         Error::new("badKey", "the service did not accept the API key")
     } else if is(&["not_found_error", "model_not_found"]) || status == 404 {
         Error::new("modelNotFound", "the service does not know the model or the address")

@@ -4,7 +4,7 @@ use std::time::Duration;
 /// Replacements for the outside world. Only `paige-dev` and tests set them.
 #[derive(Clone, Debug, Default)]
 pub struct StandIns {
-    /// The only directory to search for `claude` and `codex`.
+    /// The only directory to search for `claude`, `codex` and `agy`.
     pub programs: Option<PathBuf>,
     /// The address of the Anthropic API.
     pub anthropic: Option<String>,

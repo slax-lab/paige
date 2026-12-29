@@ -162,7 +162,9 @@ export function Composer(props: {
 
   const wholeBook = !!bookId && !place;
   const sent = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
-  // The menus already name the AI of this computer.
+  // A phone with its own source has the same menus as a computer.
+  const own = route?.sources.computer || !!route?.sources.selected;
+  // The menus already name the AI of this device.
   const receiver = route && route.route.via !== "local" && (
     <p className="small muted" title={sent}>
       {routeText(text, route.route, route.sources.computer)}
@@ -219,7 +221,7 @@ export function Composer(props: {
         {voice.status}
         <div className="learn-composer-row">
           <span className="learn-choices" title={sent} hidden={voice.active}>
-            {route?.sources.computer ? (
+            {route && own ? (
               <OwnMenus sources={route.sources} onChange={reloadRoute} />
             ) : (
               // A computer that is online without an AI also has a name. The user can choose one from here.
@@ -282,7 +284,7 @@ export function useRoute() {
       while (again && !stopped) {
         again = false;
         try {
-          const [route, sources] = await Promise.all([call("ai.route"), call("ai.sources")]);
+          const [route, sources] = await Promise.all([call("ai.route", {}), call("ai.sources")]);
           if (!stopped) setData({ route, sources });
         } catch {
           // The old text stays. The next event asks again.

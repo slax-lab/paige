@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::source::{AiSource, Choice, delete_key, select, sources};
+use super::source::{AiSource, Choice, delete_key, select, select_offered, sources};
 use super::{Prompt, answer_in_background, answer_locally, search_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
@@ -81,11 +81,13 @@ async fn a_computer_without_a_source_says_so() {
     assert_eq!(computer.code().await, "programMissing");
     computer.select(AiSource::Codex(Choice::default()), None).await;
     assert_eq!(computer.code().await, "programMissing");
+    computer.select(AiSource::Agy(Choice::default()), None).await;
+    assert_eq!(computer.code().await, "programMissing");
     let found = serde_json::to_value(sources(&computer.app).await.unwrap()).unwrap();
     assert_eq!(
         found,
-        json!({ "computer": true, "claude": false, "codex": false, "selected": { "type": "codex" },
-            "recent": [{ "type": "claude" }, { "type": "codex" }], "hasKey": false, "keys": [] })
+        json!({ "computer": true, "claude": false, "codex": false, "agy": false, "selected": { "type": "agy" },
+            "recent": [{ "type": "claude" }, { "type": "codex" }, { "type": "agy" }], "keys": [] })
     );
 }
 
@@ -117,6 +119,15 @@ async fn the_user_deletes_a_key() {
         recent,
         json!([{ "type": "openai", "baseUrl": "http://127.0.0.1:9/v1", "model": "m" }])
     );
+    assert_eq!(computer.code().await, "noSource");
+
+    // A public service needs a key too.
+    let public = AiSource::Openai {
+        base_url: "https://api.example.com/v1".into(),
+        model: "m".into(),
+    };
+    computer.select(public, Some("three")).await;
+    delete_key(app, "ai.openai.https://api.example.com").await.unwrap();
     assert_eq!(computer.code().await, "noSource");
 
     // A server on this computer often needs no key, so it stays the source.
@@ -423,7 +434,7 @@ mod programs {
     async fn the_programs_tell_their_models() {
         let computer = Computer::new();
         let models = async |computer: &Computer| computer.app.call("ai.models", json!({})).await.unwrap();
-        assert_eq!(models(&computer).await, json!({ "claude": [], "codex": [] }));
+        assert_eq!(models(&computer).await, json!({ "claude": [], "codex": [], "agy": [] }));
 
         let computer = Computer::new();
         computer.install(
@@ -454,6 +465,7 @@ mod programs {
                 { "id": "gpt-a", "name": "GPT-A", "isDefault": false, "efforts": ["low"], "effort": "low" },
                 { "id": "gpt-b", "name": "GPT-B", "isDefault": true, "efforts": ["low", "high"], "effort": "high" },
             ],
+            "agy": [],
         });
         assert_eq!(models(&computer).await, expected);
         // The second call does not start the programs again.
@@ -507,6 +519,158 @@ mod programs {
         assert_eq!(
             models["claude"],
             json!([{ "name": "Claude", "isDefault": true, "efforts": [] }])
+        );
+    }
+
+    /// Answers `agy`. The body prints the messages after the question.
+    fn agy_body(answer: &str) -> String {
+        format!(
+            r#"here=$OLDPWD
+            printf '%s\n' "$*" >> calls
+            case "$1" in
+            models) printf 'Fetching...\ngem-4-neon-high\tGem Neon (High)\ngem-4-neon-low\tGem Neon (Low)\npro-orchestrator\tPro\nclaude-x-5-5-medium\tClaude X 5.5 (Medium)\n' ;;
+            -p=/model) echo '{{"status":"SUCCESS","command":{{"data":{{"id":"gem-4-neon-high"}}}}}}' ;;
+            conversations) touch cleaning; sleep 0.3; rm "$PWD/saved" ;;
+            *)
+                cp "$here/.agents/agents/paige.md" agent
+                printf '%s\n' "$@" > arguments
+                mkdir -p brain/{ID}; touch saved
+                echo 'warning: x'
+                echo '{{"event":"init","conversation_id":"{ID}","init":{{"tools":[]}}}}'
+                cat > question
+                {answer}
+                ;;
+            esac"#
+        )
+    }
+
+    const ID: &str = "00000000-0000-4000-8000-000000000001";
+    const AGY_ANSWER: &str = r#"
+        echo '{"event":"step_update","step_update":{"step_type":"user_input","text_delta":"no"}}'
+        echo '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"慢慢"}}'
+        echo '{"event":"step_update","step_update":{"step_type":"agent_response","text_delta":"读"}}'
+        echo '{"event":"result","result":{"status":"SUCCESS","response":"慢慢读"}}'"#;
+
+    async fn agy(answer: &str) -> Computer {
+        let computer = Computer::new();
+        computer.install("agy", &agy_body(answer));
+        computer.select(AiSource::Agy(Choice::default()), None).await;
+        computer
+    }
+
+    /// The record goes in the background.
+    async fn no_record(computer: &Computer) {
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while computer.path().join("saved").exists() || computer.path().join("brain").join(ID).exists() {
+            assert!(std::time::Instant::now() < limit, "the record of agy stays");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn agy_answers_without_tools_and_leaves_no_record() {
+        let computer = agy(AGY_ANSWER).await;
+        let (result, pieces) = computer.ask().await;
+        assert_eq!(result.unwrap(), "Antigravity");
+        assert_eq!(pieces, ["慢慢", "读"]);
+        let read = |name: &str| std::fs::read_to_string(computer.path().join(name)).unwrap();
+        let question: Value = serde_json::from_str(&read("question")).unwrap();
+        assert_eq!(question["message"]["content"], "第一行\n\"quoted\" $HOME `id`");
+        assert!(
+            read("agent").ends_with("---\nRules")
+                && read("agent").contains("\ntools: []\nexcludeDefaultComponents: true\n")
+        );
+        let arguments = read("arguments");
+        assert!(!arguments.contains("第一行") && !arguments.contains("Rules") && !arguments.contains("--model"));
+        for action in ["command", "read_file", "write_file", "read_url", "execute_url", "mcp"] {
+            assert!(arguments.contains(&format!("\"{action}(*)\"")), "{action}");
+        }
+        no_record(&computer).await;
+        assert!(read("calls").contains(&format!("conversations clean --yes {ID}\n")));
+    }
+
+    #[tokio::test]
+    async fn agy_leaves_no_record_after_a_stop() {
+        let computer = agy("sleep 600").await;
+        let asked = computer.path().join("question");
+        tokio::select! {
+            _ = computer.ask() => panic!("there is no answer"),
+            () = async { while !asked.exists() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } } => {}
+        }
+        no_record(&computer).await;
+    }
+
+    #[tokio::test]
+    async fn agy_leaves_no_record_after_a_stop_during_the_removal() {
+        let computer = agy(AGY_ANSWER).await;
+        let cleaning = computer.path().join("cleaning");
+        tokio::select! {
+            _ = computer.ask() => panic!("the removal is not at its end"),
+            () = async { while !cleaning.exists() { tokio::time::sleep(std::time::Duration::from_millis(20)).await } } => {}
+        }
+        no_record(&computer).await;
+    }
+
+    #[tokio::test]
+    async fn agy_gets_the_chosen_model_only_for_questions() {
+        let computer = agy(AGY_ANSWER).await;
+        let arguments = || std::fs::read_to_string(computer.path().join("arguments")).unwrap();
+        let models = computer.app.call("ai.models", json!({})).await.unwrap();
+        assert_eq!(
+            models["agy"],
+            json!([
+                { "id": "gem-4-neon", "name": "Gem Neon", "isDefault": true, "efforts": ["low", "high"], "effort": "high" },
+                { "id": "claude-x-5-5", "name": "Claude X 5.5", "isDefault": false, "efforts": ["medium"], "effort": "medium" },
+            ])
+        );
+        computer.ask().await.0.unwrap();
+        assert!(arguments().contains("--model\ngem-4-neon\n--effort\nhigh\n"));
+        computer
+            .select(AiSource::Agy(choice("claude-x-5-5", "medium")), None)
+            .await;
+        computer.ask().await.0.unwrap();
+        assert!(arguments().contains("--model\nclaude-x-5-5\n--effort\nmedium\n"));
+        let prompt = Prompt {
+            system: "Rules".into(),
+            user: "Text".into(),
+        };
+        answer_in_background(&computer.app, prompt).await.unwrap();
+        assert!(!arguments().contains("--model") && arguments().contains("--effort\nlow\n"));
+    }
+
+    #[tokio::test]
+    async fn agy_reports_each_problem() {
+        let error = |text: &str| {
+            format!(r#"echo '{{"event":"result","result":{{"status":"ERROR","error":"secret {text}"}}}}'; exit 1"#)
+        };
+        for (answer, code) in [
+            (error("authentication failed or timed out"), "notSignedIn"),
+            (error("RESOURCE_EXHAUSTED (code 429)"), "quota"),
+            (error("invalid model selection"), "modelNotFound"),
+            (error("503 UNAVAILABLE"), "busy"),
+            (error("x"), "programFailed"),
+            (
+                "echo 'flags provided but not defined: -agent' >&2; exit 2".into(),
+                "programOutdated",
+            ),
+            ("exit 3".into(), "programFailed"),
+        ] {
+            let error = agy(&answer).await.ask().await.0.unwrap_err();
+            assert_eq!(error.code, code, "{answer}");
+            assert!(!error.message.contains("secret"));
+        }
+        // An ID that is not complete could delete other conversations, so nothing goes out.
+        let computer = Computer::new();
+        computer.install(
+            "agy",
+            r#"echo '{"event":"init","conversation_id":"--all"}'; cat > question"#,
+        );
+        computer.select(AiSource::Agy(Choice::default()), None).await;
+        assert_eq!(computer.code().await, "programOutdated");
+        assert!(
+            std::fs::read_to_string(computer.path().join("question"))
+                .unwrap_or_default()
+                .is_empty()
         );
     }
 
@@ -678,6 +842,12 @@ async fn a_compatible_server_streams_an_answer() {
 async fn a_compatible_server_reports_each_problem() {
     for (status, reply, code) in [
         (401, r#"{"error":{"code":"invalid_api_key"}}"#, "badKey"),
+        (401, "[]", "badKey"),
+        (
+            400,
+            r#"[{"error":{"code":400,"message":"Please pass a valid API key","status":"INVALID_ARGUMENT"}}]"#,
+            "badKey",
+        ),
         (
             429,
             r#"{"error":{"type":"insufficient_quota","code":"insufficient_quota"}}"#,
@@ -729,8 +899,108 @@ async fn a_server_that_is_not_there_is_a_network_problem() {
     assert_eq!(computer.code().await, "noKey");
 }
 
+/// Each service keeps its own model, so the user can change between them.
 #[tokio::test]
-async fn a_phone_cannot_select_a_source() {
+async fn each_service_keeps_its_choice() {
+    let computer = Computer::new();
+    let api = |base_url: &str, model: &str| AiSource::Openai {
+        base_url: base_url.into(),
+        model: model.into(),
+    };
+    for source in [
+        api("https://a.example/v1", "one"),
+        api("https://b.example/v1", "two"),
+        api("https://a.example/v1", "three"),
+    ] {
+        computer.select(source, Some("k")).await;
+    }
+    let found = serde_json::to_value(sources(&computer.app).await.unwrap()).unwrap();
+    let models: Vec<&Value> = found["recent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| &one["model"])
+        .collect();
+    assert_eq!(models, ["two", "three"]);
+}
+
+#[tokio::test]
+async fn a_service_tells_its_models() {
+    let reply = r#"{"data":[{"id":"models/gem-1"},{"id":"small"},{"id":""},{"name":"x"}]}"#;
+    let (computer, requests) = openai(200, reply).await;
+    let app = &computer.app;
+    let base = sources_of(app).await["selected"]["baseUrl"].clone();
+    let source = json!({ "type": "openai", "baseUrl": base, "model": "" });
+    for (key, header) in [(None, "Bearer key-2"), (Some(" new "), "Bearer new")] {
+        let models = app
+            .call("ai.apiModels", json!({ "source": source, "key": key }))
+            .await
+            .unwrap();
+        assert_eq!(models, json!(["gem-1", "small"]));
+        let (uri, headers, _) = requests.lock().unwrap().pop().unwrap();
+        assert_eq!(
+            (uri.path(), headers["authorization"].to_str().unwrap()),
+            ("/v1/models", header)
+        );
+    }
+    // A look at the list saves nothing.
+    app.call("ai.select", json!({ "source": null })).await.unwrap();
+    let (server, seen) = server(200, reply).await;
+    let other = json!({ "type": "openai", "baseUrl": server, "model": "" });
+    app.call("ai.apiModels", json!({ "source": other, "key": "k" }))
+        .await
+        .unwrap();
+    assert_eq!(sources_of(app).await["keys"].as_array().unwrap().len(), 1);
+    // The saved key of the other server does not go to this one.
+    app.call("ai.apiModels", json!({ "source": other })).await.unwrap();
+    assert!(!seen.lock().unwrap()[1].1.contains_key("authorization"));
+
+    let (computer, requests) = anthropic(200, r#"{"data":[{"id":"claude-a"}]}"#).await;
+    let source = json!({ "type": "anthropic", "model": "" });
+    let models = computer
+        .app
+        .call("ai.apiModels", json!({ "source": source }))
+        .await
+        .unwrap();
+    assert_eq!(models, json!(["claude-a"]));
+    assert_eq!(requests.lock().unwrap()[0].1["x-api-key"], "key-1");
+
+    for (status, reply, code) in [
+        (401, "{}", "badKey"),
+        (200, "<html>", "badAnswer"),
+        (404, "", "modelNotFound"),
+    ] {
+        let (computer, _) = openai(status, reply).await;
+        let source = sources_of(&computer.app).await["selected"].clone();
+        let error = computer
+            .app
+            .call("ai.apiModels", json!({ "source": source }))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code, "{status} {reply}");
+    }
+    for (source, code) in [
+        (
+            json!({ "type": "openai", "baseUrl": "http://api.example.com", "model": "" }),
+            "badAddress",
+        ),
+        (json!({ "type": "claude" }), "badRequest"),
+    ] {
+        let error = computer
+            .app
+            .call("ai.apiModels", json!({ "source": source }))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code);
+    }
+}
+
+async fn sources_of(app: &App) -> Value {
+    serde_json::to_value(sources(app).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn a_phone_answers_with_its_own_key_but_runs_no_program() {
     let directory = tempfile::tempdir().unwrap();
     let app = App::new(Config {
         data: directory.path().into(),
@@ -740,8 +1010,32 @@ async fn a_phone_cannot_select_a_source() {
     })
     .unwrap();
     open_for_test(&app).unwrap();
-    let error = select(&app, Some(AiSource::Claude(Choice::default())), None)
-        .await
-        .unwrap_err();
+    for source in [
+        AiSource::Claude(Choice::default()),
+        AiSource::Codex(Choice::default()),
+        AiSource::Agy(Choice::default()),
+    ] {
+        let error = select(&app, Some(source), None).await.unwrap_err();
+        assert_eq!(error.code, "notComputer");
+    }
+    let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"Yes\"},\"finish_reason\":\"stop\"}]}\n\n";
+    let (base_url, requests) = server(200, reply).await;
+    let source = AiSource::Openai {
+        base_url,
+        model: "small".into(),
+    };
+    // Another device cannot choose for the phone.
+    let error = select_offered(&app, source.clone()).await.unwrap_err();
     assert_eq!(error.code, "notComputer");
+
+    select(&app, Some(source), Some("key".into())).await.unwrap();
+    assert_eq!(
+        app.call("ai.test", json!({})).await.unwrap(),
+        json!({ "name": "127.0.0.1" })
+    );
+    assert_eq!(requests.lock().unwrap()[0].1["authorization"], "Bearer key");
+    assert_eq!(app.call("ai.route", json!({})).await.unwrap()["via"], "local");
+    // The work on a whole book still needs a computer.
+    let route = app.call("ai.route", json!({ "wholeBook": true })).await.unwrap();
+    assert_eq!(route, json!({ "via": "none" }));
 }

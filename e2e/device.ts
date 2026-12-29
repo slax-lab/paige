@@ -35,7 +35,7 @@ interface Options {
   online?: string;
   /** A directory of content packs. */
   packs?: string;
-  /** A directory of stand-ins for `claude` and `codex`. */
+  /** A directory of stand-ins for `claude`, `codex` and `agy`. */
   programs?: string;
   /** The address of a stand-in for the public list of models. */
   publicModels?: string;

@@ -695,8 +695,8 @@ async fn a_phone_chooses_only_what_the_computer_offers() {
     assert_eq!(
         offer,
         json!({
-            "claude": false, "codex": false, "selected": api, "recent": [api],
-            "models": { "claude": [], "codex": [] },
+            "claude": false, "codex": false, "agy": false, "selected": api, "recent": [api],
+            "models": { "claude": [], "codex": [], "agy": [] },
         })
     );
 
