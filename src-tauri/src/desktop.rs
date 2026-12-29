@@ -199,12 +199,35 @@ fn open_arguments(handle: &AppHandle, args: impl Iterator<Item = String>, direct
 }
 
 pub fn open_window(window: WebviewWindowBuilder<Wry, AppHandle>, data: &Path) -> tauri::Result<()> {
+    // WebKitGTK has no microphone prompt. Paige asks before it requests audio.
+    #[cfg(target_os = "linux")]
+    let window = window.on_permission_request(|view, kind| {
+        use tauri::webview::{PermissionKind, PermissionResponse};
+        match kind {
+            PermissionKind::Microphone
+                if view
+                    .url()
+                    .is_ok_and(|url| url.scheme() == "tauri" && url.host_str() == Some("localhost")) =>
+            {
+                PermissionResponse::Allow
+            }
+            PermissionKind::Microphone => PermissionResponse::Deny,
+            _ => PermissionResponse::Default,
+        }
+    });
     let window = window
         .title(text().name)
         .inner_size(1100.0, 760.0)
         .min_inner_size(360.0, 480.0)
         .visible(startup::opens_window(data, std::env::args()))
         .build()?;
+    #[cfg(target_os = "linux")]
+    window.with_webview(|view| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(settings) = view.inner().settings() {
+            settings.set_enable_media_stream(true);
+        }
+    })?;
     let handle = window.app_handle().clone();
     let keep_item = || CheckMenuItem::with_id(&handle, "keep", text().keep, true, true, None::<&str>);
     let items = vec![keep_item()?, keep_item()?];

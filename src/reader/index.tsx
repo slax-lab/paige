@@ -4,6 +4,7 @@ import type { BookDetail, Highlight, NoteDraft, Place, PluginItem, UnitContent }
 import { AskPanel, ChapterHint, ChapterPanel, ReturnLine, useReturn } from "../learn";
 import { reportError } from "../log/report";
 import { closeTopDialog } from "../ui/Dialog";
+import { dismissVoice } from "../voice/dismiss";
 import { useLanguage, useText } from "../ui/text";
 import { percentOf, useBookProgress } from "../ui/useBookProgress";
 import { useData } from "../ui/useData";
@@ -651,7 +652,7 @@ function OpenBook(props: {
     const back = (event: Event) => {
       event.preventDefault();
       const { popup, panel } = latest.current;
-      if (closeTopDialog()) return;
+      if (dismissVoice() || closeTopDialog()) return;
       if (popup) setPopup(undefined);
       else if (panel) setPanel(undefined);
       else latest.current.onClose();

@@ -30,5 +30,5 @@ export function useData<T>(load: () => Promise<T>, kinds: string[], deps: unknow
     };
   }, [reload]);
 
-  return { data, error, reload };
+  return { data, error, reload, setData };
 }

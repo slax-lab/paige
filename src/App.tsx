@@ -11,6 +11,7 @@ import { TranslationNotice } from "./reader/translation";
 import { isWide, type Section, Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
 import { closeTopDialog } from "./ui/Dialog";
+import { dismissVoice } from "./voice/dismiss";
 import { Mark } from "./ui/Mark";
 import { useLanguage, useText } from "./ui/text";
 
@@ -70,7 +71,7 @@ export function App() {
   useLayoutEffect(() => {
     if (reading) return;
     const back = (event: Event) => {
-      if (closeTopDialog()) event.preventDefault();
+      if (dismissVoice() || closeTopDialog()) event.preventDefault();
       else if (tab !== "library") {
         event.preventDefault();
         // On a narrow window, a page of the settings replaces their list.

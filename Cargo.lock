@@ -4036,6 +4036,7 @@ dependencies = [
  "tauri-plugin-window-state",
  "tempfile",
  "tokio",
+ "webkit2gtk",
 ]
 
 [[package]]
@@ -4048,7 +4049,9 @@ dependencies = [
  "base64 0.23.1",
  "cssparser",
  "encoding_rs",
+ "futures-util",
  "getrandom 0.4.4",
+ "hmac",
  "html5ever",
  "image",
  "imagesize",
@@ -4066,15 +4069,18 @@ dependencies = [
  "rusqlite",
  "rustix",
  "rustls",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha1",
  "sha2",
  "tempfile",
  "thiserror 2.0.24",
+ "time",
  "tokio",
  "tokio-rustls",
  "tokio-stream",
+ "tokio-websockets",
  "zip",
 ]
 

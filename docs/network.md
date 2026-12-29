@@ -46,3 +46,18 @@
 ## 正式发布前还要决定
 
 现在使用 n0 公司的公共中继和查找服务。它们只适合开发，并且限速。正式发布前要换成自己的服务器或付费服务。
+
+## 语音识别
+
+用户在本机选择服务商，保存凭据并打开开关。用户点麦克风并同意后，应用才连接所选服务。语音服务会收到录音和识别参数，不会收到提问框原有的文字、书摘或笔记。取消后停止发送。应用不会把音频转交其他服务商。
+
+| 服务商 | 本机如何验证身份 | 接收录音的服务器（WSS） |
+| --- | --- | --- |
+| ElevenLabs | 向 `api.elevenlabs.io` 申请一次性凭证（HTTPS） | `api.elevenlabs.io` |
+| Soniox | 向 `api.soniox.com` 申请一次性凭证（HTTPS） | `stt-rt.soniox.com` |
+| 豆包语音 | 内核在连接请求头中传入 API Key。使用流式识别 2.0 小时版 | `openspeech.bytedance.com` |
+| 阿里云百炼 | 内核在连接请求头中传入北京地域的 API Key。使用 Fun-ASR 实时版 | `dashscope.aliyuncs.com` |
+| 腾讯云 | 内核用 SecretKey 签名，发送应用 ID、密钥 ID 和签名。使用中英大模型 1.0 | `asr.cloud.tencent.com` |
+| 科大讯飞 | 内核用 accessKeySecret 签名，发送应用 ID、密钥 ID 和签名。使用实时语音转写大模型中英文版 | `office-api-ast-dx.iflyaisol.com` |
+
+内核不向界面返回长期密钥或签名地址。腾讯云和科大讯飞的签名密钥只在本机使用。

@@ -440,7 +440,23 @@ export interface UpdateState {
   version: string | null;
 }
 
+export type VoiceProvider = "elevenlabs" | "soniox" | "doubao" | "aliyun" | "tencent" | "iflytek";
+export interface VoiceSettings {
+  enabled: boolean;
+  provider: VoiceProvider;
+  hasKey: boolean;
+}
+
 export interface Commands {
+  "ai.voice": { args: None; result: VoiceSettings };
+  "ai.setVoice": {
+    args: { enabled: boolean; provider: VoiceProvider; key?: string; appId?: string; accessId?: string; deleteKey?: boolean };
+    result: VoiceSettings;
+  };
+  "ai.voiceToken": { args: { provider: VoiceProvider }; result: string };
+  "ai.startVoice": { args: { provider: VoiceProvider }; result: string };
+  "ai.voiceChunk": { args: { id: string; audio: string; last: boolean }; result: string };
+  "ai.cancelVoice": { args: { id: string }; result: null };
   "library.list": { args: None; result: Book[] };
   "library.update": { args: { id: string; title?: string; author?: string; description?: string; groupId?: string | null; pinned?: boolean }; result: Book };
   /** Keeps the progress, the notes, the questions and the learning records, unless `everything` is set. It also works for deleted books. */

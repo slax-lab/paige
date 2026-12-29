@@ -1,7 +1,7 @@
 import { connect, expect, test } from "./devices";
 import { openSettings, settingsRow } from "./settings";
 
-const pages = ["设备与同步", "AI", "书库", "插件", "外观与语言", "关于"];
+const pages = ["设备与同步", "AI", "语音识别", "书库", "插件", "外观与语言", "关于"];
 
 test("a narrow window shows the list or one page, and the focus follows", async ({ page, device }) => {
   const { url } = await device({ phone: true });

@@ -1,0 +1,174 @@
+.settings-voice {
+  display: grid;
+  min-width: 0;
+  gap: var(--gap-3);
+}
+
+.settings-voice .rows {
+  overflow: visible;
+  border-radius: calc(2 * var(--radius));
+}
+
+.settings-voice .row:last-child {
+  border-radius: 0 0 calc(2 * var(--radius)) calc(2 * var(--radius));
+}
+
+.settings-voice .settings-voice-switch {
+  padding-block: var(--gap-4);
+}
+
+.settings-voice-switch .row-text strong {
+  font-weight: 600;
+  margin-bottom: var(--gap-1);
+}
+
+.settings-voice-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--gap-6);
+  height: var(--gap-6);
+  border-radius: calc(1.5 * var(--radius));
+  background: var(--moss-soft);
+  color: var(--moss);
+}
+
+.settings-voice .settings-voice-provider {
+  padding-block: var(--gap-1);
+}
+
+.settings-voice .settings-voice-provider .menu-button {
+  gap: var(--gap-2);
+  min-height: var(--touch);
+  padding: 0 var(--gap-2);
+  margin-inline-end: calc(-1 * var(--gap-2));
+  color: var(--moss);
+  background: none;
+  font-size: var(--text);
+}
+
+.settings-voice .settings-voice-provider .menu-button[aria-expanded="true"] {
+  background: var(--moss-soft);
+}
+
+.settings-voice-provider .menu-button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.settings-voice-provider .menu-button svg {
+  width: var(--gap-4);
+  height: var(--gap-4);
+}
+
+.settings-voice-provider .menu-list {
+  top: calc(100% - var(--gap-1));
+  left: auto;
+  right: var(--gap-2);
+  width: min(264px, 95%);
+  padding: var(--gap-2);
+}
+
+@media (max-width: 480px) {
+  .settings-voice-provider .menu-list {
+    width: calc(100% - 2 * var(--gap-2));
+  }
+}
+
+.settings-voice-provider .menu-list button {
+  min-height: var(--touch);
+  padding-inline: var(--gap-3);
+  font-size: var(--text);
+  font-weight: 400;
+}
+
+.settings-voice-provider .menu-list [aria-checked="true"] {
+  color: var(--moss);
+  background: var(--moss-soft);
+  font-weight: 600;
+}
+
+.settings-voice-fields .row {
+  padding-block: var(--gap-1);
+  cursor: text;
+}
+
+.settings-voice-fields .row + .row {
+  position: relative;
+}
+
+.settings-voice-fields .row + .row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto var(--gap-4);
+  border-top: var(--border) solid var(--line);
+}
+
+.settings-voice-fields label.row:has(input:focus-visible) {
+  outline: 0;
+  background: var(--moss-soft);
+  color: var(--moss);
+}
+
+:root[data-theme="eink"] .settings-voice-fields label.row:has(input:focus-visible) {
+  outline: var(--border) solid var(--ink);
+}
+
+.settings-voice-fields input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  text-align: end;
+}
+
+.settings-voice-fields input::placeholder {
+  color: var(--muted);
+  font-size: var(--text-small);
+  opacity: 1;
+}
+
+.settings-voice-saved,
+.settings-voice-actions,
+.settings-voice-actions span {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+.settings-voice-saved {
+  color: var(--moss);
+}
+
+.settings-voice > p,
+.settings-voice-actions {
+  padding-inline: var(--gap-4);
+}
+
+.settings-voice-actions {
+  gap: var(--gap-1);
+  padding-inline-end: 0;
+  flex-wrap: wrap;
+}
+
+.settings-voice-actions > :first-child {
+  margin-inline-end: auto;
+}
+
+.settings-voice-actions:has(button:first-child) {
+  padding-inline-start: 0;
+}
+
+.settings-voice-actions button {
+  border-radius: var(--gap-5);
+  padding-inline: var(--gap-3);
+}
+
+.settings-voice-actions svg {
+  display: block;
+  flex: none;
+}

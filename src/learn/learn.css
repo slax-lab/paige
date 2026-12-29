@@ -1117,3 +1117,107 @@ form.learn-form {
   color: var(--moss);
   font-weight: 500;
 }
+
+/* Voice input shares the text field. The question stays editable during a recording. */
+.learn-composer .learn-send.learn-microphone {
+  background: none;
+  color: var(--moss);
+}
+
+.learn-composer textarea:placeholder-shown ~ .learn-composer-row .learn-microphone {
+  background: var(--moss);
+  color: var(--on-moss);
+}
+
+.learn-composer:has(.learn-voice-controls) .learn-choices[hidden],
+.learn-composer:has(.learn-voice-controls):not(:has(.learn-voice-note)) textarea:placeholder-shown:not(:focus) {
+  display: none;
+}
+
+.learn-composer:has(.learn-voice-controls) > :is(textarea, .learn-composer-row),
+.learn-voice-note,
+.learn-voice-preview {
+  grid-column: 1 / -1;
+}
+
+.learn-voice-note,
+.learn-voice-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding-inline: var(--gap-2);
+}
+
+.learn-voice-preview {
+  max-height: 20dvh;
+  overflow-y: auto;
+  user-select: text;
+  white-space: pre-wrap;
+  color: var(--moss);
+}
+
+.learn .learn-composer:has(.learn-voice-controls) {
+  padding-left: var(--gap-1);
+}
+
+.learn .learn-composer:has(.learn-voice-controls) > :is(textarea, .learn-voice-preview, .learn-voice-note) {
+  padding: var(--gap-2) var(--gap-3) 0;
+}
+
+.learn-voice-controls,
+.learn-voice-meter,
+.learn-voice-actions,
+.learn-voice-actions button {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+}
+
+.learn-voice-controls {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+}
+
+.learn-voice-controls > span {
+  flex: 1;
+  padding-inline-end: var(--touch);
+  text-align: center;
+}
+
+.learn-voice-meter {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  gap: var(--gap-3);
+  color: var(--moss);
+  font-size: var(--text-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.learn-voice-meter svg {
+  width: min(100%, 240px);
+  min-width: 0;
+  height: calc(2 * var(--gap-4));
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.dialog:has(> .learn-voice-consent) {
+  width: min(380px, calc(100vw - 2 * var(--gap-4)));
+  border-radius: var(--gap-5);
+}
+
+.learn-voice-consent {
+  color: var(--muted);
+}
+
+.learn-voice-actions {
+  justify-content: flex-end;
+}
+
+.learn-voice-actions button,
+.learn-voice-controls > button.primary:not(.learn-send) {
+  border-radius: var(--gap-5);
+}
