@@ -76,7 +76,7 @@ async fn show_code(core: &Core) -> Result<(), Error> {
     let code = text(&shown, "code");
     let (first, second) = code.split_at_checked(4).unwrap_or((code, ""));
     println!(
-        "On your other device, open Paige, then Settings, then \"Connect a device\", and type:\n\n    {first} {second}\n"
+        "On your other device, open Paige, then Settings, then \"Devices and sync\", then \"Connect a device\", and type:\n\n    {first} {second}\n"
     );
     println!(
         "The code is good for 5 minutes and for one device. Connect only your own devices: they share all books and notes."

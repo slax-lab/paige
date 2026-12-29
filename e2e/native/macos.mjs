@@ -82,6 +82,7 @@ try {
   console.log("ok a file that opens in the running app");
 
   await app.click("设置", "Settings");
+  await app.click("后台运行", "In the background");
   await app.wait(`${KEEP_RUNNING}?.checked`);
   await app.evaluate(`(${KEEP_RUNNING}.click(), 1)`);
   await app.wait(`!${KEEP_RUNNING}.checked`);

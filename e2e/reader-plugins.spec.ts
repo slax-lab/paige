@@ -7,6 +7,7 @@ import type { BookPlugins, PluginItem } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
 import { clickTool, onePage } from "./select";
+import { openSettings } from "./settings";
 
 async function finder() {
   const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
@@ -90,9 +91,9 @@ async function choose(page: Page, buffer: Buffer) {
   await page.locator('input[type="file"][accept*="json"]').setInputFiles({ name: "words.json", mimeType: "application/json", buffer });
 }
 
-async function openSettings(page: Page, device: Device) {
+async function openPlugins(page: Page, device: Device) {
   await page.goto(device.url);
-  await page.getByRole("button", { name: "设置" }).or(page.getByRole("link", { name: "设置" })).first().click();
+  await openSettings(page, "插件");
   await expect(page.getByRole("heading", { name: "插件" })).toBeVisible();
 }
 
@@ -165,7 +166,7 @@ test("the user installs a file, reads its text below a paragraph and removes it"
   test.skip(info.project.name === "phone", "a phone cannot install a plugin");
   const { here } = await start(device);
   const bookId = await importBook(here, story("River Book"));
-  await openSettings(page, here);
+  await openPlugins(page, here);
   await choose(page, words({ show: ["window"] }));
   await expect(page.getByRole("alert")).toContainText("“show”有错误");
   await choose(page, Buffer.from("hello"));
@@ -193,7 +194,7 @@ test("the user installs a file, reads its text below a paragraph and removes it"
   const hits = await here.call<unknown[]>("book.search", { id: bookId, query: "About Name1" });
   expect(hits).toHaveLength(0);
 
-  await openSettings(page, here);
+  await openPlugins(page, here);
   await page.getByRole("button", { name: "删除“生词”" }).click();
   await dialog.getByRole("button", { name: "删除", exact: true }).click();
   await expect(page.getByRole("button", { name: "删除“生词”" })).toHaveCount(0);
@@ -268,7 +269,7 @@ test("the buttons fit on a small phone, and a phone cannot install", async ({ br
   await page.locator(".reader-panel").getByRole("button", { name: "开始", exact: true }).click();
   await expect(page.locator(".reader-panel")).toContainText("在等电脑开始。");
   await page.screenshot({ path: info.outputPath("phone-panel.png") });
-  await openSettings(page, phone);
+  await openPlugins(page, phone);
   await expect(page.getByText("请在电脑上安装插件。")).toBeVisible();
   // The translation is not a plugin file, but the user must find it here too.
   await expect(page.locator(".settings-list li", { hasText: "小舒自带" }).locator("strong")).toHaveText(["翻译", "人物"]);

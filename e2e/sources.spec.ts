@@ -7,6 +7,7 @@ import path from "node:path";
 import { expect, test as base } from "./device";
 import { makeEpub } from "./library-epub";
 import { openDetails } from "./shelf";
+import { openSettings } from "./settings";
 
 interface Online {
   url: string;
@@ -251,7 +252,7 @@ test("cancels a running download", async ({ page, device, online }) => {
 test("adds a catalog with a password, and browses, searches and downloads", async ({ page, device, online }) => {
   const phone = await device({ testLibrary: true, online: online.url });
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "书库");
   await page.getByRole("button", { name: "添加书库" }).click();
   await page.getByLabel("地址", { exact: true }).fill(`${online.url}/opds`);
   await page.getByLabel("名称", { exact: true }).fill("家里的书");
@@ -288,7 +289,7 @@ test("a new user name for a catalog keeps the saved password", async ({ page, de
   const phone = await device({ testLibrary: true, online: online.url });
   await phone.call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "old", password: "secret" });
   await page.goto(phone.url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "书库");
   await page.getByRole("button", { name: "修改“家里的书”" }).click();
   await page.getByLabel("用户名", { exact: true }).fill("me");
   await page.getByRole("button", { name: "保存" }).click();
@@ -299,7 +300,7 @@ test("a new user name for a catalog keeps the saved password", async ({ page, de
 test("explains a wrong address of a catalog", async ({ page, device, online }) => {
   const { url } = await device({ testLibrary: true, online: online.url });
   await page.goto(url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "书库");
   await page.getByRole("button", { name: "添加书库" }).click();
   await page.getByLabel("地址", { exact: true }).fill("http://books.example.org/opds");
   await page.getByRole("button", { name: "保存" }).click();
@@ -308,7 +309,9 @@ test("explains a wrong address of a catalog", async ({ page, device, online }) =
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByRole("alert")).toContainText("这个地址不是书库");
   await page.getByRole("button", { name: "关闭" }).click();
-  await page.getByRole("button", { name: "删除“127.0.0.1”" }).click();
+  await page.getByRole("button", { name: "修改“127.0.0.1”" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
+  await expect(page.getByRole("dialog")).toContainText("删除书库“127.0.0.1”？");
   await page.getByRole("dialog").getByRole("button", { name: "删除" }).click();
   await expect(page.getByText("还没有添加书库。")).toBeVisible();
 });
@@ -337,12 +340,11 @@ test("looks up a book and replaces only the selected parts", async ({ page, devi
 test("the settings change the language and the appearance, and keep them", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
   await page.goto(url);
-  await page.getByRole("button", { name: "设置" }).click();
-  await page.getByText("墨水屏").click();
+  await openSettings(page, "外观与语言");
+  await page.getByRole("radio", { name: /墨水屏/ }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "eink");
-  await page.getByText("English").click();
-  await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
-  await expect(page.getByText(/Version \d/)).toBeVisible();
+  await page.getByRole("radio", { name: "English" }).click();
+  await expect(page.getByRole("heading", { name: "Appearance and language" })).toBeVisible();
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "eink");
   await expect(page.locator(".library-views").getByRole("button", { name: "Books" })).toBeVisible();
@@ -351,7 +353,7 @@ test("the settings change the language and the appearance, and keep them", async
 test("the about page has the full licences", async ({ page, device }) => {
   const { url } = await device({ testLibrary: true });
   await page.goto(url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "关于");
   await page.getByText("使用的开源软件").click();
   const parts = page.locator(".settings-licences > li");
   for (const [name, words] of [

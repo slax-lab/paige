@@ -8,7 +8,7 @@ import "./library.css";
 import { errorText, texts } from "./text";
 
 /** Adds or changes a catalog of the user. The settings page uses it. */
-export function CatalogDialog(props: { source?: Source; onClose: () => void }) {
+export function CatalogDialog(props: { source?: Source; onClose: () => void; onDelete?: () => void }) {
   const text = useText(texts);
   const { onClose } = props;
   const [source, setSource] = useState(props.source);
@@ -104,6 +104,11 @@ export function CatalogDialog(props: { source?: Source; onClose: () => void }) {
         )}
         {busy && <p role="status">{text.checking}</p>}
         <div className="library-actions">
+          {props.onDelete && (
+            <button type="button" className="danger library-left" disabled={busy} onClick={props.onDelete}>
+              {text.delete}
+            </button>
+          )}
           <button type="button" onClick={onClose}>
             {warning ? text.close : text.cancel}
           </button>

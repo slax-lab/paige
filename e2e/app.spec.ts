@@ -1,5 +1,6 @@
 import { expect, test } from "./device";
 import { makeEpub } from "./library-epub";
+import { openSettings, settingsRow } from "./settings";
 import { openDetails } from "./shelf";
 
 test("the user sees the three pages", async ({ page, device }) => {
@@ -57,7 +58,7 @@ test("the app says when the data does not open", async ({ page, device }) => {
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("the back button of Android closes a dialog, then goes to the shelf, then leaves the app", async ({ page, device }) => {
+test("the back button of Android closes a dialog, then goes to the shelf, then leaves the app", async ({ page, device }, { project }) => {
   const { url } = await device({ testLibrary: true });
   await page.goto(url);
   // `true`: nothing used the event, so MainActivity.kt puts the app in the background.
@@ -68,12 +69,18 @@ test("the back button of Android closes a dialog, then goes to the shelf, then l
     expect(await back()).toBe(false);
     await current("书架");
   }
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "设备与同步");
   await page.getByRole("button", { name: "连接设备" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(await back()).toBe(false);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await current("设置");
+  // A narrow window goes back to the list first.
+  if (project.name === "phone") {
+    expect(await back()).toBe(false);
+    await current("设置");
+    await expect(settingsRow(page, "设备与同步")).toBeVisible();
+  }
   expect(await back()).toBe(false);
   await current("书架");
   expect(await back()).toBe(true);

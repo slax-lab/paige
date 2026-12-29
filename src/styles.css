@@ -308,6 +308,224 @@ textarea {
   }
 }
 
+/* Rows in a panel: a setting, a choice or an action on each line. */
+.rows-group {
+  display: grid;
+  gap: var(--gap-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rows {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: var(--border) solid var(--line);
+  border-radius: calc(1.5 * var(--radius));
+  background: var(--panel);
+  list-style: none;
+}
+
+.rows > * {
+  position: relative;
+}
+
+.rows > :not(:first-child, dialog)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--gap-4);
+  border-top: var(--border) solid var(--line);
+}
+
+h2.rows-title,
+.rows-note {
+  padding: 0 var(--gap-4);
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+
+.rows-group > .error {
+  padding: 0 var(--gap-4);
+  color: var(--danger);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+  width: 100%;
+  min-height: 52px;
+  padding: var(--gap-2) var(--gap-4);
+  text-align: start;
+}
+
+button.row {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+label.row {
+  cursor: pointer;
+}
+
+button.row:hover {
+  background: none;
+}
+
+/* After a tap, a touch screen keeps the hover style. */
+@media (hover: hover) {
+  button.row:hover {
+    background: var(--sunken);
+  }
+}
+
+.row:focus-visible,
+label.row:has(:focus-visible) {
+  outline: 2px solid var(--moss);
+  outline-offset: -2px;
+}
+
+.row svg {
+  flex: none;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.row-text > .small {
+  display: block;
+}
+
+.row-text strong {
+  display: block;
+  font-weight: inherit;
+}
+
+.row-value {
+  max-width: 60%;
+  color: var(--muted);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.row-value.error {
+  color: var(--danger);
+}
+
+.row-next {
+  display: flex;
+  margin-inline-start: calc(-1 * var(--gap-1));
+  color: var(--muted);
+}
+
+.row-action {
+  color: var(--moss);
+}
+
+/* A button inside a row. */
+button.row-button {
+  flex: none;
+  margin-inline-end: calc(-1 * var(--gap-3));
+  padding: 0 var(--gap-3);
+  border-color: transparent;
+  background: none;
+}
+
+.row input[type="radio"],
+.row input.switch {
+  position: relative;
+  flex: none;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  outline: 0;
+  cursor: inherit;
+}
+
+/* The check mark of the selected choice. */
+.row input[type="radio"] {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  background: none;
+}
+
+.row input[type="radio"]:checked::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 7px;
+  width: 6px;
+  height: 12px;
+  border: solid var(--moss);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.row:has(input:disabled) {
+  cursor: default;
+}
+
+.row:has(input:disabled) .row-text {
+  color: var(--muted);
+}
+
+.row input.switch {
+  width: 44px;
+  height: 26px;
+  border: 2px solid var(--muted);
+  border-radius: 99px;
+  background: none;
+  transition: background var(--motion);
+}
+
+.row input.switch::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--motion);
+}
+
+.row input.switch:checked {
+  border-color: var(--moss);
+  background: var(--moss);
+}
+
+.row input.switch:checked::before {
+  background: var(--on-moss);
+  transform: translateX(18px);
+}
+
+/* The system replaces the colours here, so its own checkbox shows the state. */
+@media (forced-colors: active) {
+  .row input.switch {
+    width: 20px;
+    height: 20px;
+    appearance: auto;
+  }
+
+  .row input.switch::before {
+    content: none;
+  }
+}
+
 /* The app frame: a rail on wide windows, a bar at the bottom on phones. */
 .frame {
   display: grid;

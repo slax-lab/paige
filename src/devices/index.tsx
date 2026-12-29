@@ -1,4 +1,4 @@
 import "./devices.css";
 
-export { DeviceSettings } from "./Settings";
+export { type Devices, DeviceSettings, useDevices, useDeviceSummary } from "./Settings";
 export { useSyncOnReturn } from "./useSyncOnReturn";

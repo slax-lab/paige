@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { AppState, BookProgress, Device, SyncState } from "../commands";
+import type { BookProgress, Device, SyncState } from "../commands";
 import { Dialog } from "../ui/Dialog";
+import { Mark } from "../ui/Mark";
 import { useLanguage, useText } from "../ui/text";
 import { percentOf, useBookProgress } from "../ui/useBookProgress";
 import { Connect } from "./Connect";
@@ -9,8 +10,8 @@ import { ErrorText } from "./fields";
 import { errorText, texts } from "./text";
 import { useAction } from "./useAction";
 
-/** Sections of the settings page: the devices, and the sync state if there is more than one device. */
-export function DeviceSettings({ state }: { state: AppState }) {
+/** The devices of the user and the state of the sync. */
+export function useDevices() {
   const [devices, setDevices] = useState<Device[]>();
   const [error, setError] = useState<CallError>();
   const [sync, setSync] = useState<SyncState>();
@@ -37,10 +38,32 @@ export function DeviceSettings({ state }: { state: AppState }) {
     };
   }, [load]);
 
+  return { devices, error, sync, setSync, load };
+}
+
+export type Devices = ReturnType<typeof useDevices>;
+
+const statusOf = (sync: SyncState) => (sync.status === "idle" && !sync.lastSyncAt ? "never" : sync.status);
+
+/** The state for the list of the settings. */
+export function useDeviceSummary({ devices, error, sync }: Devices, removed: boolean): { text: string; failed?: boolean } | undefined {
+  const text = useText(texts);
+  const books = useBookProgress();
+  if (!devices) return error && { text: text.notLoaded, failed: true };
+  if (devices.length === 1) return removed ? { text: text.removedShort, failed: true } : { text: text.alone };
+  if (!sync) return;
+  const status = statusOf(sync);
+  if (status === "idle" && books?.missing) return { text: text.booksShort(books.missing) };
+  return { text: text.syncStates[status], failed: status === "failed" };
+}
+
+/** A page of the settings: the devices, and the sync state if there is more than one device. */
+export function DeviceSettings({ from, removed }: { from: Devices; removed: boolean }) {
+  const { devices, error, sync, setSync, load } = from;
   return (
     <>
-      <Devices devices={devices} error={error} removed={state.status === "open" && state.removed} onChange={load} />
       {devices && devices.length > 1 && <Sync state={sync} onChange={setSync} />}
+      <DeviceList devices={devices} error={error} removed={removed} onChange={load} />
     </>
   );
 }
@@ -100,20 +123,31 @@ function Sync({ state, onChange }: { state?: SyncState; onChange: (state: SyncSt
   const ago = useAgo();
   const { busy, error, run } = useAction();
   if (!state) return null;
-  const status = state.status === "idle" && !state.lastSyncAt ? "never" : state.status;
+  const status = statusOf(state);
+  const details = [text.syncHelp[status], state.lastSyncAt && text.lastSync(ago(state.lastSyncAt))].filter(Boolean).join(" ");
   return (
-    <section>
-      <h2>{text.sync}</h2>
-      <p role="status">{status === "idle" && books?.missing ? text.booksMissing : text.syncStates[status]}</p>
+    <div className="rows-group">
+      <div className="rows">
+        <div className="row">
+          <div className="row-text">
+            <span role="status">{status === "idle" && books?.missing ? text.booksMissing : text.syncStates[status]}</span>
+            {details && <span className="small muted">{details}</span>}
+          </div>
+          <button
+            type="button"
+            className="row-button row-action"
+            disabled={busy || state.status === "syncing"}
+            onClick={() => run(async () => onChange(await call("sync.now")))}
+          >
+            {text.syncNow}
+          </button>
+        </div>
+        {!!books?.missing && <Books {...books} />}
+      </div>
       {state.errorCode && <ErrorText>{errorText(text, { code: state.errorCode })}</ErrorText>}
-      {!!books?.missing && <Books {...books} />}
-      {state.lastSyncAt && <p className="small muted">{text.lastSync(ago(state.lastSyncAt))}</p>}
-      <p className="small muted">{text.syncNote}</p>
       <ErrorText>{error}</ErrorText>
-      <button type="button" disabled={busy || state.status === "syncing"} onClick={() => run(async () => onChange(await call("sync.now")))}>
-        {text.syncNow}
-      </button>
-    </section>
+      <p className="rows-note">{text.syncNote}</p>
+    </div>
   );
 }
 
@@ -144,11 +178,12 @@ function Books({ missing, download }: BookProgress) {
   );
 }
 
-function Devices(props: { devices?: Device[]; error?: CallError; removed: boolean; onChange: () => void }) {
+function DeviceList(props: { devices?: Device[]; error?: CallError; removed: boolean; onChange: () => void }) {
   const text = useText(texts);
   const ago = useAgo();
   const { devices, removed, onChange } = props;
   const [connecting, setConnecting] = useState(false);
+  const [shown, setShown] = useState<Device>();
   const [removing, setRemoving] = useState<Device>();
   const close = useCallback(() => setConnecting(false), []);
   const alone = devices?.length === 1;
@@ -158,59 +193,98 @@ function Devices(props: { devices?: Device[]; error?: CallError; removed: boolea
     if (device.online) return text.online;
     return device.lastSeenAt ? text.lastSeen(ago(device.lastSeenAt)) : text.notOnline;
   };
+  const about = (device: Device) => `${device.computer ? text.computer : text.phone} · ${state(device)}`;
+  const content = (device: Device) => (
+    <>
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+        {device.computer ? (
+          <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></>
+        ) : (
+          <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 19h4" /></>
+        )}
+      </svg>
+      <span className="row-text">
+        <strong><bdi>{device.name}</bdi></strong>
+        <span className="small muted">{about(device)}</span>
+      </span>
+    </>
+  );
   return (
-    <section>
-      <h2>{text.devices}</h2>
-      {removed && alone && <p className="devices-note">{text.removedNote}</p>}
-      {alone && <p>{text.aloneText}</p>}
-      {devices && !alone && (
-        <ul className="devices-list">
-          {devices.map((device) => (
-            <li key={device.id}>
-              <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                {device.computer ? (
-                  <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M12 17v4M7 21h10" /></>
+    <>
+      <div className="rows-group">
+        {!alone && <h2 className="rows-title">{text.devices}</h2>}
+        {removed && alone && <p className="devices-note">{text.removedNote}</p>}
+        {devices && !alone && (
+          <ul className="rows devices-list">
+            {devices.map((device) => (
+              <li key={device.id}>
+                {device.current ? (
+                  <div className="row">{content(device)}</div>
                 ) : (
-                  <><rect x="6" y="2" width="12" height="20" rx="2" /><path d="M10 19h4" /></>
+                  <button type="button" className="row" onClick={() => setShown(device)}>
+                    {content(device)}
+                    <span className="row-next">
+                      <Mark name="next" size={16} />
+                    </span>
+                  </button>
                 )}
-              </svg>
-              <div className="devices-info">
-                <strong><bdi>{device.name}</bdi></strong>
-                <span className="small muted">
-                  {device.computer ? text.computer : text.phone} · {state(device)}
-                </span>
-              </div>
-              {!device.current && (
-                <button type="button" className="danger" aria-label={text.removeName(device.name)} onClick={() => setRemoving(device)}>
-                  {text.remove}
-                </button>
-              )}
+              </li>
+            ))}
+            <li>
+              <button type="button" className="row row-action" onClick={() => setConnecting(true)}>
+                {text.connect}
+              </button>
             </li>
-          ))}
-        </ul>
-      )}
-      {!devices && !props.error && <p className="muted">{text.loading}</p>}
-      {props.error && (
-        <>
-          <ErrorText>{errorText(text, props.error)}</ErrorText>
-          <button type="button" onClick={onChange}>
-            {text.retry}
-          </button>
-        </>
-      )}
-      {devices && (
-        <div className="devices-row">
-          <button type="button" className="primary" onClick={() => setConnecting(true)}>
-            {text.connect}
-          </button>
-          {!alone && (
-            <button type="button" className="danger" onClick={() => setRemoving(current)}>
-              {text.leave}
+          </ul>
+        )}
+        {alone && (
+          <>
+            <div className="rows">
+              <button type="button" className="row row-action" onClick={() => setConnecting(true)}>
+                {text.connect}
+              </button>
+            </div>
+            <p className="rows-note">{text.aloneText}</p>
+          </>
+        )}
+        {!devices && !props.error && <p className="muted">{text.loading}</p>}
+        {props.error && (
+          <div className="devices-row">
+            <ErrorText>{errorText(text, props.error)}</ErrorText>
+            <button type="button" onClick={onChange}>
+              {text.retry}
             </button>
-          )}
+          </div>
+        )}
+      </div>
+      {devices && !alone && (
+        <div className="rows">
+          <button type="button" className="row danger" onClick={() => setRemoving(current)}>
+            {text.leave}
+          </button>
         </div>
       )}
       {connecting && <Connect onClose={close} />}
+      {shown && (
+        <Dialog title={shown.name} onClose={() => setShown(undefined)}>
+          <p className="muted">{about(shown)}</p>
+          <div className="devices-actions">
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                setShown(undefined);
+                setRemoving(shown);
+              }}
+            >
+              {text.remove}
+            </button>
+            <button type="button" onClick={() => setShown(undefined)}>
+              {text.close}
+            </button>
+          </div>
+        </Dialog>
+      )}
       {removing && (
         <Confirm
           title={removing.current ? text.leaveTitle : text.removeTitle(removing.name)}
@@ -221,6 +295,6 @@ function Devices(props: { devices?: Device[]; error?: CallError; removed: boolea
           {removing.current ? text.leaveText : text.removeText}
         </Confirm>
       )}
-    </section>
+    </>
   );
 }

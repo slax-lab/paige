@@ -5,6 +5,7 @@ import type { Locator } from "@playwright/test";
 import type { Question } from "../src/commands";
 import { eventually, test as base, pair } from "./devices";
 import { expect } from "./device";
+import { openSettings } from "./settings";
 
 const packs = "tests/fixtures/packs";
 const MESSAGE = "你划过的那句“银线”，今天再看，像不像一条**退路**？";
@@ -75,7 +76,7 @@ test("Paige writes a message each day, and the user answers it", async ({ page, 
 test("the user turns the message off", async ({ page, device, programs }) => {
   const here = await device({ testLibrary: true, programs, dailyWait: 0, queueWait: 0 });
   await page.goto(here.url);
-  await page.getByRole("button", { name: "设置" }).click();
+  await openSettings(page, "AI");
   const choice = page.getByRole("checkbox", { name: "小舒每天主动给我写几句话" });
   await expect(choice).toBeChecked();
   await choice.click();

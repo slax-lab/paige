@@ -47,43 +47,40 @@ export function Plugins() {
   const authorOf = (plugin: Plugin) => (plugin.author ? text.pluginBy(plugin.author) : text.pluginNoAuthor);
 
   return (
-    <section>
-      <h2>{text.plugins}</h2>
-      <p className="small muted">{text.pluginsNote}</p>
-      <ul className="settings-list">
+    <div className="rows-group">
+      <ul className="rows settings-list">
         {/* The translation is a part of the app, so the core does not list it. In a book, it has a switch next to the plugins. */}
-        <li>
-          <div>
+        <li className="row">
+          <div className="row-text">
             <strong>{reader.translation}</strong>
             <span className="small muted">{reader.plugin.translation}</span>
             <span className="small muted">{text.official}</span>
           </div>
         </li>
         {data?.map((plugin) => (
-          <li key={plugin.id}>
-            <div>
+          <li className="row" key={plugin.id}>
+            <div className="row-text">
               <strong>{plugin.name[language]}</strong>
               <span className="small muted">{plugin.description[language]}</span>
               <span className="small muted">{plugin.official ? text.official : authorOf(plugin)}</span>
             </div>
             {!plugin.official && (
-              <button type="button" className="danger" aria-label={text.remove(plugin.name[language])} onClick={() => setRemoved(plugin)}>
+              <button type="button" className="danger row-button" aria-label={text.remove(plugin.name[language])} onClick={() => setRemoved(plugin)}>
                 {text.removeShort}
               </button>
             )}
           </li>
         ))}
+        {!isPhone() && (
+          <li>
+            <input ref={input} type="file" accept=".json,application/json" hidden onChange={(event) => void choose(event)} />
+            <button type="button" className="row row-action" onClick={() => input.current?.click()}>
+              {text.installPlugin}
+            </button>
+          </li>
+        )}
       </ul>
-      {isPhone() ? (
-        <p className="small muted">{text.pluginsPhone}</p>
-      ) : (
-        <>
-          <input ref={input} type="file" accept=".json,application/json" hidden onChange={(event) => void choose(event)} />
-          <button type="button" onClick={() => input.current?.click()}>
-            {text.installPlugin}
-          </button>
-        </>
-      )}
+      <p className="rows-note">{isPhone() ? text.pluginsPhone : text.pluginsNote}</p>
       {error && (
         <p className="error" role="alert">
           {error}
@@ -122,6 +119,6 @@ export function Plugins() {
           <p>{text.removePluginText}</p>
         </ConfirmDialog>
       )}
-    </section>
+    </div>
   );
 }

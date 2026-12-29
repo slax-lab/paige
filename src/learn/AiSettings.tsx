@@ -3,30 +3,51 @@ import { type CallError, call } from "../api";
 import type { AiSource, Commands } from "../commands";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
+import { useRoute } from "./Ask";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
 type Sources = Commands["ai.sources"]["result"];
 type Type = AiSource["type"] | "none";
 
-/** A section of the settings page: the AI source of this computer. */
-export function AiSettings() {
+/** Who answers, for the list of the settings. */
+export function useAiSummary(): string | undefined {
   const text = useText(texts);
+  const [data] = useRoute();
+  if (!data) return;
+  const { route, sources } = data;
+  if (route.via !== "none") return route.name;
+  return sources.computer || route.name ? text.aiNotSet : text.aiOffline;
+}
+
+/** A page of the settings: the AI source of this computer. */
+export function AiSettings() {
   const sources = useData(() => call("ai.sources"), []);
   return (
-    <section className="learn-ai">
-      <h2>{text.aiTitle}</h2>
+    <>
       <Loaded from={sources}>
-        {(data) =>
-          data.computer ? (
-            <SourceForm sources={data} onSaved={sources.reload} />
-          ) : (
-            <p className="muted">{text.aiPhone}</p>
-          )
-        }
+        {(data) => (data.computer ? <SourceForm sources={data} onSaved={sources.reload} /> : <Phone />)}
       </Loaded>
       <DailyChoice />
-    </section>
+    </>
+  );
+}
+
+/** A phone has no source. It shows the computer that answers. */
+function Phone() {
+  const text = useText(texts);
+  const [data] = useRoute();
+  const route = data?.route;
+  return (
+    <div className="rows-group">
+      <div className="rows">
+        <p className="row">
+          <span className="row-text">{text.aiComputer}</span>
+          <span className="row-value">{route && (route.name ?? text.aiOffline)}</span>
+        </p>
+      </div>
+      <p className="rows-note">{route?.via === "none" && route.name ? text.route.noSource(route.name) : text.aiPhone}</p>
+    </div>
   );
 }
 
@@ -41,18 +62,20 @@ function DailyChoice() {
     call("ai.setDaily", { on }).catch((reason: CallError) => setError(reason.code));
   };
   return (
-    <>
-      <label className="settings-check">
-        <input type="checkbox" checked={data.on} onChange={(event) => change(event.target.checked)} />
-        {text.dailyOn}
-      </label>
-      <p className="small muted">{text.dailyNote}</p>
+    <div className="rows-group">
+      <div className="rows">
+        <label className="row">
+          <span className="row-text">{text.dailyOn}</span>
+          <input type="checkbox" className="switch" checked={data.on} onChange={(event) => change(event.target.checked)} />
+        </label>
+      </div>
+      <p className="rows-note">{text.dailyNote}</p>
       {error && (
         <p className="error" role="alert">
           {errorText(text, error)}
         </p>
       )}
-    </>
+    </div>
   );
 }
 
@@ -109,7 +132,11 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
 
   const option = (value: Type, label: string, note: string, available = true, fields?: ReactNode) => (
     <div className="learn-source">
-      <label>
+      <label className="row">
+        <span className="row-text">
+          {label}
+          <span className="small muted">{note}</span>
+        </span>
         <input
           type="radio"
           name="learn-source"
@@ -117,10 +144,6 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
           disabled={busy || (!available && type !== value)}
           onChange={() => choose(value)}
         />
-        <span>
-          {label}
-          <span className="small muted">{note}</span>
-        </span>
       </label>
       {type === value && fields}
     </div>
@@ -149,10 +172,10 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
   );
 
   return (
-    <form onSubmit={submit} autoComplete="off">
-      <p className="small muted">{text.aiNote}</p>
-      <fieldset>
-        <legend className="learn-hidden">{text.aiTitle}</legend>
+    <form className="learn-ai" onSubmit={submit} autoComplete="off">
+      <div className="rows-group" role="radiogroup" aria-label={text.aiChoose}>
+        <h2 className="rows-title">{text.aiChoose}</h2>
+        <div className="rows">
         {option("claude", text.claude, sources.claude ? text.installedClaude : text.missingClaude, sources.claude)}
         {option("codex", text.codex, sources.codex ? text.installedCodex : text.missingCodex, sources.codex)}
         {option(
@@ -205,27 +228,27 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
           </div>,
         )}
         {option("none", text.aiNone, text.aiNoneNote)}
-      </fieldset>
-      <div className="learn-row learn-ai-state">
+        </div>
+        <p className="rows-note">{text.aiNote}</p>
         {selected && same && (
-          <button type="button" disabled={busy} onClick={() => void test()}>
-            {text.test}
-          </button>
+          <div className="rows learn-ai-test">
+            <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
+              {text.test}
+            </button>
+          </div>
         )}
-        <p role="status" className={state?.status === "failed" ? "error" : "muted"}>
+        <p role="status" className={state?.status === "failed" ? "rows-note error" : "rows-note"}>
           {state?.status === "testing" ? text.testing : state?.status === "saved" ? text.saved : state?.detail}
         </p>
       </div>
       {sources.keys.length > 0 && (
-        <div>
-          <h3>{text.keys}</h3>
-          <ul className="learn-list" aria-label={text.keys}>
+        <div className="rows-group">
+          <h2 className="rows-title">{text.keys}</h2>
+          <ul className="rows" aria-label={text.keys}>
             {sources.keys.map(({ id, name }) => (
-              <li key={id}>
-                <div className="learn-row">
-                  <span>{name}</span>
-                  <ConfirmButton label={text.remove} confirm={text.removeConfirm} onConfirm={() => void deleteKey(id)} />
-                </div>
+              <li className="row" key={id}>
+                <span className="row-text">{name}</span>
+                <ConfirmButton label={text.remove} confirm={text.removeConfirm} onConfirm={() => void deleteKey(id)} />
               </li>
             ))}
           </ul>

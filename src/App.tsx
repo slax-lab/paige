@@ -8,7 +8,7 @@ import { LogButton } from "./log";
 import { reportStep } from "./log/report";
 import { Reader } from "./reader";
 import { TranslationNotice } from "./reader/translation";
-import { Settings } from "./settings";
+import { isWide, type Section, Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
 import { closeTopDialog } from "./ui/Dialog";
 import { Mark } from "./ui/Mark";
@@ -39,6 +39,7 @@ export function App() {
   const text = useText(texts);
   const [state, setState] = useState<AppState>();
   const [tab, setTab] = useState<(typeof tabs)[number]>("library");
+  const [section, setSection] = useState<Section>();
   const [reading, setReading] = useState<{ bookId: string; place?: Place; recap?: boolean }>();
 
   useEffect(() => {
@@ -72,12 +73,14 @@ export function App() {
       if (closeTopDialog()) event.preventDefault();
       else if (tab !== "library") {
         event.preventDefault();
-        setTab("library");
+        // On a narrow window, a page of the settings replaces their list.
+        if (tab === "settings" && section && !isWide()) setSection(undefined);
+        else setTab("library");
       }
     };
     window.addEventListener("paige:back", back);
     return () => window.removeEventListener("paige:back", back);
-  }, [reading, tab]);
+  }, [reading, tab, section]);
 
   const open = useCallback((bookId: string, place?: Place) => setReading({ bookId, place }), []);
 
@@ -119,7 +122,15 @@ export function App() {
       <nav>
         <div className="brand">{text.brand}</div>
         {tabs.map((name) => (
-          <button type="button" key={name} aria-current={name === tab ? "page" : undefined} onClick={() => setTab(name)}>
+          <button
+            type="button"
+            key={name}
+            aria-current={name === tab ? "page" : undefined}
+            onClick={() => {
+              setTab(name);
+              setSection(undefined);
+            }}
+          >
             <span className="nav-icon">
               <Mark name={name} size={24} />
             </span>
@@ -136,7 +147,7 @@ export function App() {
         {tab !== "settings" && <UpdateNotice />}
         {tab === "library" && <Library onOpen={open} />}
         {tab === "learn" && <Learn onOpen={open} />}
-        {tab === "settings" && <Settings state={state} />}
+        {tab === "settings" && <Settings state={state} section={section} onSection={setSection} />}
       </main>
       <TranslationNotice onOpen={open} />
     </div>
