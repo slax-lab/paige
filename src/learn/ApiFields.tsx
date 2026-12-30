@@ -49,8 +49,11 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
   const last = [...sources.recent, sources.selected].filter(isApi).findLast((one) => providerOf(one) === provider);
   const [address, setAddress] = useState(known?.baseUrl ?? (last?.type === "openai" ? last.baseUrl : ""));
   const [key, setKey] = useState("");
-  const [model, setModel] = useState(last?.model ?? (provider === CLAUDE ? "claude-opus-5-6" : ""));
+  // Until the user changes it, the field follows the other devices.
+  const [typed, setModel] = useState<string>();
+  const model = typed ?? last?.model ?? (provider === CLAUDE ? "claude-opus-5-6" : "");
   const [list, setList] = useState<string[]>();
+  const [typing, setTyping] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const request = useRef(0);
@@ -77,6 +80,7 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
       const models = await call("ai.apiModels", { source, key: key.trim() || undefined });
       if (mine !== request.current) return;
       setList(models);
+      setTyping(false);
       if (!models.length) setError(text.noModels);
     } catch (reason) {
       if (mine === request.current) setError(errorText(text, (reason as CallError).code));
@@ -123,26 +127,53 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
             forget();
           }}
         />
-        <span className="small muted">{sources.computer ? text.keyNote : text.keyNotePhone}</span>
+        <span className="small muted">{text.keyNote}</span>
       </label>
       {known?.keyPage && (
         <a className="small" href={known.keyPage} target="_blank" rel="noreferrer">
           {text.getKey(known.name)}
         </a>
       )}
-      <label>
-        {text.model}
-        <input required maxLength={200} spellCheck={false} autoCapitalize="none" value={model} onChange={(event) => setModel(event.target.value)} />
-      </label>
-      {!!list?.length && (
+      {list?.length ? (
         <div className="menu-field">
-          <span aria-hidden="true">{text.modelList(list.length)}</span>
+          <span aria-hidden="true">{text.model}</span>
           <Menu
-            label={text.modelList(list.length)}
-            value={list.includes(model) ? model : text.chooseModel}
-            groups={[list.map((id) => ({ key: id, label: id, checked: id === model, onSelect: () => setModel(id) }))]}
+            label={text.model}
+            value={model || text.chooseModel}
+            groups={[
+              // The list of a service is not always complete, so the model of the user stays.
+              (model && !list.includes(model) ? [model, ...list] : list).map((id) => ({
+                key: id,
+                label: id,
+                checked: id === model,
+                onSelect: () => setModel(id),
+              })),
+              [
+                {
+                  key: "other name",
+                  label: text.otherModel,
+                  onSelect: () => {
+                    forget();
+                    setTyping(true);
+                  },
+                },
+              ],
+            ]}
           />
         </div>
+      ) : (
+        <label>
+          {text.model}
+          <input
+            required
+            autoFocus={typing}
+            maxLength={200}
+            spellCheck={false}
+            autoCapitalize="none"
+            value={model}
+            onChange={(event) => setModel(event.target.value)}
+          />
+        </label>
       )}
       {error && (
         <p className="error small" role="alert">

@@ -1,4 +1,5 @@
 import { connect, expect, test } from "./devices";
+import { chooseIn } from "./select";
 import { openSettings, settingsRow } from "./settings";
 
 const pages = ["设备与同步", "AI", "语音识别", "书库", "插件", "外观与语言", "关于"];
@@ -70,6 +71,28 @@ test("the list says the current state", async ({ page, device }) => {
   await page.goto(phone.url);
   await openSettings(page, "AI");
   await expect(page.locator(".settings-page").getByText("Test computer")).toBeVisible();
+});
+
+test("a service that the user saves on a computer is ready on the phone", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const phone = await device({ testLibrary: true, phone: true });
+  await connect(phone, computer);
+  await page.goto(phone.url);
+  await openSettings(page, "AI");
+  const source = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+  await computer.call("ai.select", { source, key: "shared-key", share: true });
+  const keys = page.getByRole("list", { name: "已保存的密钥" }).getByRole("listitem");
+  await expect(keys).toHaveText([/api\.deepseek\.com/], { timeout: 15_000 });
+  // The phone lists the service, but does not use it before the user saves it here.
+  await expect(page.getByRole("button", { name: /^2\. API 密钥.*没有选择/ })).toBeVisible();
+  expect((await phone.call<{ selected?: unknown }>("ai.sources")).selected).toBeUndefined();
+  await page.getByRole("button", { name: /^2\. API 密钥/ }).click();
+  await chooseIn(page, "服务商", "DeepSeek");
+  await expect(page.getByLabel("模型", { exact: true })).toHaveValue("deepseek-flash");
+  await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("已保存。", { exact: true })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-shared-${test.info().project.name}.png`, fullPage: true });
 });
 
 test("the default page and its dialog stay when the window gets narrow", async ({ page, device }) => {
