@@ -257,12 +257,13 @@ impl Stored {
     }
 }
 
-/// A computer uses its own source first. A phone asks a computer first, and uses its own API when none can answer.
+/// A computer uses its own source first. A phone asks a computer first, and uses its own API when none can answer. The user
+/// can also put the API first.
 /// `whole_book` is for a translation or a plugin. A phone stops an app in the background, so only a computer does them.
 pub async fn route(app: &App, whole_book: bool) -> Result<Route> {
     let route = |via, name| Route { via, name };
     let own = || Ok::<_, Error>(source::selected(app)?.map(|source| route(Via::Local, Some(source.name()))));
-    if app.config().computer
+    if (app.config().computer || (!whole_book && source::phone_first(app)?))
         && let Some(own) = own()?
     {
         return Ok(own);

@@ -96,7 +96,7 @@ test("a stop on the phone ends the work of the computer", async ({ page, device,
   await expect.poll(() => model.cancelled).toBe(1);
 });
 
-test("the user chooses the model of the computer on the phone", async ({ page, device }) => {
+test("the user chooses the model of the computer on the phone", async ({ page, device, model: api }) => {
   const programs = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
   const efforts = ["low", "medium", "high", "xhigh", "max"];
   const models = [
@@ -141,6 +141,32 @@ esac
   await send(page, "它为什么慢？");
   await expect(panel.locator(".learn-question")).toContainText("因为它很小心。");
   expect(await readFile(path.join(programs, "arguments"), "utf8")).toContain("--model haiku --effort low");
+
+  // The phone has its own service. The computer still answers first, until the user chooses the service in the menu.
+  const own = { type: "openai", baseUrl: api.url, model: "deepseek-flash" };
+  api.finish();
+  await phone.call("ai.select", { source: own });
+  expect(await route(phone)).toBe("computer");
+  await model.click();
+  await page.getByRole("menuitemradio", { name: /^127/ }).click();
+  await expect(model).toHaveText("deepseek-flash");
+  await eventually(() => route(phone)).toBe("local");
+  await send(page, "它饿吗？");
+  await expect(panel.locator(".learn-question").filter({ hasText: "它饿吗？" })).toContainText("因为它很小心。");
+  expect(api.prompts).toHaveLength(1);
+
+  await model.click();
+  await expect(page.getByRole("menuitemradio")).toHaveText(["127.0.0.1deepseek-flash", "Claude电脑"]);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-switch-${test.info().project.name}.png` });
+  await page.getByRole("menuitemradio", { name: /^Claude/ }).click();
+  await expect(model).toHaveText("Haiku 5.5");
+  await eventually(() => route(phone)).toBe("computer");
+  await send(page, "它去哪里？");
+  await expect(panel.locator(".learn-question").filter({ hasText: "它去哪里？" })).toContainText("因为它很小心。");
+  expect(api.prompts).toHaveLength(1);
+  // The service stays for the time without a computer.
+  await computer.quit();
+  await eventually(() => route(phone)).toBe("local");
 });
 
 test("the computer answers first, and the API of the phone answers without it", async ({ page, device, model }) => {
