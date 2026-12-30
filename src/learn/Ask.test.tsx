@@ -570,7 +570,7 @@ test("a panel that opens again during a slow change keeps the last choice", asyn
   first.unmount();
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
   // The change still runs, so the new panel shows it.
-  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await pick("模型 GPT-A", /^DeepSeek/);
   await waitFor(() => expect(selections()).toEqual([deepseek]));
   open();
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -626,7 +626,7 @@ test("a question goes out at once after a newer choice replaces a slow one", asy
   fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
   fireEvent.change(field(), { target: { value: "为什么？" } });
   fireEvent.keyDown(field(), { key: "Enter" });
-  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await pick("模型 GPT-A", /^DeepSeek/);
   await waitFor(() => expect(asked()).toHaveLength(1));
   open();
 });
