@@ -20,6 +20,8 @@ pub(super) const SELECTED: &str = "ai.source";
 /// The last choice of each program and each service, so that a change to another source and back keeps the model and the
 /// address.
 const RECENT: &str = "ai.recent";
+/// On a phone: `true` if the user chose its own API in the menu, also for the time when a computer is online.
+pub(super) const PHONE_FIRST: &str = "ai.phoneFirst";
 /// The key names of the services in `RECENT` that came from another device, and that the user did not choose here.
 pub(super) const RECEIVED: &str = "ai.received";
 /// The levels that the user can choose, from the shortest thinking to the longest. The programs also have levels that
@@ -184,7 +186,7 @@ fn check_address(address: &str) -> Result<()> {
         .ok_or_else(bad)
 }
 
-/// The source of this device. On a phone, it answers only when no computer does.
+/// The source of this device. On a phone, it answers only when no computer does, or with `phone_first`.
 pub fn selected(app: &App) -> Result<Option<AiSource>> {
     let store = app.store()?;
     let selected: Option<AiSource> = store.local(SELECTED)?.flatten();
@@ -197,6 +199,29 @@ pub fn selected(app: &App) -> Result<Option<AiSource>> {
     let received: Vec<String> = store.local(RECEIVED)?.unwrap_or_default();
     let is_received = |source: &AiSource| source.key_name().is_some_and(|name| received.contains(&name));
     Ok(recent.into_iter().rfind(|source| !is_received(source)))
+}
+
+/// `true` if this phone answers with its own API, also while a computer is online.
+pub fn phone_first(app: &App) -> Result<bool> {
+    let chosen = !app.config().computer && app.store()?.local(PHONE_FIRST)?.unwrap_or(false);
+    Ok(chosen && selected(app)?.is_some())
+}
+
+fn check_phone(app: &App) -> Result<()> {
+    if app.config().computer {
+        return Err(Error::new("badRequest", "a computer always uses its own source first"));
+    }
+    Ok(())
+}
+
+/// The computer answers this phone first again. The source stays for the time without a computer.
+pub async fn computer_first(app: &App) -> Result<()> {
+    check_phone(app)?;
+    let _one = app.ai().sources.lock().await;
+    app.store()?.set_local(PHONE_FIRST, &false)?;
+    app.ai().running.wake.notify_one();
+    app.emit("ai.selected", ());
+    Ok(())
 }
 
 /// The last choices, with the source that is selected now.
@@ -229,6 +254,14 @@ pub fn announce(app: &App) {
 
 /// With `share` or a new key, the other devices of the user get the service, its model and its key.
 pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, share: bool) -> Result<()> {
+    choose(app, source, key, share, false).await
+}
+
+/// The same as `select`. With `first`, this phone then answers before a computer. Without it, the order stays.
+pub async fn choose(app: &App, source: Option<AiSource>, key: Option<String>, share: bool, first: bool) -> Result<()> {
+    if first {
+        check_phone(app)?;
+    }
     let _one = app.ai().sources.lock().await;
     let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
     if let Some(source) = &source {
@@ -250,9 +283,13 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, sh
         if share || key.is_some() {
             shared::publish(app, source).await?;
         }
+        if first {
+            app.store()?.set_local(PHONE_FIRST, &true)?;
+        }
     } else if !app.config().computer {
         // A saved service would answer again. Its key stays in the list of the keys.
         recent.clear();
+        app.store()?.set_local(PHONE_FIRST, &false)?;
     }
     write(app, &recent, &source)
 }
@@ -333,6 +370,8 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     recent.retain(|source| !is_lost(source));
     app.store()?.set_local(RECENT, &recent)?;
     if was_selected {
+        // Another saved service can follow, but the user did not choose that one.
+        app.store()?.set_local(PHONE_FIRST, &false)?;
         app.store()?.set_local(SELECTED, &None::<AiSource>)?;
         app.emit("ai.selected", ());
     }
@@ -375,6 +414,7 @@ pub struct Sources {
     agy: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     selected: Option<AiSource>,
+    phone_first: bool,
     recent: Vec<AiSource>,
     keys: Vec<Key>,
 }
@@ -387,6 +427,7 @@ pub async fn sources(app: &App) -> Result<Sources> {
         codex: computer && program::find(app, "codex").await.is_some(),
         agy: computer && program::find(app, "agy").await.is_some(),
         selected: selected(app)?,
+        phone_first: phone_first(app)?,
         recent: recent(app)?,
         keys: keys(app).await?,
     })
