@@ -334,6 +334,16 @@ test("a phone has no menus for a computer with an older app", async () => {
   expect(calls.some(([name]) => name === "ai.models")).toBe(false);
 });
 
+test("a phone with its own key shows the model of the computer that answers first", async () => {
+  const deepseek = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+  replies["ai.route"] = { via: "computer", name: "书房" };
+  replies["ai.sources"] = { computer: false, selected: deepseek, recent: [deepseek], keys: [] };
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  screen.getByText("问题由你的电脑“书房”回答");
+});
+
 test("a phone with its own key has the menu of its services, and no line about a computer", async () => {
   const deepseek = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
   const kimi = { type: "openai", baseUrl: "https://api.moonshot.cn/v1", model: "kimi-k3" };
