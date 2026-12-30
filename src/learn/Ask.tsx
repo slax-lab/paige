@@ -5,8 +5,10 @@ import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { useVoice } from "../voice/useVoice";
+import { onChange, settled, stamped, useChange } from "./choice";
 import { Markdown } from "./Markdown";
-import { OwnMenus, RemoteMenus } from "./ModelMenus";
+import { OwnMenus, PhoneMenus } from "./ModelMenus";
+import { paced, shared } from "./order";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
@@ -21,7 +23,11 @@ function previewText(answer: string) {
 }
 
 /** The user can close the panel to look at the page. The text must not get lost. */
-const drafts = new Map<string, string>();
+const drafts = shared<Record<string, string>>({});
+/** The drafts that go out now. A panel that opens again must not send them a second time. */
+const sends = shared<Record<string, boolean>>({});
+/** Why a draft did not go out. */
+const failures = shared<Record<string, string | undefined>>({});
 
 /** The message that Paige writes each day. It has no question and no book. */
 export const isDaily = (question: Question) => question.id.startsWith("daily/");
@@ -94,13 +100,15 @@ export function Composer(props: {
   const text = useText(texts);
   const { bookId, place, answering } = props;
   const draftKey = props.topicId ? `topic/${props.topicId}` : (bookId ?? "");
-  const [draft, setDraft] = useState(drafts.get(draftKey) ?? "");
-  const [error, setError] = useState<string>();
-  const [sending, setSending] = useState(false);
+  const draft = drafts.use()[draftKey] ?? "";
+  const error = failures.use()[draftKey];
+  const setError = (code?: string) => failures.set({ ...failures.get(), [draftKey]: code });
+  // Only a panel that was closed at the failure still has to show it.
+  useEffect(() => () => failures.set({ ...failures.get(), [draftKey]: undefined }), [draftKey]);
+  const sending = sends.use()[draftKey] ?? false;
   const field = useRef<HTMLTextAreaElement>(null);
   const note = useId();
-  const [route, reloadRoute] = useRoute();
-
+  const [route] = useRoute();
   // On a phone, the focus opens the keyboard. It would cover the old answers.
   useEffect(() => {
     if (place || props.quote || (bookId && matchMedia("(pointer: fine)").matches)) {
@@ -114,9 +122,7 @@ export function Composer(props: {
   };
 
   const change = (next: string) => {
-    if (next) drafts.set(draftKey, next);
-    else drafts.delete(draftKey);
-    setDraft(next);
+    drafts.set({ ...drafts.get(), [draftKey]: next });
   };
 
   const voice = useVoice(field, change, draftKey, sending);
@@ -131,10 +137,13 @@ export function Composer(props: {
 
   const ask = async () => {
     const question = draft.trim();
-    if (!question || sending || voice.busy) return;
+    if (!question || sends.get()[draftKey] || voice.busy) return;
+    const setSending = (on: boolean) => sends.set({ ...sends.get(), [draftKey]: on });
     setSending(true);
     setError(undefined);
     try {
+      // The question goes to the AI that the menu shows. Without the change, the user decides again.
+      if (!(await settled())) return;
       await call("ai.ask", {
         bookId,
         place,
@@ -143,7 +152,8 @@ export function Composer(props: {
         topicId: props.topicId,
         quoteId: props.quote?.id,
       });
-      change("");
+      // The user can write more during a slow change of the AI.
+      if (drafts.get()[draftKey] === draft) change("");
       await props.onAsked();
     } catch (reason) {
       setError((reason as CallError).code);
@@ -162,10 +172,9 @@ export function Composer(props: {
 
   const wholeBook = !!bookId && !place;
   const sent = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
-  // A phone that answers with its own API has the same menus as a computer.
-  const own = route?.sources.computer || route?.route.via === "local";
-  // The menus already name the AI of this device.
-  const receiver = route && route.route.via !== "local" && (
+  // The menus already name the AI of this device. During a change, the route is old.
+  const { saving, saves } = useChange();
+  const receiver = route && !saving && route.at >= saves && route.route.via !== "local" && (
     <p className="small muted" title={sent}>
       {routeText(text, route.route, route.sources.computer)}
     </p>
@@ -180,8 +189,6 @@ export function Composer(props: {
     >
       {wholeBook && (
         <p id={note}>
-          <strong>{text.wholeBook}</strong>
-          <br />
           <span className="small muted">{text.wholeBookNote}</span>
         </p>
       )}
@@ -221,11 +228,9 @@ export function Composer(props: {
         {voice.status}
         <div className="learn-composer-row">
           <span className="learn-choices" title={sent} hidden={voice.active}>
-            {route && own ? (
-              <OwnMenus sources={route.sources} onChange={reloadRoute} />
-            ) : (
-              // A computer that is online without an AI also has a name. The user can choose one from here.
-              route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
+            {route?.sources.computer && <OwnMenus sources={route.sources} at={route.at} />}
+            {route && !route.sources.computer && (
+              <PhoneMenus sources={route.sources} at={route.at} route={route.route} />
             )}
           </span>
           {voice.controls ?? voice.button}
@@ -263,48 +268,27 @@ export function Composer(props: {
   );
 }
 
-/** The shortest time between two requests for the route, in milliseconds. */
-const ROUTE_PAUSE = 1000;
-
-/**
- * Who answers now. One request runs at a time, because a computer that stopped answers none of them for some seconds.
- * A request can itself change the sync state, so the pause prevents a loop without a rest.
- */
+/** Who answers now. `at` is the stamp of the data. */
 export function useRoute() {
-  const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"] }>();
-  const reload = useRef(() => {});
+  const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"]; at: number }>();
   useEffect(() => {
     let stopped = false;
-    let running = false;
-    let again = false;
-    const load = async () => {
-      again = true;
-      if (running) return;
-      running = true;
-      while (again && !stopped) {
-        again = false;
-        try {
-          const [route, sources] = await Promise.all([call("ai.route", {}), call("ai.sources")]);
-          if (!stopped) setData({ route, sources });
-        } catch {
-          // The old text stays. The next event asks again.
-        }
-        await new Promise((resolve) => setTimeout(resolve, ROUTE_PAUSE));
+    const load = paced(async () => {
+      try {
+        const { value, at } = await stamped(Promise.all([call("ai.route", {}), call("ai.sources")]));
+        if (!stopped) setData({ route: value[0], sources: value[1], at });
+      } catch {
+        // The old text stays. The next event asks again.
       }
-      running = false;
-    };
-    reload.current = () => void load();
-    void load();
-    const stops = [
-      on("sync.changed", () => void load()),
-      on("ai.selected", () => void load()),
-    ];
+    });
+    load.run();
+    const stops = [on("sync.changed", load.run), on("ai.selected", load.run), onChange(load.run), load.stop];
     return () => {
       stopped = true;
       for (const stop of stops) stop();
     };
   }, []);
-  return [data, () => reload.current()] as const;
+  return [data] as const;
 }
 
 function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean): string {
@@ -443,12 +427,12 @@ function QuestionItem(props: {
       {props.heading && <p className="small muted">{props.heading}</p>}
       {question.place && !props.onGoTo ? (
         <blockquote className="learn-quote">{question.place.quote}</blockquote>
-      ) : question.place ? (
-        <button type="button" className="learn-quote" title={text.goTo} onClick={props.onGoTo}>
-          {question.place.quote}
-        </button>
       ) : (
-        question.bookId && !question.topicId && <p className="small muted">{text.wholeBook}</p>
+        question.place && (
+          <button type="button" className="learn-quote" title={text.goTo} onClick={props.onGoTo}>
+            {question.place.quote}
+          </button>
+        )
       )}
       {props.quoted && (
         <button
@@ -504,7 +488,7 @@ function QuestionItem(props: {
       )}
       {(!collapsible || actions) && (
         <div className="learn-row">
-          <span className="small muted">{status === "done" && (daily ? text.dailyFrom : question.answeredBy)}</span>
+          {status === "done" && !daily && <span className="small muted">{question.answeredBy}</span>}
           {((status === "answering" && !props.stopElsewhere) || status === "queued") && (
             <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
               {text.stop}

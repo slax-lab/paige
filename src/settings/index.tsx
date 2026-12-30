@@ -184,10 +184,7 @@ function Look() {
   const language = useLanguage();
   return (
     <>
-      <div className="rows-group">
-        <Choice label={text.appearance} value={theme} options={text.themes} notes={text.themeNote} onChange={setTheme} />
-        <p className="rows-note">{text.sepiaNote}</p>
-      </div>
+      <Choice label={text.appearance} value={theme} options={text.themes} notes={text.themeNote} onChange={setTheme} />
       <Choice label={text.language} value={language} options={text.languages} onChange={setLanguage} />
     </>
   );

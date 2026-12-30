@@ -234,10 +234,14 @@ export function PluginPanel(props: {
       <p>{plugin.description[language]}</p>
       {(done > 0 || running) && (
         <div role="status">
-          <p>{status === "working" ? text.status.working(computer) : text.status[status]}</p>
+          {status !== "off" && <p>{status === "working" ? text.status.working(computer) : text.status[status]}</p>}
           {status === "failed" && <p className="error">{messageOf(plugin.errorCode ?? "")}</p>}
-          <progress max={total} value={done} aria-label={text.ready(done, total)} />
-          <p className="muted small">{text.ready(done, total)}</p>
+          {status !== "done" && (
+            <>
+              <progress max={total} value={done} aria-label={text.ready(done, total)} />
+              <p className="muted small">{text.ready(done, total)}</p>
+            </>
+          )}
         </div>
       )}
       {changed && <p>{text.changed}</p>}
@@ -266,8 +270,8 @@ export function PluginPanel(props: {
       )}
       {status !== "done" && (
         <div className="muted small">
-          <p>{by}</p>
-          <p>{text.sent}</p>
+          {status !== "working" && <p>{by}</p>}
+          {status === "off" && <p>{text.sent}</p>}
           <details>
             <summary>{text.task}</summary>
             <p className="reader-plugin-task">{plugin.prompt}</p>

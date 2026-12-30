@@ -187,6 +187,10 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
     if before != (recent.clone(), selected.clone(), stamps.clone()) {
         // This comes before the list, so that a phone never takes a new service for a choice of the user.
         store.set_local(source::RECEIVED, &received)?;
+        if before.1.as_ref().is_some_and(is_gone) {
+            // Another saved service can follow, but the user did not choose that one.
+            store.set_local(source::PHONE_FIRST, &false)?;
+        }
         source::write(app, &recent, &selected)?;
         // The stamps come last. After a stop, they still show which deleted keys to remove from the lists.
         store.set_local(STAMPS, &stamps)?;

@@ -6,6 +6,7 @@ import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { ApiFields } from "./ApiFields";
 import { useRoute } from "./Ask";
+import { saveInSettings } from "./choice";
 import { ConfirmButton, Loaded } from "./parts";
 import { apiName, CLAUDE, isApi, providerOf } from "./providers";
 import { errorText, texts } from "./text";
@@ -102,7 +103,14 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
 
   const save = (source: AiSource | null, key?: string) =>
     run(async () => {
-      await call("ai.select", { source, key: key || undefined, share: !!source && isApi(source) });
+      await saveInSettings(() => call("ai.select", { source, key: key || undefined, share: !!source && isApi(source) }));
+      await onSaved();
+      return { status: "saved" };
+    });
+
+  const computerFirst = () =>
+    run(async () => {
+      await saveInSettings(() => call("ai.computerFirst"));
       await onSaved();
       return { status: "saved" };
     });
@@ -129,12 +137,12 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
     void save(sources.recent.find((source) => source.type === next) ?? { type: next });
   };
 
-  const option = (value: Type, label: string, note: string, available = true, fields?: ReactNode) => (
+  const option = (value: Type, label: string, note: string | undefined, available = true, fields?: ReactNode) => (
     <div className="learn-source">
       <label className="row">
         <span className="row-text">
           {label}
-          <span className="small muted">{note}</span>
+          {note && <span className="small muted">{note}</span>}
         </span>
         <input
           type="radio"
@@ -171,9 +179,9 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
         <h2 className="rows-title">{text.aiChoose}</h2>
         {computer ? (
           <div className="rows">
-            {option("claude", text.claude, sources.claude ? text.installed : text.missingClaude, sources.claude)}
-            {option("codex", text.codex, sources.codex ? text.installed : text.missingCodex, sources.codex)}
-            {option("agy", text.agy, sources.agy ? text.installed : text.missingAgy, sources.agy)}
+            {option("claude", text.claude, sources.claude ? undefined : text.missingClaude, sources.claude)}
+            {option("codex", text.codex, sources.codex ? undefined : text.missingCodex, sources.codex)}
+            {option("agy", text.agy, sources.agy ? undefined : text.missingAgy, sources.agy)}
             {option("api", text.api, text.apiNote, true, fields)}
             {option("none", text.aiNone, text.aiNoneNote)}
           </div>
@@ -182,14 +190,14 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
             <li className="row">
               <span className="row-text">
                 {text.aiFirst}
-                <span className="small muted">{text.aiFirstNote}</span>
+                <span className="small muted">{sources.phoneFirst ? text.aiFirstOff : text.aiFirstNote}</span>
               </span>
             </li>
             <li>
               <button type="button" className="row" aria-expanded={open} onClick={() => setOpen(!open)}>
                 <span className="row-text">
                   {text.aiSecond}
-                  <span className="small muted">{text.aiSecondNote}</span>
+                  <span className="small muted">{sources.phoneFirst ? text.aiSecondOn : text.aiSecondNote}</span>
                 </span>
                 <span className="row-value">{isApi(selected) ? apiName(selected) : lastApi ? text.aiNotSet : text.aiNoApi}</span>
                 <span className="row-next">
@@ -211,6 +219,11 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
             {same && (
               <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
                 {computer ? text.test : text.testApi}
+              </button>
+            )}
+            {sources.phoneFirst && (
+              <button type="button" className="row row-action" disabled={busy} onClick={() => void computerFirst()}>
+                {text.aiComputerFirst}
               </button>
             )}
             {!computer && (

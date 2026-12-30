@@ -160,11 +160,18 @@ struct Work {
 #[derive(Default)]
 pub struct Running {
     work: Mutex<HashMap<String, Work>>,
+    changing: Mutex<()>,
     /// Tells `watch` that a source or the work changed.
     pub wake: Notify,
 }
 
 impl Running {
+    /// Hold this while you change the record of a question together with its work, or decide about one from the other.
+    /// Without it, another task sees only one half of the change, or saves an old record over a new one.
+    pub fn change(&self) -> MutexGuard<'_, ()> {
+        self.changing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn work(&self) -> MutexGuard<'_, HashMap<String, Work>> {
         self.work.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -262,12 +269,13 @@ impl Stored {
     }
 }
 
-/// A computer uses its own source first. A phone asks a computer first, and uses its own API when none can answer.
+/// A computer uses its own source first. A phone asks a computer first, and uses its own API when none can answer. The user
+/// can also put the API first.
 /// `whole_book` is for a translation or a plugin. A phone stops an app in the background, so only a computer does them.
 pub async fn route(app: &App, whole_book: bool) -> Result<Route> {
     let route = |via, name| Route { via, name };
     let own = || Ok::<_, Error>(source::selected(app)?.map(|source| route(Via::Local, Some(source.name()))));
-    if app.config().computer
+    if (app.config().computer || (!whole_book && source::phone_first(app)?))
         && let Some(own) = own()?
     {
         return Ok(own);
@@ -297,6 +305,7 @@ pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
         reaction,
     } = args;
     let question = prompt::check_question(&question)?.to_string();
+    let _change = app.ai().running.change();
     if reaction && (topic_id.is_none() || quote_id.is_some() || !matches!(question.as_str(), "👍" | "👎")) {
         return Err(Error::new("badRequest", "invalid reaction"));
     }
@@ -378,6 +387,7 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
         return Err(Error::new("badRequest", "the app itself writes this message again"));
     }
     let store = app.store()?;
+    let _change = app.ai().running.change();
     let stored = store
         .get::<Stored>(KIND, id)?
         .filter(|stored| has_topic(&store, stored))
@@ -398,7 +408,7 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
     )
 }
 
-/// Saves the question and starts the work on it.
+/// Saves the question and starts the work on it. The caller holds `Running::change`.
 fn answer(app: &App, question: Question) -> Result<Question> {
     let store = app.store()?;
     let id = question.id.clone();
@@ -463,15 +473,22 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
     let mine = |stored: &Stored| {
         stored.is_mine(&device) && stored.question.status == Status::Queued && has_topic(&store, stored)
     };
-    let Some(mut stored) = store.get::<Stored>(KIND, &id).ok().flatten().filter(mine) else {
-        app.ai().running.end(&id, run);
-        app.ai().running.wake.notify_one();
-        return;
+    let claimed = {
+        let _change = app.ai().running.change();
+        let Some(mut stored) = store.get::<Stored>(KIND, &id).ok().flatten().filter(mine) else {
+            app.ai().running.end(&id, run);
+            app.ai().running.wake.notify_one();
+            return;
+        };
+        stored.question.status = Status::Answering;
+        claim(&app).and_then(|claim| {
+            stored.claim = claim;
+            app.put(KIND, &id, &stored)?;
+            Ok(stored)
+        })
     };
-    stored.question.status = Status::Answering;
     let result = async {
-        stored.claim = claim(&app)?;
-        app.put(KIND, &id, &stored)?;
+        let stored = claimed?;
         // This device can have the book too. The saved prompt has no rules for a lookup, because an older app can answer it.
         let lookup = lookup(&app, &stored.question, &stored.question.reading).await;
         let result = if app.config().computer {
@@ -645,6 +662,7 @@ async fn stream(
 
 /// Writes the end of a question. `Ok(Err(prompt))` puts it into the queue.
 fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std::result::Result<Answer, Prompt>>) {
+    let _change = app.ai().running.change();
     // Another caller stopped the question.
     let Some(text) = app.ai().running.end(id, run) else {
         return;
@@ -707,6 +725,7 @@ fn emit(app: &App, id: &str, text: &str, status: Status, code: Option<&str>) {
 
 pub fn stop(app: &App, id: &str) -> Result<()> {
     let store = app.store()?;
+    let _change = app.ai().running.change();
     let text = app.ai().running.stop(id);
     let Some(mut stored) = store.get::<Stored>(KIND, id)? else {
         return Ok(());
@@ -749,6 +768,7 @@ pub fn list(app: &App, book_id: Option<&str>) -> Result<Vec<Question>> {
 }
 
 pub fn delete(app: &App, id: &str, with_replies: bool) -> Result<()> {
+    let _change = app.ai().running.change();
     for reply in list(app, None)?.iter().filter(|q| q.topic_id.as_deref() == Some(id)) {
         if !with_replies {
             return Err(Error::new("hasReplies", "confirm deletion of the conversation"));
@@ -778,7 +798,7 @@ fn remove_deleted_replies(store: &Store, mut remove: impl FnMut(&str) -> Result<
     Ok(())
 }
 
-/// A reply and its topic deletion can arrive in either order.
+/// A reply and its topic deletion can arrive in either order. The caller holds `Running::change`.
 pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     if changed
         .iter()
@@ -859,6 +879,7 @@ pub fn recover(store: &Store, device: &str) -> Result<()> {
 /// Stops work on questions that another device stopped, deleted or took.
 fn stop_lost(app: &App, store: &Store) {
     let Ok(device) = app.device_id() else { return };
+    let _change = app.ai().running.change();
     let ids: Vec<String> = app.ai().running.work().keys().cloned().collect();
     for id in ids {
         let Ok(stored) = store.get::<Stored>(KIND, &id) else {
@@ -876,6 +897,7 @@ fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
         return Ok(());
     }
     let device = app.device_id()?;
+    let _change = app.ai().running.change();
     let waiting = |stored: &Stored| {
         (app.config().computer || stored.asked_by.as_ref() == Some(&device))
             && matches!(stored.question.status, Status::Queued | Status::Answering)

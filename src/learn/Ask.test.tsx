@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Question } from "../commands";
 import { setLanguage } from "../ui/text";
+import { AiSettings } from "./AiSettings";
 import { Composer } from "./Ask";
 import { AskPanel } from "./index";
 
@@ -9,6 +10,8 @@ const place: Place = { unit: "u", start: 0, end: 2, quote: "银线" };
 const calls: [name: string, args: Record<string, unknown>][] = [];
 let questions: Question[] = [];
 let replies: Record<string, unknown> = {};
+/** A command waits for its gate before the core does its work. */
+let gates: Record<string, Promise<void>> = {};
 let send: (name: string, data: unknown) => void;
 
 beforeEach(() => {
@@ -16,17 +19,21 @@ beforeEach(() => {
   calls.length = 0;
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   questions = [];
+  gates = {};
   replies = { "ai.route": { via: "local", name: "Claude" }, "ai.sources": { computer: true, recent: [] } };
   vi.stubGlobal("fetch", async (url: string, init: { body: string }) => {
     const name = url.split("/").at(-1) ?? "";
     const args = JSON.parse(init.body);
     calls.push([name, args]);
+    await gates[name];
     // The core keeps the choice, and the interface reads it again.
-    const state = { "ai.select": "ai.sources", "ai.selectRemote": "ai.remote" }[name];
+    const state = { "ai.select": "ai.sources", "ai.computerFirst": "ai.sources", "ai.selectRemote": "ai.remote" }[name];
     if (state && !replies[name]) {
       const old = replies[state] as { recent: { type: string }[] };
-      const recent = [...old.recent.filter((source) => source.type !== args.source.type), args.source];
-      replies[state] = { ...old, selected: args.source, recent };
+      const { source } = args;
+      const recent = source ? [...old.recent.filter(({ type }) => type !== source.type), source] : [...old.recent];
+      if (name === "ai.computerFirst") replies[state] = { ...old, phoneFirst: false };
+      else replies[state] = { ...old, selected: source ?? undefined, recent, ...(args.phoneFirst && { phoneFirst: true }) };
     }
     const saved = replies[name] ?? null;
     const reply = name === "ai.questions" ? questions : typeof saved === "function" ? await saved() : saved;
@@ -141,7 +148,7 @@ test("no line repeats the AI that the menu shows", async () => {
 
 test("a waiting question says why it waits, and follows the computer", async () => {
   questions = [{ id: "w", bookId: "b", question: "？", answer: "", status: "queued", createdAt: 1 }];
-  replies["ai.sources"] = { computer: false };
+  replies["ai.sources"] = { computer: false, recent: [] };
   replies["ai.route"] = { via: "none" };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
   await screen.findByText("在排队。现在没有电脑在线，电脑上线后会回答。答案会出现在这里。");
@@ -159,7 +166,7 @@ test("a waiting question says why it waits, and follows the computer", async () 
 test("many events make one request for the route at a time", async () => {
   const answers: (() => void)[] = [];
   replies["ai.route"] = () => new Promise((resolve) => answers.push(() => resolve({ via: "none" })));
-  replies["ai.sources"] = { computer: false };
+  replies["ai.sources"] = { computer: false, recent: [] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
   await listening();
   for (let count = 0; count < 5; count++) act(() => send("sync.changed", { status: "offline" }));
@@ -213,7 +220,11 @@ const models = {
   ],
   codex: [{ id: "gpt-a", name: "GPT-A", isDefault: true, efforts: ["low", "medium"], effort: "medium" }],
 };
-const selections = () => calls.filter(([name]) => name === "ai.select").map(([, args]) => args.source);
+/** The choices that this device saved. `null` puts the computer first. */
+const selections = () =>
+  calls
+    .filter(([name]) => name === "ai.select" || name === "ai.computerFirst")
+    .map(([, args]) => args.source ?? null);
 const menu = (name: string) => screen.findByRole("button", { name });
 const pick = async (button: string, item: RegExp) => {
   fireEvent.click(await menu(button));
@@ -307,12 +318,21 @@ test("a choice that is not saved goes back and tells the problem", async () => {
   await menu("模型 Opus 5.5");
 });
 
+test("the menu names each AI without the way of payment", async () => {
+  replies["ai.models"] = models;
+  replies["ai.sources"] = computer;
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 Opus 5.5"));
+  screen.getByRole("menuitemradio", { name: "Claude" });
+  screen.getByRole("menuitemradio", { name: "ChatGPT" });
+});
+
 test("the menu keeps an API that the user used before", async () => {
   const api = { type: "openai", baseUrl: "http://localhost:1234/v1", model: "small" };
   replies["ai.models"] = models;
   replies["ai.sources"] = { ...computer, recent: [api, claude] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
-  await pick("模型 Opus 5.5", /^localhost.*API · small/);
+  await pick("模型 Opus 5.5", /^localhost ?small$/);
   await menu("模型 small");
   expect(selections()).toEqual([api]);
 });
@@ -334,7 +354,7 @@ test("a phone shows and changes the model of the computer", async () => {
   await pick("思考强度 Medium", /^Low/);
   await menu("思考强度 Low");
   expect(calls).toContainEqual(["ai.selectRemote", { source: { type: "claude", model: "opus", effort: "low" } }]);
-  expect(selections()).toEqual([]);
+  expect(selections()).toEqual([null]);
   replies["ai.selectRemote"] = { code: "noComputer", message: "x" };
   await pick("模型 Opus 5.5", /^ChatGPT/);
   await screen.findByText("连不上你的电脑，没有换成。");
@@ -371,4 +391,370 @@ test("a phone with its own key has the menu of its services, and no line about a
   // Both services have the same type.
   await pick("模型 deepseek-flash", /^Kimi/);
   expect(selections()).toEqual([kimi]);
+});
+
+const deepseek = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+const labels = () => screen.getAllByRole("menuitemradio").map((item) => item.textContent);
+
+test("a phone with its own key changes to a subscription of the computer, and back", async () => {
+  replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
+  replies["ai.sources"] = { computer: false, selected: deepseek, recent: [deepseek], keys: [] };
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await waitFor(() => expect(calls.some(([name]) => name === "ai.remote")).toBe(true));
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  await waitFor(() =>
+    expect(labels()).toEqual(["DeepSeekdeepseek-flash", "Claude电脑", "ChatGPT电脑"]),
+  );
+  calls.length = 0;
+  // The core changes the route with the choice.
+  replies["ai.route"] = { via: "computer", name: "书房" };
+  fireEvent.click(screen.getByRole("menuitemradio", { name: /^Claude/ }));
+  await menu("模型 Opus 5.5");
+  await screen.findByText("问题由你的电脑“书房”回答", {}, { timeout: 3000 });
+  const changes = calls.filter(([name]) => name.startsWith("ai.select") || name === "ai.computerFirst");
+  expect(changes).toEqual([
+    ["ai.selectRemote", { source: claude }],
+    ["ai.computerFirst", {}],
+  ]);
+  await menu("模型 Opus 5.5");
+
+  replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
+  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await menu("模型 deepseek-flash");
+  // The line must not name the computer while the menu already shows the API.
+  expect(screen.queryByText(/问题由你的电脑/)).toBeNull();
+  expect(selections()).toEqual([null, deepseek]);
+});
+
+test("a phone stays with its own key if the computer does not answer the choice", async () => {
+  replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
+  replies["ai.sources"] = { computer: false, selected: deepseek, recent: [deepseek], keys: [] };
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  replies["ai.selectRemote"] = { code: "noComputer", message: "x" };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  await screen.findByText("连不上你的电脑，没有换成。");
+  await menu("模型 deepseek-flash");
+  expect(selections()).toEqual([]);
+});
+
+test("the menu of a phone gets the AIs of a computer that comes online", async () => {
+  replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
+  replies["ai.sources"] = { computer: false, selected: deepseek, recent: [deepseek], keys: [] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  await listening();
+  expect(labels()).toHaveLength(1);
+  replies["ai.remote"] = { claude: true, codex: false, selected: claude, recent: [claude], models };
+  act(() => send("sync.changed", { status: "offline" }));
+  act(() => send("sync.changed", { status: "idle" }));
+  await screen.findByRole("menuitemradio", { name: /^Claude/ });
+});
+
+test("a choice of the API stays when a computer comes back", async () => {
+  // The API answers only because no computer is online.
+  replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
+  replies["ai.sources"] = { computer: false, selected: deepseek, phoneFirst: false, recent: [deepseek], keys: [] };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("模型 deepseek-flash", /^DeepSeek/);
+  await waitFor(() => expect(calls).toContainEqual(["ai.select", { source: deepseek, phoneFirst: true }]));
+  await waitFor(() => expect(calls.filter(([name]) => name === "ai.sources")).toHaveLength(2), { timeout: 3000 });
+  await listening();
+  // Now the same choice changes nothing.
+  await pick("模型 deepseek-flash", /^DeepSeek/);
+  await listening();
+  expect(selections()).toEqual([deepseek]);
+});
+
+/** A core with a computer that is online, and a service on the phone. The phone answers if `first` is set. */
+function phoneAndComputer(first: object | undefined) {
+  const keys = [{ id: "ai.openai.https://api.deepseek.com", name: "api.deepseek.com" }];
+  replies["ai.sources"] = { computer: false, selected: deepseek, phoneFirst: !!first, recent: [deepseek], keys };
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  replies["ai.route"] = () => (answersOnPhone() ? { via: "local", name: "x" } : { via: "computer", name: "书房" });
+}
+/** The service of the phone, if it answers before the computer. */
+function answersOnPhone() {
+  const { selected, phoneFirst } = replies["ai.sources"] as { selected?: object; phoneFirst: boolean };
+  return phoneFirst ? selected : undefined;
+}
+function gate(name: string) {
+  let open = () => {};
+  gates[name] = new Promise((resolve) => {
+    open = resolve;
+  });
+  return () => {
+    delete gates[name];
+    open();
+  };
+}
+
+test("a fast change to the phone and back ends with the computer", async () => {
+  phoneAndComputer(undefined);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  // The interface does not know the new state of the phone yet.
+  const open = gate("ai.sources");
+  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await pick("模型 deepseek-flash", /^Claude/);
+  await menu("模型 Opus 5.5");
+  await waitFor(() => expect(selections()).toEqual([deepseek, null]));
+  open();
+  expect(answersOnPhone()).toBeUndefined();
+});
+
+test("a slow choice of the computer does not undo a newer choice of the phone", async () => {
+  phoneAndComputer(deepseek);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
+  fireEvent.click(await menu("模型 GPT-A"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^DeepSeek/ }));
+  await waitFor(() => expect(selections()).toEqual([deepseek]));
+  open();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(selections()).toEqual([deepseek]);
+  await menu("模型 deepseek-flash");
+});
+
+test("a question waits for the change of the AI", async () => {
+  phoneAndComputer(deepseek);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await listening();
+  expect(asked()).toEqual([]);
+  open();
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  const names = calls.map(([name]) => name);
+  expect(names.indexOf("ai.ask")).toBeGreaterThan(names.indexOf("ai.select"));
+});
+
+test("a question stays in the field if the change of the AI fails", async () => {
+  phoneAndComputer(deepseek);
+  replies["ai.selectRemote"] = { code: "noComputer", message: "x" };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  open();
+  await screen.findByText("连不上你的电脑，没有换成。");
+  await listening();
+  expect(asked()).toEqual([]);
+  expect(field().value).toBe("为什么？");
+  // The menu shows the old AI again, so a new try goes there.
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await waitFor(() => expect(asked()).toHaveLength(1));
+});
+
+test("the menu follows a computer while another device stays connected", async () => {
+  phoneAndComputer(deepseek);
+  const offer = replies["ai.remote"];
+  replies["ai.remote"] = null;
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  act(() => send("sync.changed", { status: "idle" }));
+  await listening();
+  expect(labels()).toHaveLength(1);
+  replies["ai.remote"] = offer;
+  act(() => send("sync.changed", { status: "idle" }));
+  await waitFor(() => expect(labels()).toHaveLength(3), { timeout: 3000 });
+  replies["ai.remote"] = null;
+  act(() => send("sync.changed", { status: "offline" }));
+  await waitFor(() => expect(labels()).toHaveLength(1), { timeout: 3000 });
+});
+
+test("a sync event does not take back a choice that is not saved yet", async () => {
+  phoneAndComputer(undefined);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  const open = gate("ai.selectRemote");
+  await pick("模型 Opus 5.5", /^ChatGPT/);
+  const before = calls.length;
+  act(() => send("sync.changed", { status: "idle" }));
+  await waitFor(() => expect(calls.slice(before).some(([name]) => name === "ai.sources")).toBe(true), { timeout: 3000 });
+  await listening();
+  expect(screen.queryByRole("button", { name: "模型 Opus 5.5" })).toBeNull();
+  open();
+});
+
+test("a panel that opens again during a slow change keeps the last choice", async () => {
+  phoneAndComputer(deepseek);
+  const first = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
+  first.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  // The change still runs, so the new panel shows it.
+  await pick("模型 GPT-A", /^DeepSeek/);
+  await waitFor(() => expect(selections()).toEqual([deepseek]));
+  open();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(selections()).toEqual([deepseek]);
+  await menu("模型 deepseek-flash");
+});
+
+test("a panel that opens again during a slow change does not send the question twice", async () => {
+  phoneAndComputer(deepseek);
+  const first = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  first.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await listening();
+  expect(asked()).toEqual([]);
+  open();
+  await waitFor(() => expect(field().value).toBe(""));
+  expect(asked()).toHaveLength(1);
+});
+
+test("data from before a change does not bring the old AI back", async () => {
+  phoneAndComputer(undefined);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  const old = replies["ai.route"];
+  let answer = () => {};
+  const before = calls.length;
+  replies["ai.route"] = () =>
+    new Promise((resolve) => {
+      answer = () => resolve({ via: "computer", name: "书房" });
+    });
+  act(() => send("sync.changed", { status: "idle" }));
+  // This load reads the old sources, and waits for the route.
+  await waitFor(() => expect(calls.slice(before).some(([name]) => name === "ai.sources")).toBe(true), { timeout: 3000 });
+  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await waitFor(() => expect(answersOnPhone()).toEqual(deepseek));
+  replies["ai.route"] = old;
+  await act(async () => answer());
+  await listening();
+  expect(screen.getByRole("button", { name: "模型 deepseek-flash" })).toBeTruthy();
+});
+
+test("a question goes out at once after a newer choice replaces a slow one", async () => {
+  phoneAndComputer(deepseek);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await pick("模型 GPT-A", /^DeepSeek/);
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  open();
+});
+
+test("the settings save a service during a slow choice of the menu, and the choice stays", async () => {
+  phoneAndComputer(deepseek);
+  const panel = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
+  panel.unmount();
+  const settings = render(<AiSettings />);
+  fireEvent.click(await screen.findByRole("button", { name: /^2\. API 密钥/ }));
+  fireEvent.change(screen.getByLabelText("模型"), { target: { value: "deepseek-pro" } });
+  fireEvent.click(await screen.findByRole("button", { name: "保存" }));
+  await screen.findByText("已保存。");
+  open();
+  await waitFor(() => expect(answersOnPhone()).toBeUndefined());
+  expect(replies["ai.sources"]).toMatchObject({ selected: { ...deepseek, model: "deepseek-pro" } });
+  settings.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 GPT-A");
+});
+
+test("the settings say that the API answers first, and change it back", async () => {
+  phoneAndComputer(deepseek);
+  render(<AiSettings />);
+  await screen.findByText("你在提问框里选了 API，所以现在不用电脑。");
+  fireEvent.click(screen.getByRole("button", { name: "改回电脑优先" }));
+  await screen.findByText("电脑在线时，先由它回答。");
+  expect(answersOnPhone()).toBeUndefined();
+  expect(screen.queryByRole("button", { name: "改回电脑优先" })).toBeNull();
+  await screen.findByText("问题由你的电脑“书房”回答", {}, { timeout: 3000 });
+});
+
+test("an old choice of the computer does not hide the service of the phone", async () => {
+  phoneAndComputer(undefined);
+  const panel = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("模型 Opus 5.5", /^ChatGPT/);
+  await waitFor(() => expect(selections()).toEqual([null]));
+  panel.unmount();
+  // Another part of the app changed the choice, and the computer is slow.
+  phoneAndComputer(deepseek);
+  const open = gate("ai.remote");
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 deepseek-flash");
+  open();
+});
+
+test("the open settings follow a slow choice of the menu", async () => {
+  phoneAndComputer(deepseek);
+  const panel = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  panel.unmount();
+  render(<AiSettings />);
+  await screen.findByRole("button", { name: "改回电脑优先" });
+  open();
+  await waitFor(() => expect(answersOnPhone()).toBeUndefined());
+  send("ai.selected", null);
+  await screen.findByText("电脑在线时，先由它回答。");
+  expect(screen.queryByRole("button", { name: "改回电脑优先" })).toBeNull();
+});
+
+test("a panel that opens again shows why the question did not go out", async () => {
+  replies["ai.ask"] = { code: "storage", message: "x" };
+  const open = gate("ai.ask");
+  const first = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  first.unmount();
+  const second = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  open();
+  await screen.findByRole("alert");
+  expect(field().value).toBe("为什么？");
+  second.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await listening();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("words that the user adds while a question goes out stay in the field", async () => {
+  const open = gate("ai.ask");
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  // A field that is read-only can close the keyboard of a phone.
+  expect(field().readOnly).toBe(false);
+  fireEvent.change(field(), { target: { value: "为什么？还有" } });
+  open();
+  await waitFor(() => expect(calls.filter(([name]) => name === "ai.questions").length).toBeGreaterThan(1));
+  expect(field().value).toBe("为什么？还有");
+  fireEvent.change(field(), { target: { value: "" } });
+});
+
+test("a phone uses a service of another device after the user chooses it in the menu", async () => {
+  phoneAndComputer(undefined);
+  replies["ai.sources"] = { ...(replies["ai.sources"] as object), selected: undefined };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await menu("模型 deepseek-flash");
+  expect(calls).toContainEqual(["ai.select", { source: deepseek, phoneFirst: true }]);
 });
