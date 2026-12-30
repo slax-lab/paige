@@ -74,7 +74,7 @@ async function openPanel(page: Page) {
   await clickTool(page, "翻译");
 }
 
-/** A new book has no translation before the user turns it on. The work is then below the switch. */
+/** Clicks the switch. A new book has no translation before the user turns it on. The work is then below the switch. */
 async function turnOn(page: Page) {
   await showBars(page);
   await clickTool(page, "插件");
@@ -144,6 +144,11 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   // Nothing goes to the model before the user starts it.
   await turnOn(page);
   await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。从这一页开始，处理全书。正文会分段发给 AI");
+  // The panel of the translation also says it.
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await openPanel(page);
+  await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。开始后，书的正文会分段发给你选的 AI。");
+  await expect(page.locator(".reader-panel")).toContainText("一本书会用掉较多额度。");
   expect(await claude.prompts()).toHaveLength(0);
 
   await page.getByRole("button", { name: "翻译全书" }).click();
@@ -154,6 +159,18 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   await openPanel(page);
   await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
   await page.screenshot({ path: info.outputPath("panel.png") });
+  // A finished translation stays finished after the user turns it off and on.
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await turnOn(page);
+  const turned = page.getByRole("switch", { name: "翻译" });
+  await expect(turned).not.toBeChecked();
+  await turned.click();
+  await expect(turned).toBeChecked();
+  expect((await state(here, bookId)).status).toBe("off");
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await openPanel(page);
+  await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
+  await expect(page.locator(".reader-panel")).not.toContainText("100%");
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   expect((await here.call<TranslatedParagraph[]>("translation.unit", { bookId, unit: "c.xhtml" })).length).toBe(21);
   const [first] = await claude.prompts();

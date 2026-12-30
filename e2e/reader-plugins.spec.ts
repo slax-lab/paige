@@ -119,6 +119,15 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   await expect(panel.getByRole("button", { name: "翻译全书" })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath("before.png") });
   expect(await claude.prompts()).toHaveLength(0);
+  // The panel of the plugin also says it before the start.
+  await panel.getByRole("button", { name: "关闭" }).click();
+  await showBars(page);
+  await tool(page, "人物").click();
+  await expect(panel).toContainText("由 Claude 处理。开始后，书的正文会分段发给你选的 AI。");
+  await expect(panel).toContainText("一本书会用掉较多额度。");
+  await panel.getByRole("button", { name: "关闭" }).click();
+  await showBars(page);
+  await clickTool(page, "插件");
 
   await panel.getByRole("button", { name: "开始", exact: true }).click();
   await expect(panel).toContainText("全书已经处理完。");

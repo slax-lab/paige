@@ -84,8 +84,10 @@ export function TranslationPanel(props: {
   const settings = useSettings();
   const [error, setError] = useState<string>();
   const by = useWorker(text.by, "translationWork");
-  const { status, done, total, hasText, computer = "" } = state;
-  useSeen(bookId, status);
+  const { done, total, hasText, computer = "" } = state;
+  useSeen(bookId, state.status);
+  // A finished translation that the user turned off and on again has the status `off`.
+  const status = state.status === "off" && total > 0 && done === total ? "done" : state.status;
   const messageOf = (code: string) => errors[code] ?? unknownError;
 
   const run = (action: Promise<null>) =>
