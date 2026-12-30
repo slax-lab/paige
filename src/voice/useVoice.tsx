@@ -49,7 +49,7 @@ function Meter({ session }: { session: RefObject<ReturnType<typeof record> | und
 export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (value: string) => void, draftKey: string, sending: boolean) {
   const text = useText(texts);
   const names = useText(providers);
-  const { data } = useData(() => call("ai.voice"), []);
+  const { data } = useData(() => call("ai.voice"), ["voiceKey"]);
   const provider = data?.enabled && data.hasKey ? data.provider : undefined;
   const transcript = useRef<HTMLParagraphElement>(null);
   const session = useRef<ReturnType<typeof record> | undefined>(undefined);
@@ -153,7 +153,8 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
 
   const review = phase === "changed" || phase === "long";
   return {
-    busy: !!phase || consent,
+    // Another device can delete the key while the question is open.
+    busy: !!phase || (consent && !!provider),
     active: !!phase,
     error: error && <p className="learn-voice-note small error" role="alert">{error}</p>,
     button: provider && !phase && (

@@ -17,7 +17,7 @@ export function Voice({ from }: { from: ReturnType<typeof useData<VoiceSettings>
 function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: VoiceSettings) => void }) {
   const text = useText(texts);
   const names = useText(providers);
-  const { enabled, provider, hasKey } = settings;
+  const { enabled, provider, hasKey, shared } = settings;
   const ids = provider === "tencent" ? ["AppID", "SecretId", "SecretKey"] :
     provider === "iflytek" ? ["appId", "accessKeyId", "accessKeySecret"] : undefined;
   const [appId, setAppId] = useState("");
@@ -29,8 +29,9 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
   const [editing, setEditing] = useState(false);
   const manage = useRef<HTMLButtonElement>(null);
   const fields = useRef<HTMLDivElement>(null);
-  const saved = hasKey && !editing;
   const dirty = !!(key || appId || accessId);
+  // A key from another device must not hide the fields while the user types.
+  const saved = hasKey && !editing && !dirty;
 
   // Not in the next frame: it can come late, and then a key that the user types goes into the first field.
   useLayoutEffect(() => {
@@ -57,7 +58,7 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
     try {
       onSave(await call("ai.setVoice", { enabled, provider, ...change }));
       if (change.enabled === undefined) reset();
-      if (change.key) requestAnimationFrame(() => manage.current?.focus({ preventScroll: true }));
+      if (change.key || change.share) requestAnimationFrame(() => manage.current?.focus({ preventScroll: true }));
     } catch (reason) {
       setError((reason as CallError).code === "badKey" ? text.badKey : text.saveFailed);
     } finally {
@@ -132,6 +133,7 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
       </fieldset>
       {error && <p className="small error" role="alert">{error}</p>}
       {!saved && <p className="small muted">{text.hint[provider]}</p>}
+      {hasKey && editing && <p className="small muted">{shared ? text.noteDelete : text.noteSave}</p>}
       <div className="settings-voice-actions">
         {hasKey && editing ? (
           <>
@@ -140,7 +142,12 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
             <button type="button" className="plain" data-voice-cancel="" disabled={busy} onClick={cancelEdit}>{text.cancel}</button>
           </>
         ) : (
-          <span className="small muted"><Mark name="lock" />{text.note}</span>
+          <span className="small muted">
+            <Mark name="lock" />{!saved ? text.noteSave : shared ? text.noteShared : text.note}
+          </span>
+        )}
+        {saved && !shared && (
+          <button type="button" className="plain" disabled={busy} onClick={() => update({ share: true })}>{text.share}</button>
         )}
         {(dirty || editing) && <button type="submit" className="primary" disabled={busy || !complete}>{text.save}</button>}
       </div>

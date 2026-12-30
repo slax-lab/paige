@@ -1,5 +1,5 @@
 //! Keys, tokens and passwords of one library. They never go into a record or a log.
-//! They stay on this device, except the API keys that the user shares. See `ai::shared`.
+//! They stay on this device, except the API keys and the speech keys that the user shares. See `ai::shared`.
 //!
 //! The values are in the key store of the system. Without a key store they are in a file that only the
 //! current user can read. The same file lists the names of all values.

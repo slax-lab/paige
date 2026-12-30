@@ -21,7 +21,7 @@ async fn voice_cancellation_during_key_lookup_prevents_a_late_start() {
     app.call("ai.setVoice", change).await.unwrap();
 
     // Keep the key lookup pending until the app cancels the recording.
-    let guard = app.ai().voice_settings.lock().await;
+    let guard = app.ai().sources.lock().await;
     let mut pending = std::pin::pin!(app.call("ai.startVoice", json!({"provider":"doubao"})));
     assert!(futures_util::poll!(&mut pending).is_pending());
     app.ai().voice.cancel(None);

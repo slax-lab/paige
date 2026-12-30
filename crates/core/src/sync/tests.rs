@@ -1571,3 +1571,97 @@ async fn the_interface_hears_about_a_key_that_arrives_after_its_service() {
         .await
         .expect("the event of the key");
 }
+
+// ---- Shared speech keys ----
+
+const VOICE: &str = "voice.tencent";
+
+async fn voice(device: &Device) -> Value {
+    device.call("ai.voice", json!({})).await.unwrap()
+}
+
+/// Synthetic credentials of a provider that needs three values.
+async fn save_voice(device: &Device, key: &str) {
+    let change = json!({ "enabled": true, "provider": "tencent", "appId": "123456", "accessId": "demoId", "key": key });
+    device.call("ai.setVoice", change).await.unwrap();
+}
+
+/// Waits until the device has the complete credentials with this key, or none.
+async fn until_voice(device: &Device, key: Option<&str>) {
+    let wanted = key.map(|key| json!({ "app": "123456", "access": "demoId", "secret": key }));
+    let saved = async || {
+        let text = device.app.secrets().unwrap().get(VOICE).await.unwrap();
+        text.map(|text| serde_json::from_str::<Value>(&text).unwrap())
+    };
+    let wait = async {
+        while saved().await != wanted {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), wait).await.expect("the speech key");
+}
+
+#[tokio::test]
+async fn a_speech_key_goes_to_the_other_devices() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    save_voice(&a, "key-1").await;
+    until_voice(&b, Some("key-1")).await;
+    // The phone shows the service that is ready, but only its user turns the microphone on.
+    let ready = json!({ "enabled": false, "provider": "tencent", "hasKey": true, "shared": true });
+    until_state(&b, &ready).await;
+    let record = b.app.store().unwrap().get::<Value>("voiceKey", VOICE).unwrap();
+    let record = record.unwrap().to_string();
+    assert!(!record.contains("key-1") && !record.contains("demoId"));
+
+    save_voice(&b, "key-2").await;
+    until_voice(&a, Some("key-2")).await;
+
+    let delete = json!({ "enabled": true, "provider": "tencent", "deleteKey": true });
+    a.call("ai.setVoice", delete).await.unwrap();
+    until_voice(&b, None).await;
+    let gone = json!({ "enabled": true, "provider": "tencent", "hasKey": false, "shared": false });
+    until_state(&b, &gone).await;
+
+    // The user can save it again.
+    save_voice(&b, "key-3").await;
+    until_voice(&a, Some("key-3")).await;
+}
+
+async fn until_state(device: &Device, wanted: &Value) {
+    let wait = async {
+        while voice(device).await != *wanted {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), wait).await.expect("the speech settings");
+}
+
+#[tokio::test]
+async fn an_offline_device_gets_the_last_speech_key_and_the_interface_hears_about_it() {
+    let world = World::new();
+    let (a, mut b) = pair(&world).await;
+    save_voice(&a, "key-1").await;
+    until_voice(&b, Some("key-1")).await;
+    b.app.close().await;
+    save_voice(&a, "key-2").await;
+    world.start_again(&mut b).await;
+    until_voice(&b, Some("key-2")).await;
+
+    // Each event comes after the change of the key store, so the last one shows the end of the key.
+    let mut events = b.app.subscribe();
+    let delete = json!({ "enabled": true, "provider": "tencent", "deleteKey": true });
+    a.call("ai.setVoice", delete).await.unwrap();
+    let hears = async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.name == "records.changed"
+                && event.data["kinds"].as_array().unwrap().contains(&json!("voiceKey"))
+                && voice(&b).await["hasKey"] == false
+            {
+                return;
+            }
+        }
+    };
+    timeout(Duration::from_secs(20), hears).await.expect("the event of the key");
+}

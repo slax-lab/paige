@@ -447,12 +447,16 @@ export interface VoiceSettings {
   enabled: boolean;
   provider: VoiceProvider;
   hasKey: boolean;
+  /** The other devices of the user can get the key. An older app saved its keys only on this device. */
+  shared: boolean;
 }
 
 export interface Commands {
+  /** Before the first choice on this device, `provider` is the one of the last shared key. */
   "ai.voice": { args: None; result: VoiceSettings };
+  /** The switch and the provider stay on this device. The other devices get a new key, and also delete a shared key. `share` shares a saved key. */
   "ai.setVoice": {
-    args: { enabled: boolean; provider: VoiceProvider; key?: string; appId?: string; accessId?: string; deleteKey?: boolean };
+    args: { enabled: boolean; provider: VoiceProvider; key?: string; appId?: string; accessId?: string; deleteKey?: boolean; share?: boolean };
     result: VoiceSettings;
   };
   "ai.voiceToken": { args: { provider: VoiceProvider }; result: string };
