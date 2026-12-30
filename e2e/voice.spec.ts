@@ -98,6 +98,9 @@ test("the provider dropdown asks only for the selected service's credentials", a
   const manage = page.getByRole("button", { name: "管理密钥" });
   await manage.click();
   const secret = page.getByLabel("accessKeySecret");
+  // The form moves the focus one frame later. A faster `fill` would write into the first field.
+  const first = page.getByLabel("appId", { exact: true });
+  await expect(first).toBeFocused();
   await secret.fill("do-not-transfer");
   await provider.click();
   await page.keyboard.press("Escape");
@@ -109,6 +112,7 @@ test("the provider dropdown asks only for the selected service's credentials", a
   await back(page);
   await expect(manage).toBeVisible();
   await manage.click();
+  await expect(first).toBeFocused();
   await expect(secret).toHaveValue("");
   await secret.fill("do-not-transfer");
   await choose(page, "ElevenLabs");
