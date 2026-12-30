@@ -83,8 +83,10 @@ test("a service that the user saves on a computer is ready on the phone", async 
   await computer.call("ai.select", { source, key: "shared-key", share: true });
   const keys = page.getByRole("list", { name: "已保存的密钥" }).getByRole("listitem");
   await expect(keys).toHaveText([/api\.deepseek\.com/], { timeout: 15_000 });
-  await expect(page.getByRole("radio", { name: /我的电脑/ })).toBeChecked();
-  await page.getByRole("radio", { name: /API 密钥/ }).click();
+  // The phone lists the service, but does not use it before the user saves it here.
+  await expect(page.getByRole("button", { name: /^2\. API 密钥.*没有选择/ })).toBeVisible();
+  expect((await phone.call<{ selected?: unknown }>("ai.sources")).selected).toBeUndefined();
+  await page.getByRole("button", { name: /^2\. API 密钥/ }).click();
   await chooseIn(page, "服务商", "DeepSeek");
   await expect(page.getByLabel("模型", { exact: true })).toHaveValue("deepseek-flash");
   await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
@@ -144,8 +146,7 @@ test("the settings say that the computer has no AI and that the devices did not 
   await page.goto(url);
   await openSettings(page, "AI");
   const content = page.locator(".settings-page");
-  await expect(content.locator(".row-value")).toHaveText("书房电脑");
-  await expect(content).toContainText("还没有选择 AI");
+  await expect(content).toContainText("你的电脑“书房电脑”在线，但还没有选择 AI");
   await page.getByRole("navigation").getByRole("button", { name: "设置" }).click();
   await expect(settingsRow(page, "设备与同步")).toContainText("没有读取成功");
 });

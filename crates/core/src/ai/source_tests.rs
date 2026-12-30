@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::source::{AiSource, Choice, delete_key, select, select_offered, sources};
+use super::source::{AiSource, Choice, SELECTED, delete_key, select, select_offered, selected, sources};
 use super::{Prompt, answer_in_background, answer_locally, search_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
@@ -1145,4 +1145,73 @@ async fn a_shared_key_survives_a_stop_and_an_older_record() {
     super::shared::apply(app).await.unwrap();
     assert_eq!(app.secrets().unwrap().get(id).await.unwrap(), None);
     assert_eq!(sources_of(app).await["selected"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_phone_uses_a_saved_api_until_the_user_stops_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: directory.path().into(),
+        device_name: "Test phone".into(),
+        computer: false,
+        key_store: false,
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    let api = |host: &str| AiSource::Openai {
+        base_url: format!("https://{host}/v1"),
+        model: "m".into(),
+    };
+    for host in ["a.example", "b.example"] {
+        select(&app, Some(api(host)), Some("key".into()), false).await.unwrap();
+    }
+    // An older app saved "my computer" as no choice.
+    app.store().unwrap().set_local(SELECTED, &None::<AiSource>).unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(api("b.example")));
+
+    // Without the key, the other saved service follows, and the interface hears about it.
+    let mut events = app.subscribe();
+    delete_key(&app, "ai.openai.https://b.example").await.unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(api("a.example")));
+    // The end of the shared record has its own event.
+    let mut names = std::iter::from_fn(|| events.try_recv().ok().map(|event| event.name));
+    assert!(names.any(|name| name == "ai.selected"));
+
+    select(&app, None, None, false).await.unwrap();
+    assert_eq!(selected(&app).unwrap(), None);
+    // The key stays until the user deletes it.
+    assert_eq!(sources_of(&app).await["keys"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_phone_does_not_use_a_service_of_another_device_by_itself() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: directory.path().into(),
+        device_name: "Test phone".into(),
+        computer: false,
+        key_store: false,
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    // A server in the local network needs no key, so the service is ready at once.
+    let source = AiSource::Openai {
+        base_url: "http://192.168.1.2/v1".into(),
+        model: "m".into(),
+    };
+    let data = json!({ "source": { "type": "openai", "baseUrl": "http://192.168.1.2/v1", "model": "m" } });
+    app.put("aiService", "ai.openai.http://192.168.1.2", &data).unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(sources_of(&app).await["recent"].as_array().unwrap().len(), 1);
+    assert_eq!(selected(&app).unwrap(), None);
+
+    select(&app, Some(source.clone()), None, true).await.unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(source));
+
+    // After the user stops the API, the next sync lists the service again, but does not use it.
+    select(&app, None, None, false).await.unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(sources_of(&app).await["recent"].as_array().unwrap().len(), 1);
+    assert_eq!(selected(&app).unwrap(), None);
 }

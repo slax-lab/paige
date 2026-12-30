@@ -8,6 +8,7 @@ import type { AiRoute } from "../src/commands";
 import { test as base, eventually, expect, pair } from "./devices";
 import type { Device } from "./device";
 import { epub, importBook } from "./epub";
+import { openSettings } from "./settings";
 
 /** A stand-in for a model service. It sends the first piece of an answer, and the rest after `finish`. */
 interface Model {
@@ -140,6 +141,34 @@ esac
   await send(page, "它为什么慢？");
   await expect(panel.locator(".learn-question")).toContainText("因为它很小心。");
   expect(await readFile(path.join(programs, "arguments"), "utf8")).toContain("--model haiku --effort low");
+});
+
+test("the computer answers first, and the API of the phone answers without it", async ({ page, device, model }) => {
+  const { computer, phone } = await pair(device);
+  await useModel(computer, model);
+  model.finish();
+  // Port 9 has no server, so only the computer can answer.
+  await phone.call("ai.select", { source: { type: "openai", baseUrl: "http://127.0.0.1:9/v1", model: "m" }, key: "k" });
+  await eventually(() => route(phone)).toBe("computer");
+  await phone.call("ai.ask", { question: "它为什么慢？" });
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await expect(page.locator(".learn-question").first()).toContainText("因为它很小心。");
+
+  await openSettings(page, "AI");
+  const content = page.locator(".settings-page");
+  await expect(content.getByText("问题由你的电脑“Test computer”回答")).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-first-${test.info().project.name}.png`, fullPage: true });
+  expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await phone.call("ai.select", { source: { type: "openai", baseUrl: model.url, model: "m" }, key: "k" });
+  await computer.quit();
+  await expect(content.getByText("问题由 127.0.0.1 回答")).toBeVisible({ timeout: 20_000 });
+  await phone.call("ai.ask", { question: "它累吗？" });
+  await eventually(async () => {
+    const [last] = await phone.call<{ question: string; status: string; answeredBy?: string }[]>("ai.questions");
+    return [last?.question, last?.status, last?.answeredBy];
+  }).toEqual(["它累吗？", "done", "127.0.0.1"]);
 });
 
 test("a question waits until the computer comes back", async ({ page, device, model }) => {

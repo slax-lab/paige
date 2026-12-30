@@ -119,6 +119,7 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
     let names = app.secrets()?.names().await?;
     let mut recent = source::recent(app)?;
     let mut selected = source::selected(app)?;
+    let mut received: Vec<String> = store.local(source::RECEIVED)?.unwrap_or_default();
     let before = (recent.clone(), selected.clone(), stamps.clone());
 
     // Another device deleted these keys. A key that this device never shared stays.
@@ -149,7 +150,7 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
                 app.put(KIND, &id, &Service { source, key })?;
             }
             Some(stamp) if !has_key || stamps.get(&id) != Some(&stamp) => {
-                missing.push(Missing { id, stamp });
+                missing.push(Missing { id: id.clone(), stamp });
                 // Without any key, the service cannot answer yet.
                 if !has_key && source.needs_key() {
                     continue;
@@ -169,12 +170,19 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
         match recent.iter_mut().find(|old| old.is_same(&source)) {
             Some(old) => *old = source,
             // The end of the list is for the last choice on this device.
-            None => recent.insert(0, source),
+            None => {
+                recent.insert(0, source);
+                if !received.contains(&id) {
+                    received.push(id);
+                }
+            }
         }
     }
 
     if before != (recent.clone(), selected.clone(), stamps.clone()) {
         store.set_local(STAMPS, &stamps)?;
+        // This comes before the list, so that a phone never takes a new service for a choice of the user.
+        store.set_local(source::RECEIVED, &received)?;
         source::write(app, &recent, &selected)?;
     }
     Ok(missing)

@@ -516,7 +516,7 @@ export interface Commands {
   /** Brings a deleted note back with the same ID, on all devices. */
   "notes.restore": { args: { kind: "highlight"; item: Highlight } | { kind: "bookmark"; item: Bookmark }; result: null };
 
-  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. */
+  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. It answers after the computer. */
   "ai.sources": {
     args: None;
     result: {
@@ -541,7 +541,7 @@ export interface Commands {
   "ai.selectRemote": { args: { source: AiSource }; result: null };
   /**
    * `key` is only for the API types. It goes to the key store of the system. With `share` or a new key, the other devices
-   * of the user get the service, its model and its key.
+   * of the user get the service, its model and its key. `null` on a phone also empties `recent` until the next sync.
    */
   "ai.select": { args: { source: AiSource | null; key?: string; share?: boolean }; result: null };
   /** Without its key, a public service is not selected any more. The other devices also delete a shared key. */
