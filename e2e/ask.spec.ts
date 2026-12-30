@@ -478,3 +478,71 @@ test("the menu has a new model that an old claude does not know", async ({ page,
   await expect(page.getByRole("button", { name: /^思考强度/ })).toHaveText(/Medium/);
   server.close();
 });
+
+test("the AIs stay visible in the menu of the models, also with many models", async ({ page, device }) => {
+  const list = (names: string[]) =>
+    names.map((name, index) => ({ id: name, name, isDefault: !index, efforts: ["low", "high"], effort: "high" }));
+  const codex = list(["Red 1", "Green 1", "Blue 1", "Gold 1"]);
+  const agy = list(["Neon", "Carbon", "Helium", "Hydrogen", "Argon", "Krypton", "Xenon", "Radon"]);
+  let selected = "codex";
+  await page.route("**/core/call/ai.models", (route) => route.fulfill({ json: { claude: [], codex, agy } }));
+  await page.route("**/core/call/ai.sources", (route) =>
+    route.fulfill({ json: { computer: true, claude: true, codex: true, agy: true, selected: { type: selected }, recent: [] } }),
+  );
+  const here = await device({ testLibrary: true, packs });
+  await page.setViewportSize({ width: 360, height: 784 });
+
+  const places: number[] = [];
+  for (selected of ["codex", "agy"]) {
+    await page.goto(here.url);
+    await page.getByRole("button", { name: "学习" }).click();
+    await page.getByRole("button", { name: /^模型/ }).click();
+    const menu = page.getByRole("menu", { name: "模型" });
+    for (const name of ["Claude", "ChatGPT", "Antigravity"]) {
+      await expect(menu.getByRole("menuitemradio", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    places.push((await menu.getByRole("menuitemradio", { name: "Claude", exact: true }).boundingBox())!.y);
+  }
+  // Another AI has another number of models, but the AIs keep their place.
+  expect(Math.abs(places[0]! - places[1]!)).toBeLessThan(1);
+
+  const last = page.getByRole("menuitemradio", { name: "Radon" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+
+  // A low window has no space for two parts, so the whole list scrolls.
+  await page.setViewportSize({ width: 640, height: 360 });
+  for (const name of ["Radon", "Antigravity"]) {
+    const item = page.getByRole("menuitemradio", { name, exact: true });
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("the models keep their space on a phone with many services", async ({ page, device }) => {
+  const names = ["Red", "Green", "Blue", "Gold", "Gray", "Pink"];
+  const agy = names.map((name, index) => ({ id: name, name, isDefault: !index, efforts: ["low"], effort: "low" }));
+  const recent = names.map((name) => ({ type: "openai", baseUrl: `https://${name.toLowerCase()}.example/v1`, model: name }));
+  const offer = { claude: true, codex: true, agy: true, selected: { type: "agy" }, recent: [], models: { claude: [], codex: [], agy } };
+  const replies = {
+    "ai.route": { via: "computer", name: "Desk" },
+    "ai.sources": { computer: false, claude: false, codex: false, agy: false, recent },
+    "ai.remote": offer,
+  };
+  for (const [name, json] of Object.entries(replies)) {
+    await page.route(`**/core/call/${name}`, (route) => route.fulfill({ json }));
+  }
+  const here = await device({ phone: true, testLibrary: true, packs });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: /^模型/ }).click();
+  const items = page.getByRole("menu", { name: "模型" }).getByRole("menuitemradio");
+  await expect(items).toHaveCount(15);
+  await expect(items.nth(0)).toBeInViewport({ ratio: 1 });
+  await expect(items.nth(1)).toBeInViewport({ ratio: 1 });
+  for (const item of [items.last(), items.nth(5)]) {
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+});

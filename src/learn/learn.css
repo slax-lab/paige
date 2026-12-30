@@ -243,7 +243,26 @@ form.learn-form {
 
 /* The list also has the AIs at its end. */
 .learn-pill .menu-list {
-  max-height: min(440px, 60vh);
+  max-height: min(500px, 60vh);
+}
+
+/* The number of models is different for each AI. Only the models scroll, so the AIs stay visible at the same place. */
+@media (min-height: 560px) {
+  .learn-pill .menu-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .learn-pill .menu-list > div {
+    flex: none;
+  }
+
+  /* With many AIs, two models stay visible and the whole list scrolls too. */
+  .learn-pill .menu-list > div:first-child:has(> :nth-child(4)) {
+    flex: 0 1 auto;
+    min-height: calc(2.5 * var(--touch));
+    overflow-y: auto;
+  }
 }
 
 /* A draft during an answer brings a third button. On a narrow phone, the name of the model needs the space of the level. */
