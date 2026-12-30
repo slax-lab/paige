@@ -805,6 +805,8 @@ async fn a_phone_with_an_api_asks_the_computer_first() {
     assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "computer");
     let on_computer = a.call("ai.computerFirst", json!({})).await.unwrap_err();
     assert_eq!(on_computer.code, "badRequest");
+    let choice = json!({ "source": { "type": "claude" }, "phoneFirst": true });
+    assert_eq!(a.call("ai.select", choice).await.unwrap_err().code, "badRequest");
 
     a.app.close().await;
     assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "local");

@@ -207,11 +207,18 @@ pub fn phone_first(app: &App) -> Result<bool> {
     Ok(chosen && selected(app)?.is_some())
 }
 
-pub fn set_phone_first(app: &App, on: bool) -> Result<()> {
+fn check_phone(app: &App) -> Result<()> {
     if app.config().computer {
         return Err(Error::new("badRequest", "a computer always uses its own source first"));
     }
-    app.store()?.set_local(PHONE_FIRST, &on)?;
+    Ok(())
+}
+
+/// The computer answers this phone first again. The source stays for the time without a computer.
+pub async fn computer_first(app: &App) -> Result<()> {
+    check_phone(app)?;
+    let _one = app.ai().sources.lock().await;
+    app.store()?.set_local(PHONE_FIRST, &false)?;
     app.ai().running.wake.notify_one();
     app.emit("ai.selected", ());
     Ok(())
@@ -247,6 +254,14 @@ pub fn announce(app: &App) {
 
 /// With `share` or a new key, the other devices of the user get the service, its model and its key.
 pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, share: bool) -> Result<()> {
+    choose(app, source, key, share, false).await
+}
+
+/// The same as `select`. With `first`, this phone then answers before a computer. Without it, the order stays.
+pub async fn choose(app: &App, source: Option<AiSource>, key: Option<String>, share: bool, first: bool) -> Result<()> {
+    if first {
+        check_phone(app)?;
+    }
     let _one = app.ai().sources.lock().await;
     let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
     if let Some(source) = &source {
@@ -267,6 +282,9 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, sh
         app.store()?.set_local(RECEIVED, &received)?;
         if share || key.is_some() {
             shared::publish(app, source).await?;
+        }
+        if first {
+            app.store()?.set_local(PHONE_FIRST, &true)?;
         }
     } else if !app.config().computer {
         // A saved service would answer again. Its key stays in the list of the keys.

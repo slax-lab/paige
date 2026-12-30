@@ -157,13 +157,9 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
                 share,
                 phone_first,
             } = args(value)?;
-            source::select(app, source, key, share).await?;
-            if phone_first {
-                source::set_phone_first(app, true)?;
-            }
-            reply(())
+            reply(source::choose(app, source, key, share, phone_first).await?)
         }
-        "computerFirst" => reply(source::set_phone_first(app, false)?),
+        "computerFirst" => reply(source::computer_first(app).await?),
         "models" => reply(models::models(app).await),
         "apiModels" => {
             let ApiModels { source, key } = args(value)?;
