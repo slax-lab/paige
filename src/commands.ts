@@ -516,7 +516,7 @@ export interface Commands {
   /** Brings a deleted note back with the same ID, on all devices. */
   "notes.restore": { args: { kind: "highlight"; item: Highlight } | { kind: "bookmark"; item: Bookmark }; result: null };
 
-  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. */
+  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. It answers after the computer. */
   "ai.sources": {
     args: None;
     result: {
@@ -539,7 +539,7 @@ export interface Commands {
   "ai.remote": { args: None; result: AiOffer | null };
   /** Changes the choice of that computer. An API must be one of `recent`. */
   "ai.selectRemote": { args: { source: AiSource }; result: null };
-  /** `key` is only for the API types. It goes to the key store of the system. */
+  /** `key` is only for the API types. It goes to the key store of the system. `null` on a phone also empties `recent`. */
   "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
   /** Without its key, a public service is not selected any more. */
   "ai.deleteKey": { args: { id: string }; result: null };
