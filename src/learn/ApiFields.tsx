@@ -1,14 +1,12 @@
 import { useRef, useState } from "react";
 import { type CallError, call } from "../api";
 import type { Commands } from "../commands";
+import { Menu } from "../ui/Menu";
 import { useText } from "../ui/text";
 import { type ApiSource, CLAUDE, CUSTOM, isApi, keyIdOf, PROVIDERS, providerOf } from "./providers";
 import { errorText, texts } from "./text";
 
 type Sources = Commands["ai.sources"]["result"];
-
-/** The value of the menu that brings the text field back. The name of a model has no space. */
-const OTHER = "other name";
 
 /** The service, its key and its model. It is a part of the form of the AI settings. */
 export function ApiFields(props: {
@@ -20,19 +18,25 @@ export function ApiFields(props: {
   onSave: (source: ApiSource, key: string) => Promise<boolean>;
 }) {
   const text = useText(texts);
+  const services = [...PROVIDERS, { id: CUSTOM, name: text.custom }];
   return (
     <div className="learn-fields">
-      <label>
-        {text.provider}
-        <select value={props.provider} disabled={props.busy} onChange={(event) => props.onProvider(event.target.value)}>
-          {PROVIDERS.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-          <option value={CUSTOM}>{text.custom}</option>
-        </select>
-      </label>
+      <div className="menu-field">
+        <span aria-hidden="true">{text.provider}</span>
+        <Menu
+          label={text.provider}
+          value={services.find(({ id }) => id === props.provider)?.name ?? ""}
+          disabled={props.busy}
+          groups={[
+            services.map(({ id, name }) => ({
+              key: id,
+              label: name,
+              checked: id === props.provider,
+              onSelect: () => id !== props.provider && props.onProvider(id),
+            })),
+          ]}
+        />
+      </div>
       {/* A key of one service must not stay in the field of another one. */}
       <Fields key={props.provider} {...props} />
     </div>
@@ -130,31 +134,36 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
           {text.getKey(known.name)}
         </a>
       )}
-      <label>
-        {text.model}
-        {list?.length ? (
-          <select
-            // Otherwise the name of the field contains all options.
-            aria-label={text.model}
-            value={model}
-            onChange={(event) => {
-              if (event.target.value !== OTHER) return setModel(event.target.value);
-              forget();
-              setTyping(true);
-            }}
-          >
-            {!model && (
-              <option value="" disabled>
-                {text.chooseModel}
-              </option>
-            )}
-            {/* The list of a service is not always complete, so the model of the user stays. */}
-            {(model && !list.includes(model) ? [model, ...list] : list).map((id) => (
-              <option key={id}>{id}</option>
-            ))}
-            <option value={OTHER}>{text.otherModel}</option>
-          </select>
-        ) : (
+      {list?.length ? (
+        <div className="menu-field">
+          <span aria-hidden="true">{text.model}</span>
+          <Menu
+            label={text.model}
+            value={model || text.chooseModel}
+            groups={[
+              // The list of a service is not always complete, so the model of the user stays.
+              (model && !list.includes(model) ? [model, ...list] : list).map((id) => ({
+                key: id,
+                label: id,
+                checked: id === model,
+                onSelect: () => setModel(id),
+              })),
+              [
+                {
+                  key: "other name",
+                  label: text.otherModel,
+                  onSelect: () => {
+                    forget();
+                    setTyping(true);
+                  },
+                },
+              ],
+            ]}
+          />
+        </div>
+      ) : (
+        <label>
+          {text.model}
           <input
             required
             autoFocus={typing}
@@ -164,8 +173,8 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
             value={model}
             onChange={(event) => setModel(event.target.value)}
           />
-        )}
-      </label>
+        </label>
+      )}
       {error && (
         <p className="error small" role="alert">
           {error}

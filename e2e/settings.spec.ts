@@ -1,4 +1,5 @@
 import { connect, expect, test } from "./devices";
+import { chooseIn } from "./select";
 import { openSettings, settingsRow } from "./settings";
 
 const pages = ["设备与同步", "AI", "语音识别", "书库", "插件", "外观与语言", "关于"];
@@ -84,7 +85,7 @@ test("a service that the user saves on a computer is ready on the phone", async 
   await expect(keys).toHaveText([/api\.deepseek\.com/], { timeout: 15_000 });
   await expect(page.getByRole("radio", { name: /我的电脑/ })).toBeChecked();
   await page.getByRole("radio", { name: /API 密钥/ }).click();
-  await page.getByLabel("服务商").selectOption("DeepSeek");
+  await chooseIn(page, "服务商", "DeepSeek");
   await expect(page.getByLabel("模型", { exact: true })).toHaveValue("deepseek-flash");
   await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
   await page.getByRole("button", { name: "保存", exact: true }).click();

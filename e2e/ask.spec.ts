@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AiRoute, Pack, Question } from "../src/commands";
 import { type Device, expect, test } from "./device";
+import { chooseIn } from "./select";
 import { openSettings } from "./settings";
 
 const packs = "tests/fixtures/packs";
@@ -230,7 +231,7 @@ test("the user connects an API and tries it", async ({ page, device }) => {
   await page.goto(url);
   await openSettings(page, "AI");
   await page.getByRole("radio", { name: /API 密钥/ }).click();
-  await page.getByLabel("服务商").selectOption("其他（兼容 OpenAI 接口）");
+  await chooseIn(page, "服务商", "其他（兼容 OpenAI 接口）");
   await page.getByLabel("地址").fill("http://api.example/v1");
   await page.getByRole("textbox", { name: "API 密钥" }).fill("test-key");
   await page.getByLabel("模型", { exact: true }).fill("test-model");
@@ -241,6 +242,9 @@ test("the user connects an API and tries it", async ({ page, device }) => {
   await page.getByLabel("地址").fill("http://127.0.0.1:9/v1");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("已保存。", { exact: true })).toBeVisible();
+  // The same choice again changes nothing.
+  await chooseIn(page, "服务商", "其他（兼容 OpenAI 接口）");
+  await expect(page.getByText("已保存。", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "试一下" }).click();
   await expect(page.getByText("连不上服务。请检查网络。")).toBeVisible();
 
@@ -249,6 +253,42 @@ test("the user connects an API and tries it", async ({ page, device }) => {
   await expect(page.getByLabel("地址")).toHaveValue("http://127.0.0.1:9/v1");
   await expect(page.getByRole("textbox", { name: "API 密钥" })).toHaveValue("");
   await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
+});
+
+test("the menu of the services looks like the app and stays on the page", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(here.url);
+  await openSettings(page, "AI");
+  await page.getByRole("radio", { name: /API 密钥/ }).click();
+  await expect(page.locator("select")).toHaveCount(0);
+  await chooseIn(page, "服务商", "DeepSeek");
+  const button = page.getByRole("button", { name: "服务商 DeepSeek" });
+  const menu = page.getByRole("menu", { name: "服务商" });
+  const last = menu.getByRole("menuitemradio", { name: "其他（兼容 OpenAI 接口）" });
+
+  await button.click();
+  await expect(menu.getByRole("menuitemradio", { name: "DeepSeek" })).toBeFocused();
+  // The card around the fields must not cut off the list.
+  await page.keyboard.press("End");
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const [field, list] = [await button.boundingBox(), await menu.boundingBox()];
+  expect(Math.abs((field?.width ?? 0) - (list?.width ?? 1))).toBeLessThan(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-end-${test.info().project.name}.png` });
+
+  // The current choice also shows the focus of the keyboard.
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  const current = menu.getByRole("menuitemradio", { name: "DeepSeek" });
+  await expect(current).toBeFocused();
+  await expect(current).toHaveCSS("outline-style", "solid");
+
+  // The back button of Android closes the menu and not the page.
+  await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  await expect(menu).toHaveCount(0);
+  await expect(button).toBeVisible();
 });
 
 test("the user deletes a saved key, also after the choice of no AI", async ({ page, device }) => {
@@ -298,27 +338,30 @@ test("a phone answers with its own key, without a computer", async ({ page, devi
 
   await content.getByRole("radio", { name: /API 密钥/ }).click();
   await expect(content.getByRole("link", { name: "去 Claude API 创建密钥" })).toBeVisible();
-  await content.getByLabel("服务商").selectOption("DeepSeek");
+  await chooseIn(page, "服务商", "DeepSeek");
   await expect(content.getByLabel("地址")).toHaveCount(0);
   await content.getByLabel("模型", { exact: true }).fill("test-model");
   await content.getByRole("button", { name: "保存" }).click();
   await expect(content.getByText("请填写 API 密钥。")).toBeVisible();
   await expect(content.getByText("现在由你的电脑回答，电脑要开机。")).toBeVisible();
-  await content.getByLabel("服务商").selectOption("其他（兼容 OpenAI 接口）");
+  await chooseIn(page, "服务商", "其他（兼容 OpenAI 接口）");
   await content.getByLabel("地址").fill(url);
   await content.getByRole("textbox", { name: "API 密钥" }).fill("phone-key");
   await content.getByRole("button", { name: "读取模型列表" }).click();
-  // The list replaces the text field.
-  const model = content.getByLabel("模型", { exact: true });
-  await expect(model.getByRole("option")).toHaveText(["请选择", "small", "large", "输入其他名称……"]);
-  await model.selectOption("输入其他名称……");
-  await expect(model).toBeFocused();
-  await model.fill("private");
+  // The menu replaces the text field.
+  const typed = content.getByLabel("模型", { exact: true });
+  await expect(typed).toHaveCount(0);
+  await content.getByRole("button", { name: "模型 请选择" }).click();
+  const menu = content.getByRole("menu", { name: "模型" });
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["small", "large"]);
+  await menu.getByRole("menuitem", { name: "输入其他名称……" }).click();
+  await expect(typed).toBeFocused();
+  await typed.fill("private");
   await content.getByRole("button", { name: "读取模型列表" }).click();
-  await expect(model.getByRole("option")).toHaveText(["private", "small", "large", "输入其他名称……"]);
-  await expect(model).toHaveValue("private");
-  await model.selectOption("large");
-  await expect(content.getByRole("combobox")).toHaveCount(2);
+  await content.getByRole("button", { name: "模型 private" }).click();
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["private", "small", "large"]);
+  await page.keyboard.press("Escape");
+  await chooseIn(page, "模型", "large");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-key-${test.info().project.name}.png`, fullPage: true });
   expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await content.getByRole("button", { name: "保存" }).click();
