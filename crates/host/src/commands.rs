@@ -147,9 +147,13 @@ async fn ai(core: &Core, args: &[&str]) -> Result<(), Error> {
     };
     let key = match args.len() {
         1 => String::new(),
-        _ => ask_key()?,
+        _ => {
+            println!("Your other connected devices also get the service, the model and the key.");
+            ask_key()?
+        }
     };
-    core.call("ai.select", json!({ "source": source, "key": key })).await?;
+    core.call("ai.select", json!({ "source": source, "key": key, "share": true }))
+        .await?;
     if source.is_null() {
         println!("This computer does not answer questions any more.");
         return Ok(());

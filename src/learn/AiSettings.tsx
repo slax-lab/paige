@@ -1,12 +1,12 @@
-import { type ReactNode, useState } from "react";
-import { type CallError, call } from "../api";
+import { type ReactNode, useEffect, useState } from "react";
+import { type CallError, call, on } from "../api";
 import type { AiSource, Commands } from "../commands";
 import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { ApiFields } from "./ApiFields";
 import { useRoute } from "./Ask";
-import { saveInSettings, useChange } from "./choice";
+import { saveInSettings } from "./choice";
 import { ConfirmButton, Loaded } from "./parts";
 import { apiName, CLAUDE, isApi, providerOf } from "./providers";
 import { errorText, texts } from "./text";
@@ -28,9 +28,9 @@ export function useAiSummary(): string | undefined {
 
 /** A page of the settings: the AI source of this device. */
 export function AiSettings() {
-  // A choice in a menu can end while this page is open.
-  const { saves } = useChange();
-  const sources = useData(() => call("ai.sources"), [], [saves]);
+  const sources = useData(() => call("ai.sources"), []);
+  // Another device can share a service or delete a key.
+  useEffect(() => on("ai.selected", () => void sources.reload()), [sources.reload]);
   return (
     <>
       <Loaded from={sources}>
@@ -103,7 +103,7 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
 
   const save = (source: AiSource | null, key?: string) =>
     run(async () => {
-      await saveInSettings(() => call("ai.select", { source, key: key || undefined }));
+      await saveInSettings(() => call("ai.select", { source, key: key || undefined, share: !!source && isApi(source) }));
       await onSaved();
       return { status: "saved" };
     });
@@ -199,7 +199,7 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
                   {text.aiSecond}
                   <span className="small muted">{sources.phoneFirst ? text.aiSecondOn : text.aiSecondNote}</span>
                 </span>
-                <span className="row-value">{isApi(selected) ? apiName(selected) : text.aiNoApi}</span>
+                <span className="row-value">{isApi(selected) ? apiName(selected) : lastApi ? text.aiNotSet : text.aiNoApi}</span>
                 <span className="row-next">
                   <Mark name="next" size={16} />
                 </span>
@@ -248,6 +248,7 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
               </li>
             ))}
           </ul>
+          <p className="rows-note">{text.keysNote}</p>
         </div>
       )}
     </form>

@@ -19,6 +19,7 @@ mod prompt;
 #[cfg(test)]
 mod question_tests;
 mod questions;
+pub mod shared;
 mod source;
 #[cfg(test)]
 mod source_tests;
@@ -39,6 +40,8 @@ pub struct State {
     voice: voice::stream::Recorder,
     voice_settings: tokio::sync::Mutex<()>,
     models: models::Cache,
+    /// Changes of the sources and their keys run one after the other.
+    sources: tokio::sync::Mutex<()>,
 }
 
 impl State {
@@ -66,6 +69,8 @@ pub struct Prompt {
 struct Select {
     source: Option<source::AiSource>,
     key: Option<String>,
+    #[serde(default)]
+    share: bool,
     #[serde(default)]
     phone_first: bool,
 }
@@ -149,9 +154,10 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
             let Select {
                 source,
                 key,
+                share,
                 phone_first,
             } = args(value)?;
-            source::select(app, source, key).await?;
+            source::select(app, source, key, share).await?;
             if phone_first {
                 source::set_phone_first(app, true)?;
             }

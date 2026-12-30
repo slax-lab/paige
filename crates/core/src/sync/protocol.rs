@@ -54,6 +54,11 @@ pub enum Request {
     Select {
         source: AiSource,
     },
+    /// Asks for a shared API key. An older app answers with the code `badMessage`.
+    Key {
+        id: String,
+        stamp: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -78,6 +83,10 @@ pub enum Reply {
     },
     Offer {
         offer: Offer,
+    },
+    /// Without `key`, the device does not have it.
+    Key {
+        key: Option<String>,
     },
     Text {
         text: String,

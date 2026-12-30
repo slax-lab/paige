@@ -98,6 +98,9 @@ test("the provider dropdown asks only for the selected service's credentials", a
   const manage = page.getByRole("button", { name: "管理密钥" });
   await manage.click();
   const secret = page.getByLabel("accessKeySecret");
+  // The form moves the focus one frame later. A faster `fill` would write into the first field.
+  const first = page.getByLabel("appId", { exact: true });
+  await expect(first).toBeFocused();
   await secret.fill("do-not-transfer");
   await provider.click();
   await page.keyboard.press("Escape");
@@ -109,6 +112,7 @@ test("the provider dropdown asks only for the selected service's credentials", a
   await back(page);
   await expect(manage).toBeVisible();
   await manage.click();
+  await expect(first).toBeFocused();
   await expect(secret).toHaveValue("");
   await secret.fill("do-not-transfer");
   await choose(page, "ElevenLabs");
@@ -181,6 +185,30 @@ test("a saved key stays private during edits and failed saves", async ({ page, d
   await key.press("Escape");
   await expect(manage).toBeVisible();
   expect(await here.call("ai.voice")).toMatchObject({ hasKey: true });
+});
+
+test("a late frame does not move the focus while the user types a key", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  const saved = { provider: "iflytek", enabled: true, appId: "123456", accessId: "demoId", key: "example-secret" };
+  await here.call("ai.setVoice", saved);
+  await page.goto(here.url);
+  await openSettings(page, "语音识别");
+  // A busy device draws the next frame late. The test decides when it comes.
+  await page.evaluate(() => {
+    const late: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (run) => late.push(run);
+    Object.assign(window, { drawLate: () => late.splice(0).forEach((run) => run(performance.now())) });
+  });
+  await page.getByRole("button", { name: "管理密钥" }).click();
+  await expect(page.getByLabel("appId")).toBeFocused();
+  const secret = page.getByLabel("accessKeySecret");
+  await secret.click();
+  await page.keyboard.type("do-not-");
+  await page.evaluate(() => (window as unknown as { drawLate: () => void }).drawLate());
+  await page.keyboard.type("transfer");
+  await expect(secret).toHaveValue("do-not-transfer");
+  // This field shows its text.
+  await expect(page.getByLabel("appId")).toHaveValue("");
 });
 
 async function microphone(page: Page) {

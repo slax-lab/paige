@@ -570,7 +570,7 @@ test("a panel that opens again during a slow change keeps the last choice", asyn
   first.unmount();
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
   // The change still runs, so the new panel shows it.
-  await pick("模型 GPT-A", /^DeepSeek/);
+  await pick("模型 Opus 5.5", /^DeepSeek/);
   await waitFor(() => expect(selections()).toEqual([deepseek]));
   open();
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
@@ -626,7 +626,7 @@ test("a question goes out at once after a newer choice replaces a slow one", asy
   fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
   fireEvent.change(field(), { target: { value: "为什么？" } });
   fireEvent.keyDown(field(), { key: "Enter" });
-  await pick("模型 GPT-A", /^DeepSeek/);
+  await pick("模型 Opus 5.5", /^DeepSeek/);
   await waitFor(() => expect(asked()).toHaveLength(1));
   open();
 });
@@ -686,6 +686,8 @@ test("the open settings follow a slow choice of the menu", async () => {
   render(<AiSettings />);
   await screen.findByRole("button", { name: "改回电脑优先" });
   open();
+  await waitFor(() => expect(answersOnPhone()).toBeUndefined());
+  send("ai.selected", null);
   await screen.findByText("电脑在线时，先由它回答。");
   expect(screen.queryByRole("button", { name: "改回电脑优先" })).toBeNull();
 });
@@ -721,4 +723,13 @@ test("words that the user adds while a question goes out stay in the field", asy
   await waitFor(() => expect(calls.filter(([name]) => name === "ai.questions").length).toBeGreaterThan(1));
   expect(field().value).toBe("为什么？还有");
   fireEvent.change(field(), { target: { value: "" } });
+});
+
+test("a phone uses a service of another device after the user chooses it in the menu", async () => {
+  phoneAndComputer(undefined);
+  replies["ai.sources"] = { ...(replies["ai.sources"] as object), selected: undefined };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await menu("模型 deepseek-flash");
+  expect(calls).toContainEqual(["ai.select", { source: deepseek, phoneFirst: true }]);
 });

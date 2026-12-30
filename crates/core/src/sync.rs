@@ -88,6 +88,7 @@ pub struct Engine {
     tasks: Mutex<JoinSet<()>>,
     books: Notify,
     covers: Notify,
+    keys: Notify,
     answers: Semaphore,
     progress: Mutex<Progress>,
     book_progress: Mutex<BookProgress>,
@@ -340,7 +341,7 @@ pub async fn run(session: &Arc<Session>) {
             engine.update(|_| {});
             let known = session.devices.subscribe();
             tokio::select! {
-                _ = async { tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers()) } => {}
+                _ = async { tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers(), engine.get_keys()) } => {}
                 () = rest.until_rest() => {}
                 () = session.relay.changed() => {}
             }
@@ -377,6 +378,7 @@ async fn open(session: &Arc<Session>) -> Arc<Engine> {
         tasks: Mutex::default(),
         books: Notify::new(),
         covers: Notify::new(),
+        keys: Notify::new(),
         answers: Semaphore::new(MAX_ANSWERS),
         progress: Mutex::new(Progress {
             last_sync_at: last_sync_at.ok().flatten(),
@@ -748,10 +750,11 @@ impl Engine {
         Ok(())
     }
 
-    /// Looks for the files and the covers that this device needs.
+    /// Looks for the files, the covers and the keys that this device needs.
     fn look_for_books(&self) {
         self.books.notify_one();
         self.covers.notify_one();
+        self.keys.notify_one();
     }
 
     /// Gets missing books one after the other. The records do not wait for them.
@@ -836,6 +839,50 @@ impl Engine {
                 self.app.changed(&["cover"], true);
             }
         }
+    }
+
+    /// Uses the shared API services, and gets their keys from the other devices.
+    async fn get_keys(self: &Arc<Self>) {
+        // The connections that lead to an older app.
+        let mut old = HashSet::new();
+        loop {
+            self.keys.notified().await;
+            let _hold = self.rest().hold();
+            if let Err(error) = self.get_missing_keys(&mut old).await {
+                self.app.log().failure("the shared API services", &error);
+            }
+        }
+    }
+
+    async fn get_missing_keys(&self, old: &mut HashSet<usize>) -> Result<()> {
+        let mut is_new = false;
+        for missing in ai::shared::apply(&self.app).await? {
+            let (id, stamp) = (missing.id.clone(), missing.stamp.clone());
+            let request = Request::Key { id, stamp };
+            for connection in self.all().iter().filter_map(|peer| peer.live()) {
+                if old.contains(&connection.stable_id()) {
+                    continue;
+                }
+                // The key store of the other device can wait for its user, so a slow answer does not close the connection.
+                let answer = async { read_reply(&mut protocol::send(&connection, &request).await?).await };
+                match timeout(OFFER_LIMIT, answer).await.map_err(gone).flatten() {
+                    Ok(Reply::Key { key: Some(key) }) => {
+                        ai::shared::save_key(&self.app, &missing, &key).await?;
+                        is_new = true;
+                        break;
+                    }
+                    Err(error) if error.code == "badMessage" => {
+                        old.insert(connection.stable_id());
+                    }
+                    // The next exchange tries again.
+                    _ => {}
+                }
+            }
+        }
+        if is_new {
+            ai::shared::apply(&self.app).await?;
+        }
+        Ok(())
     }
 
     /// Gets one book from one device, shows the progress and logs the end.
@@ -1066,6 +1113,10 @@ impl Engine {
             Request::Select { source } => {
                 ai::select_offered(&self.app, source).await?;
                 write(send, &Reply::Done { name: String::new() }).await
+            }
+            Request::Key { id, stamp } => {
+                let key = ai::shared::key(&self.app, &id, &stamp).await?;
+                write(send, &Reply::Key { key }).await
             }
             Request::Ask { prompt } => self.answer_question(prompt, send).await,
         }

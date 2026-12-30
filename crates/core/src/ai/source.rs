@@ -6,7 +6,7 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use super::{Prompt, agy, claude, codex, http, models, program};
+use super::{Prompt, agy, claude, codex, http, models, program, shared};
 use crate::{App, Error, Result};
 
 /// The longest time for one answer.
@@ -21,7 +21,9 @@ pub(super) const SELECTED: &str = "ai.source";
 /// address.
 const RECENT: &str = "ai.recent";
 /// On a phone: `true` if the user chose its own API in the menu, also for the time when a computer is online.
-const PHONE_FIRST: &str = "ai.phoneFirst";
+pub(super) const PHONE_FIRST: &str = "ai.phoneFirst";
+/// The key names of the services in `RECENT` that came from another device, and that the user did not choose here.
+pub(super) const RECEIVED: &str = "ai.received";
 /// The levels that the user can choose, from the shortest thinking to the longest. The programs also have levels that
 /// start other agents. They make no sense for one answer.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
@@ -97,7 +99,7 @@ impl AiSource {
     }
 
     /// The name of the key in the key store. A key belongs to one server, so a new address cannot get an old key.
-    fn key_name(&self) -> Option<String> {
+    pub fn key_name(&self) -> Option<String> {
         match self {
             Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => None,
             Self::Anthropic { .. } => Some(ANTHROPIC_KEY.into()),
@@ -113,12 +115,12 @@ impl AiSource {
     }
 
     /// `true` for two choices of one program or of one server. Only the last one stays.
-    fn is_same(&self, other: &Self) -> bool {
+    pub fn is_same(&self, other: &Self) -> bool {
         self.kind() == other.kind() && self.key_name() == other.key_name()
     }
 
     /// A server in the local network often needs no key.
-    fn needs_key(&self) -> bool {
+    pub fn needs_key(&self) -> bool {
         match self {
             Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => false,
             Self::Anthropic { .. } => true,
@@ -126,7 +128,16 @@ impl AiSource {
         }
     }
 
-    fn check(&self) -> Result<()> {
+    /// Another device cannot reach a server that listens only on this one.
+    pub fn can_share(&self) -> bool {
+        match self {
+            Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => false,
+            Self::Anthropic { .. } => true,
+            Self::Openai { base_url, .. } => !Url::parse(base_url).is_ok_and(|url| is_this_device(&url)),
+        }
+    }
+
+    pub fn check(&self) -> Result<()> {
         let model = match self {
             Self::Claude(choice) | Self::Codex(choice) | Self::Agy(choice) => return choice.check(),
             Self::Anthropic { model } => model,
@@ -144,6 +155,13 @@ impl AiSource {
 
 fn host(address: &str) -> Option<String> {
     Url::parse(address).ok()?.host_str().map(Into::into)
+}
+
+fn is_this_device(url: &Url) -> bool {
+    match url.host_str().unwrap_or_default().trim_matches(['[', ']']) {
+        "localhost" => true,
+        name => name.parse().is_ok_and(|ip: std::net::IpAddr| ip.is_loopback()),
+    }
 }
 
 fn is_local(url: &Url) -> bool {
@@ -176,8 +194,11 @@ pub fn selected(app: &App) -> Result<Option<AiSource>> {
         return Ok(selected);
     }
     // An older app had to forget the choice so that the computer answered. The saved services stayed.
-    let recent: Option<Vec<AiSource>> = store.local(RECENT)?;
-    Ok(recent.and_then(|mut recent| recent.pop()))
+    // A service from another device does not count: only the user decides where the questions of this device go.
+    let recent: Vec<AiSource> = store.local(RECENT)?.unwrap_or_default();
+    let received: Vec<String> = store.local(RECEIVED)?.unwrap_or_default();
+    let is_received = |source: &AiSource| source.key_name().is_some_and(|name| received.contains(&name));
+    Ok(recent.into_iter().rfind(|source| !is_received(source)))
 }
 
 /// `true` if this phone answers with its own API, also while a computer is online.
@@ -197,7 +218,7 @@ pub fn set_phone_first(app: &App, on: bool) -> Result<()> {
 }
 
 /// The last choices, with the source that is selected now.
-fn recent(app: &App) -> Result<Vec<AiSource>> {
+pub fn recent(app: &App) -> Result<Vec<AiSource>> {
     let mut recent: Vec<AiSource> = app.store()?.local(RECENT)?.unwrap_or_default();
     // An older app saved only the selected source.
     if let Some(selected) = selected(app)?
@@ -208,33 +229,51 @@ fn recent(app: &App) -> Result<Vec<AiSource>> {
     Ok(recent)
 }
 
-pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) -> Result<()> {
+/// Saves the last choices and the selected source.
+pub fn write(app: &App, recent: &[AiSource], selected: &Option<AiSource>) -> Result<()> {
+    app.store()?.set_local(RECENT, &recent)?;
+    app.store()?.set_local(SELECTED, selected)?;
+    announce(app);
+    Ok(())
+}
+
+/// Starts the work that waits for a source, and tells the interface.
+pub fn announce(app: &App) {
+    app.ai().running.wake.notify_one();
+    app.translation().wake.notify_one();
+    app.plugins().wake.notify_one();
+    app.emit("ai.selected", ());
+}
+
+/// With `share` or a new key, the other devices of the user get the service, its model and its key.
+pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, share: bool) -> Result<()> {
+    let _one = app.ai().sources.lock().await;
+    let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
     if let Some(source) = &source {
         if source.is_program() && !app.config().computer {
             return Err(Error::new("notComputer", "only a computer can run a program"));
         }
         source.check()?;
-        let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
         if let (Some(name), Some(key)) = (source.key_name(), key) {
-            app.secrets()?.set(&name, key).await?;
+            shared::replace_key(app, &name, key).await?;
         }
     }
     let mut recent = recent(app)?;
     if let Some(source) = &source {
         recent.retain(|old| !old.is_same(source));
         recent.push(source.clone());
+        let mut received: Vec<String> = app.store()?.local(RECEIVED)?.unwrap_or_default();
+        received.retain(|name| source.key_name().as_ref() != Some(name));
+        app.store()?.set_local(RECEIVED, &received)?;
+        if share || key.is_some() {
+            shared::publish(app, source).await?;
+        }
     } else if !app.config().computer {
         // A saved service would answer again. Its key stays in the list of the keys.
         recent.clear();
         app.store()?.set_local(PHONE_FIRST, &false)?;
     }
-    app.store()?.set_local(RECENT, &recent)?;
-    app.store()?.set_local(SELECTED, &source)?;
-    app.ai().running.wake.notify_one();
-    app.translation().wake.notify_one();
-    app.plugins().wake.notify_one();
-    app.emit("ai.selected", ());
-    Ok(())
+    write(app, &recent, &source)
 }
 
 /// What another device of the user can choose on this computer. It has no keys.
@@ -274,10 +313,10 @@ pub async fn select_offered(app: &App, source: AiSource) -> Result<()> {
     if !source.is_program() && !recent(app)?.contains(&source) {
         return Err(Error::new("notOffered", "this computer does not have the source"));
     }
-    select(app, Some(source), None).await
+    select(app, Some(source), None, false).await
 }
 
-/// A saved key. The key itself never leaves the core.
+/// The name of a saved key. The interface never gets the key itself.
 #[derive(Serialize)]
 struct Key {
     id: String,
@@ -298,12 +337,14 @@ async fn keys(app: &App) -> Result<Vec<Key>> {
         .collect())
 }
 
+/// Deletes a key on this device. If the devices share it, the others delete it too.
 pub async fn delete_key(app: &App, id: &str) -> Result<()> {
+    let _one = app.ai().sources.lock().await;
     // The key store also has other secrets of the library.
     if !keys(app).await?.iter().any(|key| key.id == id) {
         return Err(Error::not_found("the key"));
     }
-    app.secrets()?.delete(id).await?;
+    shared::delete_key(app, id).await?;
     // Without its key, a public service cannot answer. Without a source, questions go to another computer or wait.
     let is_lost = |source: &AiSource| source.needs_key() && source.key_name().as_deref() == Some(id);
     let was_selected = selected(app)?.as_ref().is_some_and(is_lost);
@@ -316,7 +357,7 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
         app.store()?.set_local(SELECTED, &None::<AiSource>)?;
         app.emit("ai.selected", ());
     }
-    Ok(())
+    shared::forget(app, id)
 }
 
 /// The names of the models that a service offers to this key. `key` is one that the user did not save yet.
