@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { call, type CallError } from "../api";
 import type { Commands, VoiceProvider, VoiceSettings } from "../commands";
 import { ConfirmButton, Loaded } from "../learn/parts";
@@ -31,6 +31,11 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
   const fields = useRef<HTMLDivElement>(null);
   const saved = hasKey && !editing;
   const dirty = !!(key || appId || accessId);
+
+  // Not in the next frame: it can come late, and then a key that the user types goes into the first field.
+  useLayoutEffect(() => {
+    if (editing) fields.current?.querySelector("input")?.focus();
+  }, [editing]);
 
   function reset() {
     setKey("");
@@ -95,10 +100,7 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
         </div>
         {saved ? (
           <button type="button" className="row" ref={manage} aria-label={text.manage} aria-describedby="voice-saved"
-            onClick={() => {
-              setEditing(true);
-              requestAnimationFrame(() => fields.current?.querySelector("input")?.focus());
-            }}>
+            onClick={() => setEditing(true)}>
             <span className="row-text">{text.key}</span>
             <span id="voice-saved" className="settings-voice-saved" role="status"><Mark name="check" size={16} />{text.saved}</span>
             <span className="row-next"><Mark name="next" size={16} /></span>
