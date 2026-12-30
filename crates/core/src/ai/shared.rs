@@ -91,7 +91,7 @@ pub async fn publish(app: &App, source: &AiSource) -> Result<()> {
     app.put(KIND, &id, &Service { source, key })
 }
 
-/// Deletes a key on all devices. The caller holds the lock of the sources.
+/// Deletes a key on all devices. The caller holds the lock of the sources, and calls `forget` after its own work.
 pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     let store = app.store()?;
     // The record comes first. After a stop, `apply` still deletes the key, and does not get it from another device.
@@ -102,7 +102,12 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
             _ => app.delete(KIND, id)?,
         }
     }
-    app.secrets()?.delete(id).await?;
+    app.secrets()?.delete(id).await
+}
+
+/// Ends a deletion. Until then, `apply` completes it after a stop.
+pub fn forget(app: &App, id: &str) -> Result<()> {
+    let store = app.store()?;
     let mut stamps = stamps(&store)?;
     if stamps.remove(id).is_some() {
         store.set_local(STAMPS, &stamps)?;
@@ -180,10 +185,11 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
     }
 
     if before != (recent.clone(), selected.clone(), stamps.clone()) {
-        store.set_local(STAMPS, &stamps)?;
         // This comes before the list, so that a phone never takes a new service for a choice of the user.
         store.set_local(source::RECEIVED, &received)?;
         source::write(app, &recent, &selected)?;
+        // The stamps come last. After a stop, they still show which deleted keys to remove from the lists.
+        store.set_local(STAMPS, &stamps)?;
     }
     Ok(missing)
 }

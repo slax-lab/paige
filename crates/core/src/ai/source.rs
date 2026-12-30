@@ -336,7 +336,7 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
         app.store()?.set_local(SELECTED, &None::<AiSource>)?;
         app.emit("ai.selected", ());
     }
-    Ok(())
+    shared::forget(app, id)
 }
 
 /// The names of the models that a service offers to this key. `key` is one that the user did not save yet.
