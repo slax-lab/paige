@@ -148,10 +148,11 @@ test("the user starts a translation and opens one paragraph, then all", async ({
 
   await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
+  await expect(page.locator(".reader-panel")).not.toContainText("100%");
   await expect(page.getByRole("button", { name: "翻译全书" })).toHaveCount(0);
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await openPanel(page);
-  await expect(page.locator(".reader-panel")).toContainText("全书已翻译 100%");
+  await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
   await page.screenshot({ path: info.outputPath("panel.png") });
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   expect((await here.call<TranslatedParagraph[]>("translation.unit", { bookId, unit: "c.xhtml" })).length).toBe(21);

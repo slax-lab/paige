@@ -196,7 +196,7 @@ test("a question without selected text says that it is about the whole book", as
   await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
   const field = page.getByLabel("想问什么");
   await expect(page.locator(".learn-ask form")).toContainText("关于整本书");
-  await expect(field).toHaveAccessibleDescription(/没有选中文字，所以不会发送正文。/);
+  await expect(field).toHaveAccessibleDescription(/不会发送正文。/);
 
   // The note is true: the model gets no text of the book.
   await field.fill("这本书讲什么？");

@@ -90,16 +90,14 @@ function ModelMenus(props: {
   apis.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const slot = selected && slotOf(selected);
   const ais = [
-    ...programs.map((type): [AiSource, string] => [
-      recent.find((source) => source.type === type) ?? { type },
-      text.subscription,
-    ]),
-    ...apis.map((source): [AiSource, string] => [source, `API · ${source.model}`]),
+    ...programs.map((type): AiSource => recent.find((source) => source.type === type) ?? { type }),
+    ...apis,
   ].map(
-    ([source, note]): MenuItem => ({
+    (source): MenuItem => ({
       key: slotOf(source),
       label: nameOf(source),
-      note,
+      // The menu has no list of models for an API, so this is the only place with the full name.
+      note: isApi(source) ? source.model : undefined,
       checked: slot === slotOf(source),
       onSelect: () => slot !== slotOf(source) && void choose(source),
     }),

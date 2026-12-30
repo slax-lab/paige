@@ -45,9 +45,9 @@ test("Paige writes a message each day, and the user answers it", async ({ page, 
   const prompt = () => readFile(path.join(programs, "prompt"), "utf8");
   for (const part of ["银线", "像回家的路", "蜗牛过桥"]) expect(await prompt()).toContain(part);
   await tab.click();
-  const today = page.locator(".learn-feed .learn-question", { hasText: "根据你的书架" });
-  await expect(today).toContainText("像不像一条退路？");
-  await expect(today).toContainText("根据你的书架、笔记和问答写成");
+  const today = page.locator(".learn-feed .learn-question", { hasText: "像不像一条退路？" });
+  await expect(today).toBeVisible();
+  await expect(today).not.toContainText("根据你的书架");
   await expect(count).toHaveCount(0);
 
   await today.getByRole("button", { name: "聊聊" }).click();

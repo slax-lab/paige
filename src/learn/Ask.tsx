@@ -180,8 +180,6 @@ export function Composer(props: {
     >
       {wholeBook && (
         <p id={note}>
-          <strong>{text.wholeBook}</strong>
-          <br />
           <span className="small muted">{text.wholeBookNote}</span>
         </p>
       )}
@@ -443,12 +441,12 @@ function QuestionItem(props: {
       {props.heading && <p className="small muted">{props.heading}</p>}
       {question.place && !props.onGoTo ? (
         <blockquote className="learn-quote">{question.place.quote}</blockquote>
-      ) : question.place ? (
-        <button type="button" className="learn-quote" title={text.goTo} onClick={props.onGoTo}>
-          {question.place.quote}
-        </button>
       ) : (
-        question.bookId && !question.topicId && <p className="small muted">{text.wholeBook}</p>
+        question.place && (
+          <button type="button" className="learn-quote" title={text.goTo} onClick={props.onGoTo}>
+            {question.place.quote}
+          </button>
+        )
       )}
       {props.quoted && (
         <button
@@ -499,7 +497,7 @@ function QuestionItem(props: {
       )}
       {(!collapsible || actions) && (
         <div className="learn-row">
-          <span className="small muted">{status === "done" && (daily ? text.dailyFrom : question.answeredBy)}</span>
+          {status === "done" && !daily && <span className="small muted">{question.answeredBy}</span>}
           {((status === "answering" && !props.stopElsewhere) || status === "queued") && (
             <button type="button" className="learn-small" onClick={() => act("ai.stop")}>
               {text.stop}

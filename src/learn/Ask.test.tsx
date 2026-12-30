@@ -291,12 +291,21 @@ test("a choice that is not saved goes back and tells the problem", async () => {
   await menu("模型 Opus 5.5");
 });
 
+test("the menu names each AI without the way of payment", async () => {
+  replies["ai.models"] = models;
+  replies["ai.sources"] = computer;
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 Opus 5.5"));
+  screen.getByRole("menuitemradio", { name: "Claude" });
+  screen.getByRole("menuitemradio", { name: "ChatGPT" });
+});
+
 test("the menu keeps an API that the user used before", async () => {
   const api = { type: "openai", baseUrl: "http://localhost:1234/v1", model: "small" };
   replies["ai.models"] = models;
   replies["ai.sources"] = { ...computer, recent: [api, claude] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
-  await pick("模型 Opus 5.5", /^localhost.*API · small/);
+  await pick("模型 Opus 5.5", /^localhost ?small$/);
   await menu("模型 small");
   expect(selections()).toEqual([api]);
 });
