@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { type CallError, call } from "../api";
 import type { Commands } from "../commands";
+import { Menu } from "../ui/Menu";
 import { useText } from "../ui/text";
 import { type ApiSource, CLAUDE, CUSTOM, isApi, keyIdOf, PROVIDERS, providerOf } from "./providers";
 import { errorText, texts } from "./text";
@@ -17,19 +18,25 @@ export function ApiFields(props: {
   onSave: (source: ApiSource, key: string) => Promise<boolean>;
 }) {
   const text = useText(texts);
+  const services = [...PROVIDERS, { id: CUSTOM, name: text.custom }];
   return (
     <div className="learn-fields">
-      <label>
-        {text.provider}
-        <select value={props.provider} disabled={props.busy} onChange={(event) => props.onProvider(event.target.value)}>
-          {PROVIDERS.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-          <option value={CUSTOM}>{text.custom}</option>
-        </select>
-      </label>
+      <div className="menu-field">
+        <span aria-hidden="true">{text.provider}</span>
+        <Menu
+          label={text.provider}
+          value={services.find(({ id }) => id === props.provider)?.name ?? ""}
+          disabled={props.busy}
+          groups={[
+            services.map(({ id, name }) => ({
+              key: id,
+              label: name,
+              checked: id === props.provider,
+              onSelect: () => id !== props.provider && props.onProvider(id),
+            })),
+          ]}
+        />
+      </div>
       {/* A key of one service must not stay in the field of another one. */}
       <Fields key={props.provider} {...props} />
     </div>
@@ -128,17 +135,14 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
         <input required maxLength={200} spellCheck={false} autoCapitalize="none" value={model} onChange={(event) => setModel(event.target.value)} />
       </label>
       {!!list?.length && (
-        <label>
-          {text.modelList(list.length)}
-          <select value={list.includes(model) ? model : ""} onChange={(event) => setModel(event.target.value)}>
-            <option value="" disabled>
-              {text.chooseModel}
-            </option>
-            {list.map((id) => (
-              <option key={id}>{id}</option>
-            ))}
-          </select>
-        </label>
+        <div className="menu-field">
+          <span aria-hidden="true">{text.modelList(list.length)}</span>
+          <Menu
+            label={text.modelList(list.length)}
+            value={list.includes(model) ? model : text.chooseModel}
+            groups={[list.map((id) => ({ key: id, label: id, checked: id === model, onSelect: () => setModel(id) }))]}
+          />
+        </div>
       )}
       {error && (
         <p className="error small" role="alert">

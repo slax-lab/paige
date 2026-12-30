@@ -18,6 +18,7 @@ export function Menu(props: {
   /** The text of the button. */
   value: string;
   groups: MenuItem[][];
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -65,6 +66,7 @@ export function Menu(props: {
         title={props.label}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={props.disabled}
         onClick={() => setOpen(!open)}
       >
         <span className="menu-value">{props.value}</span>
