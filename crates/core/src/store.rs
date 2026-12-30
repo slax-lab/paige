@@ -16,6 +16,9 @@ const MAX_CLOCK_LEAD_MS: u64 = 10 * 60 * 1000;
 const MAX_RECORD_BYTES: usize = 1024 * 1024;
 const MAX_NAME_BYTES: usize = 200;
 const PAGE_RECORDS: usize = 500;
+/// A deleted record of these kinds never returns, also if another device wrote it later. An answer can end after the
+/// user deleted its question on another device. The ID of a question is never used again.
+const FINAL_DELETIONS: [&str; 1] = [crate::ai::QUESTION];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Record {
@@ -400,14 +403,30 @@ impl Store {
             if ms > latest {
                 return Err(Error::new("clockAhead", "the clock of the other device is ahead"));
             }
-            let current: Option<String> = transaction
+            let current: Option<(String, bool)> = transaction
                 .query_row(
-                    "SELECT clock FROM records WHERE kind = ?1 AND id = ?2",
+                    "SELECT clock, deleted FROM records WHERE kind = ?1 AND id = ?2",
                     [&item.kind, &item.id],
-                    |row| row.get(0),
+                    |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()?;
-            if current.is_none_or(|clock| clock < item.clock) {
+            let is_newer = current.as_ref().is_none_or(|(clock, _)| *clock < item.clock);
+            // One of the two records is a deletion, and the other one has the later clock.
+            let is_late_write = current.is_some_and(|(_, deleted)| deleted != item.deleted) && item.deleted != is_newer;
+            if is_late_write && FINAL_DELETIONS.contains(&item.kind.as_str()) {
+                if is_newer {
+                    write(&transaction, &item)?;
+                }
+                // The new clock is after both records, so the deletion also wins on a device with an older app.
+                let deletion = Record {
+                    clock: self.next_clock(&transaction)?,
+                    deleted: true,
+                    data: Value::Null,
+                    ..item
+                };
+                write(&transaction, &deletion)?;
+                changed.push(deletion);
+            } else if is_newer {
                 write(&transaction, &item)?;
                 changed.push(item);
             }
@@ -529,6 +548,58 @@ mod tests {
         pull(&b, &a);
         pull(&a, &b);
         assert!(a.list::<Value>("note").unwrap().is_empty() && b.list::<Value>("note").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_deleted_question_stays_deleted_after_a_later_write_on_another_device() {
+        let (_dir, a, b) = stores();
+        let write_after_delete = |kind: &str| {
+            a.put(kind, "1", &json!("asked")).unwrap();
+            pull(&a, &b);
+            let start = now_ms();
+            b.delete(kind, "1").unwrap();
+            a.put_with_clock(kind, "1", &json!("answered"), &format_clock(start + 60_000, 0, "aaa"))
+                .unwrap();
+            // An older app keeps the record with the later clock.
+            let old = a.changes(0, 100).unwrap().into_iter().find(|item| item.kind == kind);
+            (pull(&a, &b), pull(&b, &a), old.unwrap())
+        };
+        let (on_b, _, old) = write_after_delete("qa");
+        for store in [&a, &b] {
+            assert_eq!(store.get::<Value>("qa", "1").unwrap(), None);
+            assert!(store.is_known("qa", "1").unwrap());
+        }
+        // The deletion also wins on the older app, and the record from there does not start this again.
+        assert!(on_b[0].deleted && on_b[0].clock > old.clock);
+        assert!(b.merge(vec![old]).unwrap().is_empty());
+        pull(&a, &b);
+        pull(&b, &a);
+        assert!(pull(&a, &b).is_empty() && pull(&b, &a).is_empty());
+
+        // The later write still wins for the other kinds.
+        write_after_delete("note");
+        for store in [&a, &b] {
+            assert_eq!(store.get::<Value>("note", "1").unwrap(), Some(json!("answered")));
+        }
+    }
+
+    #[test]
+    fn a_device_deletes_its_later_question_when_an_older_deletion_arrives() {
+        let (_dir, a, b) = stores();
+        a.put("qa", "1", &json!("asked")).unwrap();
+        pull(&a, &b);
+        b.delete("qa", "1").unwrap();
+        a.put_with_clock(
+            "qa",
+            "1",
+            &json!("answered"),
+            &format_clock(now_ms() + 60_000, 0, "aaa"),
+        )
+        .unwrap();
+        // Only this device gets records, so it must decide by itself.
+        let changed = pull(&b, &a);
+        assert!(changed.len() == 1 && changed[0].deleted);
+        assert_eq!(a.get::<Value>("qa", "1").unwrap(), None);
     }
 
     #[test]

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
+use super::questions::answer_next;
 use crate::{App, AppState, Config, StandIns, Store};
 
 /// A model that sends `half` at once and ` done` after `release`.
@@ -334,6 +335,87 @@ async fn a_deleted_question_stops_and_does_not_return() {
     assert_eq!(call(&app, "ai.questions", json!({})).await, json!([]));
     let error = app.call("ai.retry", json!({ "id": id })).await.unwrap_err();
     assert_eq!(error.code, "notFound");
+}
+
+#[tokio::test]
+async fn a_question_deleted_on_another_device_during_the_answer_stays_deleted() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let (mac, phone) = (start(dir.path(), "mac"), start(dir.path(), "phone"));
+    use_model(&mac, &model).await;
+    let id = ask(&mac).await;
+    wait_text(&mac).await;
+    sync(&[&mac, &phone]);
+    call(&phone, "ai.deleteQuestion", json!({ "id": id })).await;
+    // The answer ends before the deletion arrives, so its record has the later clock.
+    model.release.add_permits(1);
+    wait(&mac, "done").await;
+    sync(&[&mac, &phone]);
+    for app in [&mac, &phone] {
+        assert_eq!(call(app, "ai.questions", json!({})).await, json!([]));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_queue_does_not_take_a_question_while_it_changes() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    let store = app.store().unwrap();
+    let first = ask(&app).await;
+    wait(&app, "queued").await;
+    let change = app.ai().change_questions();
+    // `watch` waits for the lock before it looks at the queue, so this calls `answer_next` itself.
+    let source = json!({ "type": "openai", "baseUrl": model.address, "model": "m" });
+    let (selected, select) = std::sync::mpsc::channel();
+    let (ended, end) = std::sync::mpsc::channel();
+    let (app_there, store_there) = (app.clone(), store.clone());
+    tokio::spawn(async move {
+        call(&app_there, "ai.select", json!({ "source": source })).await;
+        selected.send(()).unwrap();
+        ended
+            .send(answer_next(&app_there.bound(), &store_there).is_ok())
+            .unwrap();
+    });
+    select.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(end.recv_timeout(Duration::from_millis(300)).is_err(), "did not wait");
+    // It must not use a record that it read before the deletion.
+    app.delete("qa", &first).unwrap();
+    drop(change);
+    assert_eq!(end.recv_timeout(Duration::from_secs(20)), Ok(true));
+    assert!(store.list::<Value>("qa").unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_queued_question_that_is_deleted_before_its_answer_does_not_go_out() {
+    let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);
+    let app = start(dir.path(), "mac");
+    let store = app.store().unwrap();
+    app.use_stand_ins(StandIns {
+        queue_wait: Some(Duration::from_secs(1)),
+        ..StandIns::default()
+    });
+    let first = ask(&app).await;
+    // The queue takes the oldest question, so the times must be different.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let second = ask(&app).await;
+    while statuses(&app).await.iter().any(|status| status != "queued") {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    use_model(&app, &model).await;
+    let record = || store.get::<Value>("qa", &first).unwrap().unwrap();
+    while record()["claim"].is_null() {
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let change = app.ai().change_questions();
+    // The wait of the queue ends in this time.
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(record()["status"], "queued", "did not wait");
+    app.delete("qa", &first).unwrap();
+    drop(change);
+    // The queue has one question at a time, so the first one ended before the second one starts.
+    model.release.add_permits(2);
+    wait_record(&app, &json!(second), "done").await;
+    assert_eq!(model.asked(), 1);
+    assert_eq!(store.get::<Value>("qa", &first).unwrap(), None);
 }
 
 #[tokio::test]
