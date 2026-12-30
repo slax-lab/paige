@@ -136,7 +136,7 @@ test("a provider switch uses the saved settings even if another read fails", asy
   await page.getByLabel("Soniox API 密钥").fill("new-example");
   await page.getByRole("button", { name: "保存密钥" }).click();
   await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
-  expect(await here.call("ai.voice")).toEqual({ enabled: true, provider: "soniox", hasKey: true, shared: true });
+  expect(await here.call("ai.voice")).toEqual({ enabled: true, provider: "soniox", hasKey: true, shared: true, chosen: true });
 });
 
 test("a delayed switch cannot transfer a key from a reopened form", async ({ page, device }) => {
@@ -603,6 +603,10 @@ withPeers("a key that the user saves on a computer is ready on the phone", async
   await expect(mic).toHaveCount(0);
   await page.getByLabel("想问什么").fill("Why?");
   await expect(page.getByLabel("想问什么")).toHaveValue("Why?");
+  // The question about the recording does not come back by itself.
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "new-example" });
+  await expect(mic).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "开始录音" })).toHaveCount(0);
 });
 
 withPeers("a key from another device does not hide the fields while the user types", async ({ page, device }) => {
@@ -617,8 +621,30 @@ withPeers("a key from another device does not hide the fields while the user typ
   await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
   await expect.poll(() => phone.call("ai.voice"), { timeout: 15_000 }).toMatchObject({ hasKey: true });
   await expect(key).toHaveValue("typed-example");
+  await expect(key).toBeFocused();
+  // An empty field does not close the form, and the user can cancel.
+  await key.fill("");
+  await expect(key).toBeFocused();
+  await page.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+});
+
+withPeers("a key for another service does not replace the form while the user types", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const phone = await device({ testLibrary: true, phone: true });
+  await connect(phone, computer);
+  await page.goto(phone.url);
+  await openSettings(page, "语音识别");
+  const key = page.getByLabel("ElevenLabs API 密钥");
+  await key.fill("typed-example");
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
+  await expect.poll(() => phone.call("ai.voice"), { timeout: 15_000 }).toMatchObject({ provider: "soniox", hasKey: true });
+  // The list of the settings loads the same data, so it shows when the page knows about the new key.
+  await expect(key).toHaveValue("typed-example");
+  await expect(key).toBeFocused();
   await page.getByRole("button", { name: "保存密钥" }).click();
   await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+  expect(await phone.call("ai.voice")).toMatchObject({ provider: "elevenlabs", hasKey: true, chosen: true });
 });
 
 test("a key of an older app stays here until the user shares it", async ({ page, device }) => {

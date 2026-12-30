@@ -88,6 +88,11 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
     };
   }, [draftKey, field]);
 
+  // Another device can delete the key while the question is open.
+  useLayoutEffect(() => {
+    if (!provider) setConsent(false);
+  }, [provider]);
+
   useLayoutEffect(() => {
     const line = transcript.current;
     if (line && phase === "listening") line.scrollTop = line.scrollHeight;
@@ -153,8 +158,7 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
 
   const review = phase === "changed" || phase === "long";
   return {
-    // Another device can delete the key while the question is open.
-    busy: !!phase || (consent && !!provider),
+    busy: !!phase || consent,
     active: !!phase,
     error: error && <p className="learn-voice-note small error" role="alert">{error}</p>,
     button: provider && !phase && (

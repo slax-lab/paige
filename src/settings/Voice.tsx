@@ -11,10 +11,24 @@ import { providers, texts } from "../voice/text";
 import "./voice.css";
 
 export function Voice({ from }: { from: ReturnType<typeof useData<VoiceSettings>> }) {
-  return <Loaded from={from}>{(data) => <Form key={data.provider} settings={data} onSave={from.setData} />}</Loaded>;
+  // Before the first choice, a key from another device changes the provider. This must not end the work of the user.
+  const [open, setOpen] = useState<VoiceSettings>();
+  return (
+    <Loaded from={from}>
+      {(data) => {
+        const settings = open && !data.chosen && open.provider !== data.provider ? open : data;
+        return <Form key={settings.provider} settings={settings} onSave={from.setData} onOpen={setOpen} />;
+      }}
+    </Loaded>
+  );
 }
 
-function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: VoiceSettings) => void }) {
+function Form({ settings, onSave, onOpen }: {
+  settings: VoiceSettings;
+  onSave: (saved: VoiceSettings) => void;
+  /** The settings of the form while the user types or edits. */
+  onOpen: (settings?: VoiceSettings) => void;
+}) {
   const text = useText(texts);
   const names = useText(providers);
   const { enabled, provider, hasKey, shared } = settings;
@@ -28,15 +42,35 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
   const [error, setError] = useState<string>();
   const [editing, setEditing] = useState(false);
   const manage = useRef<HTMLButtonElement>(null);
+  const toManage = useRef(false);
   const fields = useRef<HTMLDivElement>(null);
   const dirty = !!(key || appId || accessId);
   // A key from another device must not hide the fields while the user types.
   const saved = hasKey && !editing && !dirty;
 
+  const isOpen = dirty || editing;
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    onOpen(settings);
+    return () => onOpen(undefined);
+  }, [isOpen, settings, onOpen]);
+
+  // The user can then empty the fields or cancel.
+  useLayoutEffect(() => {
+    if (hasKey && dirty) setEditing(true);
+  }, [hasKey, dirty]);
+
   // Not in the next frame: it can come late, and then a key that the user types goes into the first field.
   useLayoutEffect(() => {
-    if (editing) fields.current?.querySelector("input")?.focus();
+    if (editing && !fields.current?.contains(document.activeElement)) fields.current?.querySelector("input")?.focus();
   }, [editing]);
+
+  // The button cannot take the focus before the end of the save.
+  useLayoutEffect(() => {
+    if (busy || !toManage.current) return;
+    toManage.current = false;
+    manage.current?.focus({ preventScroll: true });
+  }, [busy]);
 
   function reset() {
     setKey("");
@@ -58,7 +92,7 @@ function Form({ settings, onSave }: { settings: VoiceSettings; onSave: (saved: V
     try {
       onSave(await call("ai.setVoice", { enabled, provider, ...change }));
       if (change.enabled === undefined) reset();
-      if (change.key || change.share) requestAnimationFrame(() => manage.current?.focus({ preventScroll: true }));
+      toManage.current = !!(change.key || change.share);
     } catch (reason) {
       setError((reason as CallError).code === "badKey" ? text.badKey : text.saveFailed);
     } finally {

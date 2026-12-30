@@ -1625,7 +1625,7 @@ async fn a_speech_key_goes_to_the_other_devices() {
     save_voice(&a, "key-1").await;
     until_voice(&b, Some("key-1")).await;
     // The phone shows the service that is ready, but only its user turns the microphone on.
-    let ready = json!({ "enabled": false, "provider": "tencent", "hasKey": true, "shared": true });
+    let ready = json!({ "enabled": false, "provider": "tencent", "hasKey": true, "shared": true, "chosen": false });
     until_state(&b, &ready).await;
     let record = b.app.store().unwrap().get::<Value>("voiceKey", VOICE).unwrap();
     let record = record.unwrap().to_string();
@@ -1637,7 +1637,7 @@ async fn a_speech_key_goes_to_the_other_devices() {
     let delete = json!({ "enabled": true, "provider": "tencent", "deleteKey": true });
     a.call("ai.setVoice", delete).await.unwrap();
     until_voice(&b, None).await;
-    let gone = json!({ "enabled": true, "provider": "tencent", "hasKey": false, "shared": false });
+    let gone = json!({ "enabled": true, "provider": "tencent", "hasKey": false, "shared": false, "chosen": true });
     until_state(&b, &gone).await;
 
     // The user can save it again.
@@ -1651,7 +1651,9 @@ async fn until_state(device: &Device, wanted: &Value) {
             sleep(Duration::from_millis(20)).await;
         }
     };
-    timeout(Duration::from_secs(20), wait).await.expect("the speech settings");
+    timeout(Duration::from_secs(20), wait)
+        .await
+        .expect("the speech settings");
 }
 
 #[tokio::test]
@@ -1680,5 +1682,7 @@ async fn an_offline_device_gets_the_last_speech_key_and_the_interface_hears_abou
             }
         }
     };
-    timeout(Duration::from_secs(20), hears).await.expect("the event of the key");
+    timeout(Duration::from_secs(20), hears)
+        .await
+        .expect("the event of the key");
 }

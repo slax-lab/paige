@@ -54,7 +54,10 @@ impl Settings {
         let id = self.provider.secret();
         let saved = app.secrets()?.names().await?.iter().any(|name| name == id);
         let shared = saved && shared::is_shared(&*app.store()?, id)?;
-        Ok(json!({"enabled": self.enabled, "provider": self.provider, "hasKey": saved, "shared": shared}))
+        let chosen = chosen(app)?.is_some();
+        Ok(
+            json!({"enabled": self.enabled, "provider": self.provider, "hasKey": saved, "shared": shared, "chosen": chosen}),
+        )
     }
 }
 

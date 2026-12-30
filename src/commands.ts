@@ -451,6 +451,8 @@ export interface VoiceSettings {
   hasKey: boolean;
   /** The other devices of the user can get the key. An older app saved its keys only on this device. */
   shared: boolean;
+  /** `false` before the first choice on this device. `provider` can then change when a key arrives. */
+  chosen: boolean;
 }
 
 export interface Commands {

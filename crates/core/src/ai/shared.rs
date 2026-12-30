@@ -106,31 +106,39 @@ pub async fn publish(app: &App, source: &AiSource) -> Result<()> {
         return Ok(());
     };
     let store = app.store()?;
-    let key = stamp(app, &store, &id).await?;
+    let (key, new) = stamp(app, &store, &id).await?;
+    if let Some(stamps) = new {
+        store.set_local(STAMPS, &stamps)?;
+    }
     let source = source.clone();
     app.put(KIND, &id, &Service { source, key })
 }
 
 /// Shares a saved speech key with all devices. The caller holds the lock of the sources.
 pub async fn publish_voice(app: &App, id: &str) -> Result<()> {
-    match stamp(app, &*app.store()?, id).await? {
-        Some(key) => app.put(VOICE, id, &VoiceKey { key }),
-        None => Ok(()),
+    let store = app.store()?;
+    let (Some(key), new) = stamp(app, &store, id).await? else {
+        return Ok(());
+    };
+    // The record comes first. After a stop, the key has no stamp: `apply` keeps it, and the user can share it again.
+    app.put(VOICE, id, &VoiceKey { key })?;
+    if let Some(stamps) = new {
+        store.set_local(STAMPS, &stamps)?;
     }
+    Ok(())
 }
 
-/// The newest stamp of a key. A key of this device without a stamp gets a new one.
-async fn stamp(app: &App, store: &Store, id: &str) -> Result<Option<String>> {
+/// The newest stamp of a key. A key of this device without a stamp gets a new one. The caller then saves these stamps.
+async fn stamp(app: &App, store: &Store, id: &str) -> Result<(Option<String>, Option<Stamps>)> {
     let mut stamps = stamps(store)?;
     let last = wanted(store, id)?.max(stamps.get(id).cloned());
     // The user saved this key now, or in an older app that did not share it.
     if !stamps.contains_key(id) && app.secrets()?.names().await?.iter().any(|name| name == id) {
         let stamp = new_stamp(last.as_ref());
         stamps.insert(id.into(), stamp.clone());
-        store.set_local(STAMPS, &stamps)?;
-        return Ok(Some(stamp));
+        return Ok((Some(stamp), Some(stamps)));
     }
-    Ok(last)
+    Ok((last, None))
 }
 
 /// `true` if the other devices of the user can get this key.
@@ -138,7 +146,7 @@ pub fn is_shared(store: &Store, id: &str) -> Result<bool> {
     Ok(stamps(store)?.contains_key(id))
 }
 
-/// The name of the speech key that the user shared last.
+/// The name of the shared speech key that the user saved last.
 pub fn newest_voice(store: &Store) -> Result<Option<String>> {
     let voices = stamps(store)?.into_iter().filter(|(id, _)| voice::is_key(id));
     Ok(voices.max_by(|a, b| a.1.cmp(&b.1)).map(|(id, _)| id))

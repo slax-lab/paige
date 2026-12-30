@@ -56,9 +56,12 @@ async fn voice_settings_are_local_and_keys_stay_separate() {
         let mut state = settings.clone();
         state["hasKey"] = json!(saved);
         state["shared"] = json!(saved);
+        state["chosen"] = json!(true);
         state
     };
-    assert_eq!(app.call("ai.voice", json!({})).await.unwrap(), state(&off, false));
+    let mut first = state(&off, false);
+    first["chosen"] = json!(false);
+    assert_eq!(app.call("ai.voice", json!({})).await.unwrap(), first);
     let save = |settings: &serde_json::Value, key: &str| {
         let mut change = settings.clone();
         change["key"] = json!(key);
@@ -163,7 +166,7 @@ async fn voice_requires_a_complete_key_set_for_each_provider() {
         let state = app.call("ai.setVoice", change.clone()).await.unwrap();
         assert_eq!(
             state,
-            json!({"provider":provider,"enabled":true,"hasKey":false,"shared":false})
+            json!({"provider":provider,"enabled":true,"hasKey":false,"shared":false,"chosen":true})
         );
         assert!(app.call("ai.startVoice", change.clone()).await.is_err());
         change["key"] = json!("example-key");
@@ -178,7 +181,7 @@ async fn voice_requires_a_complete_key_set_for_each_provider() {
         let state = app.call("ai.setVoice", change.clone()).await.unwrap();
         assert_eq!(
             state,
-            json!({"provider":provider,"enabled":true,"hasKey":true,"shared":true})
+            json!({"provider":provider,"enabled":true,"hasKey":true,"shared":true,"chosen":true})
         );
         assert!(app.call("ai.voiceToken", change).await.is_err());
     }
@@ -207,7 +210,7 @@ async fn an_older_voice_key_stays_local_until_the_user_shares_it() {
     let state = app.call("ai.setVoice", on.clone()).await.unwrap();
     assert_eq!(
         state,
-        json!({"enabled":true,"provider":"soniox","hasKey":true,"shared":false})
+        json!({"enabled":true,"provider":"soniox","hasKey":true,"shared":false,"chosen":true})
     );
     let record = || app.store().unwrap().get::<serde_json::Value>("voiceKey", id).unwrap();
     assert!(record().is_none());
@@ -250,4 +253,36 @@ async fn a_wrong_record_of_a_voice_key_does_nothing() {
         app.put("voiceKey", id, &data).unwrap();
         assert!(super::shared::apply(&app).await.unwrap().is_empty());
     }
+}
+
+/// The user saves a key again after its deletion, and the app stops between the record and the stamp.
+#[tokio::test]
+async fn a_failed_stamp_does_not_lose_a_new_voice_key() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: directory.path().into(),
+        ..Default::default()
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    let id = "voice.soniox";
+    let save = json!({"enabled":true,"provider":"soniox","key":"new-example"});
+    app.call("ai.setVoice", save.clone()).await.unwrap();
+    let delete = json!({"enabled":true,"provider":"soniox","deleteKey":true});
+    app.call("ai.setVoice", delete).await.unwrap();
+    let db = rusqlite::Connection::open(app.library_directory().unwrap().join("paige.db")).unwrap();
+    // The write of the record fails, as after a stop.
+    db.execute_batch(
+        "CREATE TRIGGER fail_record BEFORE INSERT ON records WHEN NEW.kind = 'voiceKey'
+         BEGIN SELECT RAISE(ABORT, 'test write error'); END;",
+    )
+    .unwrap();
+    assert!(app.call("ai.setVoice", save).await.is_err());
+    db.execute_batch("DROP TRIGGER fail_record").unwrap();
+
+    super::shared::apply(&app).await.unwrap();
+    let saved = app.secrets().unwrap().get(id).await.unwrap();
+    assert_eq!(saved.as_deref(), Some("new-example"));
+    let state = app.call("ai.voice", json!({})).await.unwrap();
+    assert_eq!((&state["hasKey"], &state["shared"]), (&json!(true), &json!(false)));
 }
