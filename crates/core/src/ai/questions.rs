@@ -14,6 +14,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
+use super::lookup::{Found, Gate, Lookup, UsedBook};
 use super::prompt::Reading;
 use super::{Prompt, daily, prompt, source};
 use crate::store::now_ms;
@@ -23,6 +24,8 @@ use crate::{App, Error, Place, Record, Result, Store, sync};
 pub const KIND: &str = "qa";
 /// A claim that is older than this belongs to a device that stopped. It is longer than the longest answer.
 const LEASE_MS: u64 = 10 * 60 * 1000;
+/// The longest answer with all its lookups. One request to a model has its own, shorter limit.
+const LONGEST: Duration = Duration::from_secs(9 * 60);
 /// The time between a claim and the answer. Other computers get the claim by sync in this time.
 const QUEUE_WAIT: Duration = Duration::from_secs(5);
 /// How often a computer looks for claims that became too old.
@@ -65,6 +68,9 @@ pub struct Question {
     pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
+    /// The books that gave more text for the answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looked_up: Vec<UsedBook>,
     pub created_at: u64,
 }
 
@@ -135,6 +141,12 @@ impl Via {
             Self::None => "nobody",
         }
     }
+}
+
+/// The end of a good answer.
+struct Answer {
+    name: String,
+    looked_up: Vec<UsedBook>,
 }
 
 /// The work of this app on a question. Whoever removes it from the map writes the end of the question.
@@ -327,6 +339,7 @@ pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
             status: Status::Answering,
             error_code: None,
             answered_by: None,
+            looked_up: Vec::new(),
             created_at,
         },
     )
@@ -348,6 +361,7 @@ pub fn queue(app: &App, id: String, prompt: Prompt) -> Result<()> {
             status: Status::Queued,
             error_code: None,
             answered_by: None,
+            looked_up: Vec::new(),
             created_at: now_ms(),
         },
         claim: None,
@@ -378,6 +392,7 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
             status: Status::Answering,
             error_code: None,
             answered_by: None,
+            looked_up: Vec::new(),
             ..stored.question
         },
     )
@@ -433,9 +448,10 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
         } else {
             prompt::build(&app, &question.book_id, place, reading, &question.question).await?
         };
-        or_wait(respond(&app, &question.id, run, &prompt).await, prompt)
+        let lookup = lookup(&app, question, reading).await;
+        or_wait(respond(&app, &question.id, run, &prompt, lookup.as_ref()).await, prompt)
     };
-    let result = work.await;
+    let result = limited(work).await;
     finish(&app, &store, &question.id, run, result);
 }
 
@@ -456,20 +472,45 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
     let result = async {
         stored.claim = claim(&app)?;
         app.put(KIND, &id, &stored)?;
+        // This device can have the book too. The saved prompt has no rules for a lookup, because an older app can answer it.
+        let lookup = lookup(&app, &stored.question, &stored.question.reading).await;
         let result = if app.config().computer {
-            let name = stream(&app, &id, run, &Route::LOCAL, prompt.clone()).await;
-            name.map(|name| format!("{} · {name}", app.config().device_name))
+            let answer = converse(&app, &id, run, &Route::LOCAL, &prompt, lookup.as_ref()).await;
+            answer.map(|answer| Answer {
+                name: format!("{} · {}", app.config().device_name, answer.name),
+                ..answer
+            })
         } else {
-            respond(&app, &id, run, &prompt).await
+            respond(&app, &id, run, &prompt, lookup.as_ref()).await
         };
         or_wait(result, prompt)
-    }
-    .await;
+    };
+    let result = limited(result).await;
     finish(&app, &store, &id, run, result);
 }
 
+/// Another computer takes the question when the claim is too old, so an answer must end before that.
+async fn limited<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(LONGEST, work)
+        .await
+        .map_err(|_| Error::new("timeout", "the answer took too long"))?
+}
+
+/// What a question about a book can look up. A reply in a topic and a question without a book get no lookup.
+async fn lookup(app: &App, question: &Question, reading: &Reading) -> Option<Lookup> {
+    if question.book_id.is_empty() || question.topic_id.is_some() {
+        return None;
+    }
+    let lookup = Lookup::new(app, &question.book_id, question.place.as_ref(), reading).await;
+    lookup.unwrap_or_else(|error| {
+        // The question still gets an answer from the text around it.
+        app.log().failure("lookup for a question", &error);
+        None
+    })
+}
+
 /// Without anybody who can answer, the question waits with its prompt.
-fn or_wait(result: Result<String>, prompt: Prompt) -> Result<std::result::Result<String, Prompt>> {
+fn or_wait(result: Result<Answer>, prompt: Prompt) -> Result<std::result::Result<Answer, Prompt>> {
     match result {
         Err(error) if matches!(error.code, "noSource" | "noComputer") => Ok(Err(prompt)),
         result => result.map(Ok),
@@ -478,11 +519,11 @@ fn or_wait(result: Result<String>, prompt: Prompt) -> Result<std::result::Result
 
 /// Answers with the route that is available now. A phone uses its own API if the computer goes away before the first
 /// text. After it, the question fails, because two answers must not mix.
-async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt) -> Result<String> {
+async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt, lookup: Option<&Lookup>) -> Result<Answer> {
     // A phone that leaves the screen also stays awake while it looks for a computer.
     let _hold = app.devices().rest.hold();
     let route = route(app, false).await?;
-    let result = stream(app, id, run, &route, prompt.clone()).await;
+    let result = converse(app, id, run, &route, prompt, lookup).await;
     let is_gone = |error: &Error| matches!(error.code, "noSource" | "noComputer" | "deviceOffline");
     let has_no_text = || {
         let running = app.ai().running.work();
@@ -495,13 +536,58 @@ async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt) -> Result<Strin
         && has_no_text()
         && source::selected(app)?.is_some()
     {
-        return stream(app, id, run, &Route::LOCAL, prompt.clone()).await;
+        return converse(app, id, run, &Route::LOCAL, prompt, lookup).await;
     }
     result
 }
 
-/// Gets one answer and passes its text on. Returns the name for `answeredBy`.
-async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) -> Result<String> {
+/// Asks the model, and asks it again with more text while it wants a lookup.
+async fn converse(
+    app: &App,
+    id: &str,
+    run: u64,
+    route: &Route,
+    prompt: &Prompt,
+    lookup: Option<&Lookup>,
+) -> Result<Answer> {
+    let mut found = Found::default();
+    loop {
+        let full = lookup.map_or_else(|| prompt.clone(), |lookup| lookup.prompt(prompt, &found));
+        let mut gate = lookup.map(|_| Gate::default());
+        let name = stream(app, id, run, route, full, gate.as_mut()).await?;
+        let (Some(lookup), Some(Ok(request))) = (lookup, gate.as_ref().map(Gate::end)) else {
+            return Ok(Answer {
+                name,
+                looked_up: found.books,
+            });
+        };
+        // A sentence before the request is not a part of the answer.
+        set_text(app, id, run, "");
+        if found.is_last() {
+            return Err(Error::new("emptyAnswer", "the model only asked for more text"));
+        }
+        let data = json!({ "id": id, "text": "", "status": Status::Answering, "lookingUp": true });
+        app.emit("ai.answer", data);
+        lookup.run(app, request, &mut found).await;
+    }
+}
+
+/// Changes the text of a run. Returns `false` if it is the same text or if the run ended.
+fn set_text(app: &App, id: &str, run: u64, text: &str) -> bool {
+    let mut running = app.ai().running.work();
+    let work = running.get_mut(id).filter(|work| work.run == run && work.text != text);
+    work.map(|work| work.text = text.into()).is_some()
+}
+
+/// Gets one answer and passes its text on. Returns the name for `answeredBy`. The gate holds a request back.
+async fn stream(
+    app: &App,
+    id: &str,
+    run: u64,
+    route: &Route,
+    prompt: Prompt,
+    mut gate: Option<&mut Gate>,
+) -> Result<String> {
     app.log().info(&format!("question goes to {}", route.via.name()));
     // A phone that leaves the screen stays awake until the answer ends.
     let _hold = app.devices().rest.hold();
@@ -527,16 +613,24 @@ async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) ->
         tokio::select! {
             piece = pieces.recv() => match piece {
                 Some(piece) => {
-                    if let Some(work) = app.ai().running.work().get_mut(id).filter(|work| work.run == run) {
+                    if let Some(gate) = gate.as_deref_mut() {
+                        gate.push(&piece);
+                        changed |= set_text(app, id, run, gate.visible());
+                    } else if let Some(work) = app.ai().running.work().get_mut(id).filter(|work| work.run == run) {
                         work.text.push_str(&piece);
                         changed = true;
                     }
                 }
                 // All text is here. The result comes at the same time or shortly after.
-                None => return match result {
-                    Some(result) => result,
-                    None => answer.await,
-                },
+                None => {
+                    if let Some(Err(text)) = gate.as_deref().map(Gate::end) {
+                        set_text(app, id, run, text);
+                    }
+                    return match result {
+                        Some(result) => result,
+                        None => answer.await,
+                    };
+                }
             },
             done = &mut answer, if result.is_none() => result = Some(done),
             () = tokio::time::sleep_until(next_event), if changed => {
@@ -550,7 +644,7 @@ async fn stream(app: &App, id: &str, run: u64, route: &Route, prompt: Prompt) ->
 }
 
 /// Writes the end of a question. `Ok(Err(prompt))` puts it into the queue.
-fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std::result::Result<String, Prompt>>) {
+fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std::result::Result<Answer, Prompt>>) {
     // Another caller stopped the question.
     let Some(text) = app.ai().running.end(id, run) else {
         return;
@@ -571,9 +665,10 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
         stored.claim = None;
         stored.prompt = None;
         match result {
-            Ok(Ok(name)) => {
+            Ok(Ok(answer)) => {
                 question.status = Status::Done;
-                question.answered_by = Some(name);
+                question.answered_by = Some(answer.name);
+                question.looked_up = answer.looked_up;
             }
             Ok(Err(prompt)) => {
                 question.status = Status::Queued;

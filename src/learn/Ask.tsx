@@ -482,7 +482,9 @@ function QuestionItem(props: {
             <Mark name="more" size={19} />
           </button>
         )}
-        {status === "answering" && !answer && <p className="muted">{daily ? text.dailyWriting : text.answering}</p>}
+        {status === "answering" && !answer && (
+          <p className="muted">{daily ? text.dailyWriting : live?.lookingUp ? text.lookingUp : text.answering}</p>
+        )}
         {status === "queued" && (daily ? <p className="muted">{text.dailyWriting}</p> : <Queued />)}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
         {status === "failed" && (
@@ -492,6 +494,9 @@ function QuestionItem(props: {
           </p>
         )}
       </div>
+      {status === "done" && !!question.lookedUp?.length && (
+        <p className="small muted">{text.lookedUp(question.lookedUp.map((book) => book.title))}</p>
+      )}
       {error && (
         <p className="error" role="alert">
           {errorText(text, error)}

@@ -56,13 +56,17 @@ fn folded(unit: &Unit, mut each: impl FnMut(char, usize, u32)) {
     }
 }
 
+/// The text in the form that a query has.
+pub fn fold_text(text: &str) -> String {
+    text.split_whitespace()
+        .map(|word| word.chars().map(fold).collect())
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
 /// Prepares a query. Returns `None` for an empty one.
 pub fn query(text: &str) -> Option<String> {
-    let words: Vec<String> = text
-        .split_whitespace()
-        .map(|word| word.chars().map(fold).collect())
-        .collect();
-    Some(words.join(" ")).filter(|query| !query.is_empty())
+    Some(fold_text(text)).filter(|query| !query.is_empty())
 }
 
 /// Adds the hits of one unit. `query` comes from the function `query`.

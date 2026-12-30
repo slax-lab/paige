@@ -350,7 +350,8 @@ async fn a_question_keeps_how_far_the_user_has_read() {
     assert_eq!(ask(point(0.2)).await["readTo"], point(0.2));
     save(0.6);
     let back = ask(point(0.2)).await;
-    assert_eq!((&back["here"], &back["readTo"]), (&point(0.2), &point(0.6)));
+    let saved = json!({ "unit": "u", "start": 5, "end": 9, "progress": 0.6 });
+    assert_eq!((&back["here"], &back["readTo"]), (&point(0.2), &saved));
     assert!(!back.to_string().contains("secret"));
     for old in call(&phone, "ai.questions", json!({})).await.as_array().unwrap() {
         if old["id"] != back["id"] {

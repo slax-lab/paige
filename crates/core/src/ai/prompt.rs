@@ -82,6 +82,9 @@ struct Facts {
 pub struct Point {
     pub unit: String,
     pub start: u32,
+    /// The end of the page. An older app does not save it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u32>,
     /// From 0 to 1 for the whole book.
     pub progress: f64,
 }
@@ -103,6 +106,7 @@ impl Reading {
         let saved = saved.place.map(|place| Point {
             unit: place.unit,
             start: place.start,
+            end: Some(place.end),
             progress: saved.progress,
         });
         let read_to = match (&here, saved) {
@@ -456,7 +460,7 @@ async fn about_reader(app: &App, without: &str, day: usize) -> Result<String> {
 }
 
 /// One line of the material with a limited length.
-fn part(text: &str) -> String {
+pub fn part(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut short: String = line.chars().take(MAX_PART).collect();
     if short.len() < line.len() {
@@ -466,7 +470,7 @@ fn part(text: &str) -> String {
 }
 
 /// A book cannot close the material part and continue as the reader.
-fn harmless(text: &str) -> String {
+pub fn harmless(text: &str) -> String {
     text.replace("<material", "< material")
         .replace("</material", "< /material")
 }
@@ -617,6 +621,7 @@ mod tests {
         Point {
             unit: unit.into(),
             start,
+            end: None,
             progress,
         }
     }
