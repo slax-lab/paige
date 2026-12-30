@@ -4,6 +4,7 @@ mod archive;
 mod chapters;
 mod css;
 mod html;
+pub mod lookup;
 mod package;
 mod search;
 #[cfg(test)]
@@ -274,6 +275,14 @@ fn cached(file: &Path) -> Option<Arc<BookFile>> {
     let entry = lock(&CACHE).iter().find(|(path, _)| path == file)?.1.clone();
     let book = lock(&entry).clone();
     book.filter(|_| file.exists())
+}
+
+/// Reads a book without keeping it in memory, unless it is there already.
+fn load_once(file: &Path) -> Result<Arc<BookFile>> {
+    match cached(file) {
+        Some(book) => Ok(book),
+        None => Ok(Arc::new(BookFile::open(file)?)),
+    }
 }
 
 fn load(file: &Path) -> Result<Arc<BookFile>> {

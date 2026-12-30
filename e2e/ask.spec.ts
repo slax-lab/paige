@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AiRoute, Pack, Question } from "../src/commands";
 import { type Device, expect, test } from "./device";
+import { importBook } from "./epub";
+import { makeEpub } from "./library-epub";
 import { chooseIn } from "./select";
 import { openSettings } from "./settings";
 
@@ -197,15 +199,62 @@ test("a question without selected text says that it is about the whole book", as
   await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
   const field = page.getByLabel("想问什么");
   await expect(page.locator(".learn-ask form")).toContainText("关于整本书");
-  await expect(field).toHaveAccessibleDescription(/不会发送正文。/);
+  await expect(field).toHaveAccessibleDescription(/需要时，小舒会查这本书和书架上的其他书/);
 
-  // The note is true: the model gets no text of the book.
+  // The model gets no text of the book before it asks for it.
   await field.fill("这本书讲什么？");
   await page.keyboard.press("Enter");
   await expect(page.locator(".learn-question")).toContainText("线弯，但没有断。");
   const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
   for (const text of ["这本书讲什么？", "蜗牛过桥", "Chapter: 二 上桥", "Read up to: 二 上桥 ("]) expect(prompt).toContain(text);
   expect(prompt).not.toContain("蜗牛缩进壳里");
+});
+
+test("the model looks up text in the book and on the shelf, and the answer names the books", async ({ page, device }) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const line = (text: string) => JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text });
+  const request = line('LOOKUP {"search": ["蜗牛"], "shelf": true}');
+  await writeFile(
+    path.join(directory, "claude"),
+    `#!/bin/sh
+case "$*" in *--input-format*) exit 1 ;; esac
+cat > '${directory}/next'
+if [ -e '${directory}/first' ]; then
+  mv '${directory}/next' '${directory}/second'
+  while [ ! -e '${directory}/finish' ]; do sleep 0.05; done
+  printf '%s\\n' '${line("在第一章。")}'
+else
+  mv '${directory}/next' '${directory}/first'
+  printf '%s\\n' '${request}'
+fi
+`,
+  );
+  await chmod(path.join(directory, "claude"), 0o755);
+  const here = await device({ testLibrary: true, firstRun: true, packs, programs: directory });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await importBook(here, makeEpub({ title: "另一本书" }));
+  await page.goto(here.url);
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+  await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
+  await page.getByLabel("想问什么").fill("蜗牛第一次出现在哪里？");
+  await page.keyboard.press("Enter");
+  const answer = page.locator(".learn-question");
+  await expect(answer).toContainText("正在翻书……");
+  await expect(answer).not.toContainText("LOOKUP");
+  await writeFile(path.join(directory, "finish"), "");
+  await expect(answer).toContainText("在第一章。");
+  await expect(answer).toContainText(/查阅了《蜗牛过桥》.*《另一本书》/);
+  expect(await readFile(path.join(directory, "first"), "utf8")).not.toContain("另一本书");
+  // The reader is in the second chapter.
+  const second = await readFile(path.join(directory, "second"), "utf8");
+  expect(second).toContain("从前有一只蜗牛");
+  expect(second).not.toContain("菜园里的露水\n");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-lookup-${test.info().project.name}.png` });
 });
 
 test("a question on a phone without a computer waits", async ({ page, device }) => {
@@ -428,4 +477,72 @@ test("the menu has a new model that an old claude does not know", async ({ page,
   await expect(model).toHaveText(/Opus 5\.6/);
   await expect(page.getByRole("button", { name: /^思考强度/ })).toHaveText(/Medium/);
   server.close();
+});
+
+test("the AIs stay visible in the menu of the models, also with many models", async ({ page, device }) => {
+  const list = (names: string[]) =>
+    names.map((name, index) => ({ id: name, name, isDefault: !index, efforts: ["low", "high"], effort: "high" }));
+  const codex = list(["Red 1", "Green 1", "Blue 1", "Gold 1"]);
+  const agy = list(["Neon", "Carbon", "Helium", "Hydrogen", "Argon", "Krypton", "Xenon", "Radon"]);
+  let selected = "codex";
+  await page.route("**/core/call/ai.models", (route) => route.fulfill({ json: { claude: [], codex, agy } }));
+  await page.route("**/core/call/ai.sources", (route) =>
+    route.fulfill({ json: { computer: true, claude: true, codex: true, agy: true, selected: { type: selected }, recent: [] } }),
+  );
+  const here = await device({ testLibrary: true, packs });
+  await page.setViewportSize({ width: 360, height: 784 });
+
+  const places: number[] = [];
+  for (selected of ["codex", "agy"]) {
+    await page.goto(here.url);
+    await page.getByRole("button", { name: "学习" }).click();
+    await page.getByRole("button", { name: /^模型/ }).click();
+    const menu = page.getByRole("menu", { name: "模型" });
+    for (const name of ["Claude", "ChatGPT", "Antigravity"]) {
+      await expect(menu.getByRole("menuitemradio", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    places.push((await menu.getByRole("menuitemradio", { name: "Claude", exact: true }).boundingBox())!.y);
+  }
+  // Another AI has another number of models, but the AIs keep their place.
+  expect(Math.abs(places[0]! - places[1]!)).toBeLessThan(1);
+
+  const last = page.getByRole("menuitemradio", { name: "Radon" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+
+  // A low window has no space for two parts, so the whole list scrolls.
+  await page.setViewportSize({ width: 640, height: 360 });
+  for (const name of ["Radon", "Antigravity"]) {
+    const item = page.getByRole("menuitemradio", { name, exact: true });
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("the models keep their space on a phone with many services", async ({ page, device }) => {
+  const names = ["Red", "Green", "Blue", "Gold", "Gray", "Pink"];
+  const agy = names.map((name, index) => ({ id: name, name, isDefault: !index, efforts: ["low"], effort: "low" }));
+  const recent = names.map((name) => ({ type: "openai", baseUrl: `https://${name.toLowerCase()}.example/v1`, model: name }));
+  const offer = { claude: true, codex: true, agy: true, selected: { type: "agy" }, recent: [], models: { claude: [], codex: [], agy } };
+  const replies = {
+    "ai.route": { via: "computer", name: "Desk" },
+    "ai.sources": { computer: false, claude: false, codex: false, agy: false, recent },
+    "ai.remote": offer,
+  };
+  for (const [name, json] of Object.entries(replies)) {
+    await page.route(`**/core/call/${name}`, (route) => route.fulfill({ json }));
+  }
+  const here = await device({ phone: true, testLibrary: true, packs });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: /^模型/ }).click();
+  const items = page.getByRole("menu", { name: "模型" }).getByRole("menuitemradio");
+  await expect(items).toHaveCount(15);
+  await expect(items.nth(0)).toBeInViewport({ ratio: 1 });
+  await expect(items.nth(1)).toBeInViewport({ ratio: 1 });
+  for (const item of [items.last(), items.nth(5)]) {
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
 });

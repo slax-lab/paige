@@ -75,6 +75,22 @@ test("the answer grows while it arrives, and the record ends it", async () => {
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
 
+test("the user sees that the app looks in the books, and in which ones", async () => {
+  const base: Question = { id: "q2", bookId: "b", question: "在哪里？", answer: "", status: "answering", createdAt: 1 };
+  questions = [base];
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("正在回答……");
+  await listening();
+  send("ai.answer", { id: "q2", text: "", status: "answering", lookingUp: true });
+  await screen.findByText("正在翻书……");
+  send("ai.answer", { id: "q2", text: "在", status: "answering" });
+  await waitFor(() => expect(screen.queryByText("正在翻书……")).toBeNull());
+  const lookedUp = [{ bookId: "b", title: "甲" }, { bookId: "c", title: "乙" }];
+  questions = [{ ...base, answer: "在这里。", status: "done", lookedUp }];
+  send("records.changed", { kinds: ["qa"], remote: false });
+  await screen.findByText("查阅了《甲》《乙》");
+});
+
 test("Enter sends the question, but not during the composition of a word", async () => {
   const here = { unit: "u", start: 7, progress: 0.3 };
   render(<AskPanel bookId="ime" place={place} here={here} onGoTo={() => {}} />);

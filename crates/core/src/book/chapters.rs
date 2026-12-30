@@ -97,7 +97,7 @@ fn parts(unit: &Unit) -> Vec<Vec<Paragraph>> {
     cut(paragraphs, PART_WORDS, words)
 }
 
-fn cut(paragraphs: Vec<Paragraph>, limit: usize, measure: impl Fn(&str) -> usize) -> Vec<Vec<Paragraph>> {
+pub fn cut(paragraphs: Vec<Paragraph>, limit: usize, measure: impl Fn(&str) -> usize) -> Vec<Vec<Paragraph>> {
     let mut parts: Vec<Vec<Paragraph>> = Vec::new();
     let mut size = 0;
     for paragraph in paragraphs {
