@@ -1161,6 +1161,10 @@ form.learn-form {
   min-width: 0;
 }
 
+.learn-order button[aria-expanded="true"] .row-next {
+  transform: rotate(90deg);
+}
+
 .learn-ai-test {
   margin-top: var(--gap-3);
 }
@@ -1171,27 +1175,24 @@ form.learn-form {
   min-width: 0;
 }
 
+/* The list of a menu can be longer than the card. */
+.learn-ai .rows:has(.menu-field) {
+  overflow: visible;
+}
+
+.learn-fields a {
+  color: var(--moss);
+}
+
 .learn-fields {
   display: grid;
   gap: var(--gap-3);
   padding: 0 var(--gap-4) var(--gap-4);
 }
 
-.learn-fields input,
-.learn-fields select {
+.learn-fields input {
   width: 100%;
   min-width: 0;
-}
-
-/* WebKit gives its own select a fixed height, which is too small for a finger. The two gradients draw the arrow. */
-.learn-fields select {
-  padding-right: calc(var(--gap-5) + var(--gap-3));
-  appearance: none;
-  background:
-    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 17px center / 6px 6px no-repeat,
-    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 12px center / 6px 6px no-repeat,
-    var(--panel);
-  text-overflow: ellipsis;
 }
 
 @media (pointer: coarse) {

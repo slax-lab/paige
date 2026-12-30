@@ -24,11 +24,11 @@ export function Library({ onOpen }: { onOpen: OpenBook }) {
     return () => window.removeEventListener("paige:open-files", showShelf);
   }, []);
 
-  // The back button of Android. src/App.tsx closes an open dialog, and it can get the event before or after this.
+  // The back button of Android. src/App.tsx closes an open dialog or menu, and it can get the event before or after this.
   useLayoutEffect(() => {
     if (view === "shelf") return;
     const back = (event: Event) => {
-      if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (event.defaultPrevented || document.querySelector('dialog[open], .menu-button[aria-expanded="true"]')) return;
       event.preventDefault();
       setView("shelf");
     };

@@ -115,6 +115,13 @@ pub struct Route {
     name: Option<String>,
 }
 
+impl Route {
+    const LOCAL: Self = Self {
+        via: Via::Local,
+        name: None,
+    };
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 enum Via {
@@ -246,17 +253,27 @@ impl Stored {
     }
 }
 
+/// A computer uses its own source first. A phone asks a computer first, and uses its own API when none can answer.
 /// `whole_book` is for a translation or a plugin. A phone stops an app in the background, so only a computer does them.
 pub async fn route(app: &App, whole_book: bool) -> Result<Route> {
     let route = |via, name| Route { via, name };
-    if let Some(source) = source::selected(app)?.filter(|_| app.config().computer || !whole_book) {
-        return Ok(route(Via::Local, Some(source.name())));
+    let own = || Ok::<_, Error>(source::selected(app)?.map(|source| route(Via::Local, Some(source.name()))));
+    if app.config().computer
+        && let Some(own) = own()?
+    {
+        return Ok(own);
     }
     let without_source = match sync::computer_online(app).await {
         Computer::Answers(name) => return Ok(route(Via::Computer, Some(name))),
         Computer::NoSource(name) => Some(name),
         Computer::Offline => None,
     };
+    if !app.config().computer
+        && !whole_book
+        && let Some(own) = own()?
+    {
+        return Ok(own);
+    }
     Ok(route(Via::None, without_source))
 }
 
@@ -423,16 +440,7 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
             let note = prompt::note(&app, question)?;
             prompt::build(&app, &question.book_id, place, reading, &note, &question.question).await?
         };
-        let route = route(&app, false).await?;
-        let result = match route.via {
-            Via::None => Err(Error::new("queued", "nobody can answer now")),
-            _ => stream(&app, &question.id, run, &route, prompt.clone()).await,
-        };
-        match result {
-            // The computer was there a moment ago. The question now waits for a computer.
-            Err(error) if matches!(error.code, "queued" | "noSource" | "noComputer") => Ok(Err(prompt)),
-            result => result.map(Ok),
-        }
+        or_wait(respond(&app, &question.id, run, &prompt).await, prompt)
     };
     let result = work.await;
     finish(&app, &store, &question.id, run, result);
@@ -455,17 +463,48 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
     let result = async {
         stored.claim = claim(&app)?;
         app.put(KIND, &id, &stored)?;
-        let route = Route {
-            via: Via::Local,
-            name: None,
+        let result = if app.config().computer {
+            let name = stream(&app, &id, run, &Route::LOCAL, prompt.clone()).await;
+            name.map(|name| format!("{} · {name}", app.config().device_name))
+        } else {
+            respond(&app, &id, run, &prompt).await
         };
-        match stream(&app, &id, run, &route, prompt.clone()).await {
-            Err(error) if error.code == "noSource" => Ok(Err(prompt)),
-            result => result.map(|name| Ok(format!("{} · {name}", app.config().device_name))),
-        }
+        or_wait(result, prompt)
     }
     .await;
     finish(&app, &store, &id, run, result);
+}
+
+/// Without anybody who can answer, the question waits with its prompt.
+fn or_wait(result: Result<String>, prompt: Prompt) -> Result<std::result::Result<String, Prompt>> {
+    match result {
+        Err(error) if matches!(error.code, "noSource" | "noComputer") => Ok(Err(prompt)),
+        result => result.map(Ok),
+    }
+}
+
+/// Answers with the route that is available now. A phone uses its own API if the computer goes away before the first
+/// text. After it, the question fails, because two answers must not mix.
+async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt) -> Result<String> {
+    // A phone that leaves the screen also stays awake while it looks for a computer.
+    let _hold = app.devices().rest.hold();
+    let route = route(app, false).await?;
+    let result = stream(app, id, run, &route, prompt.clone()).await;
+    let is_gone = |error: &Error| matches!(error.code, "noSource" | "noComputer" | "deviceOffline");
+    let has_no_text = || {
+        let running = app.ai().running.work();
+        running
+            .get(id)
+            .is_some_and(|work| work.run == run && work.text.is_empty())
+    };
+    if route.via == Via::Computer
+        && result.as_ref().is_err_and(is_gone)
+        && has_no_text()
+        && source::selected(app)?.is_some()
+    {
+        return stream(app, id, run, &Route::LOCAL, prompt.clone()).await;
+    }
+    result
 }
 
 /// Gets one answer and passes its text on. Returns the name for `answeredBy`.

@@ -308,6 +308,64 @@ textarea {
   }
 }
 
+/* A menu that looks like a field of a form. The list has the width of the field. */
+.menu-field {
+  position: relative;
+  display: grid;
+  gap: var(--gap-1);
+  min-width: 0;
+}
+
+.menu-field .menu-button {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: var(--gap-1) var(--gap-3);
+  border: var(--border) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.menu-field .menu-button[aria-expanded="true"] {
+  border-color: var(--moss);
+}
+
+.menu-field .menu-list {
+  width: 100%;
+  min-width: 0;
+}
+
+.menu-field .menu-list button {
+  padding-inline: var(--gap-3);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.menu-field .menu-list [aria-checked="true"] {
+  background: var(--moss-soft);
+  color: var(--moss);
+}
+
+/* The background of the current choice hides the one of the focus. */
+.menu-field .menu-list [aria-checked="true"]:focus-visible {
+  outline: 2px solid var(--moss);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .menu-field .menu-button {
+    min-height: var(--touch);
+  }
+
+  .menu-field .menu-button,
+  .menu-field .menu-list button {
+    font-size: 16px;
+  }
+}
+
 /* Rows in a panel: a setting, a choice or an action on each line. */
 .rows-group {
   display: grid;

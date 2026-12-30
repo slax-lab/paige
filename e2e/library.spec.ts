@@ -4,6 +4,7 @@ import type { Book } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { epub, importBook, png } from "./epub";
 import { makeEpub } from "./library-epub";
+import { chooseIn } from "./select";
 import { openDetails } from "./shelf";
 
 const file = (title: string, author?: string) => ({
@@ -532,8 +533,14 @@ test("the notes of all books are in one place and open the book", async ({ page,
   await page.getByRole("searchbox").fill("想到");
   await expect(notes).toHaveCount(1);
   await page.getByRole("searchbox").fill("");
-  await page.getByLabel("按书筛选").selectOption({ label: "边城" });
+  await chooseIn(page, "按书筛选", "边城");
   await expect(notes).toHaveCount(1);
+  // The back button of Android closes the menu and not the page.
+  await page.getByRole("button", { name: "按书筛选 边城" }).click();
+  await expect(page.getByRole("menu", { name: "按书筛选" })).toBeInViewport({ ratio: 1 });
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-notes-${test.info().project.name}.png` });
+  await page.evaluate(() => window.dispatchEvent(new Event("paige:back", { cancelable: true })));
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await notes.click();
   await expect(page.locator(".frame")).toHaveCount(0);
 });

@@ -170,8 +170,8 @@ export function Composer(props: {
   const wholeBook = !!bookId && !place;
   const content = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
   const sent = props.highlight?.note ? `${content}${text.sentNote}` : content;
-  // A phone with its own source has the same menus as a computer.
-  const own = route?.sources.computer || !!route?.sources.selected;
+  // A phone that answers with its own API has the same menus as a computer.
+  const own = route?.sources.computer || route?.route.via === "local";
   // The menus already name the AI of this device.
   const receiver = route && route.route.via !== "local" && (
     <p className="small muted" title={sent}>

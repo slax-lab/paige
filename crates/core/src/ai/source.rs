@@ -16,7 +16,7 @@ const LIST_LIMIT: Duration = Duration::from_secs(20);
 /// The longest answer in bytes.
 const MAX_ANSWER: usize = 200_000;
 /// The choice stays on this device, because the programs and the keys are here.
-const SELECTED: &str = "ai.source";
+pub(super) const SELECTED: &str = "ai.source";
 /// The last choice of each program and each service, so that a change to another source and back keeps the model and the
 /// address.
 const RECENT: &str = "ai.recent";
@@ -166,8 +166,16 @@ fn check_address(address: &str) -> Result<()> {
         .ok_or_else(bad)
 }
 
+/// The source of this device. On a phone, it answers only when no computer does.
 pub fn selected(app: &App) -> Result<Option<AiSource>> {
-    app.store()?.local(SELECTED).map(Option::flatten)
+    let store = app.store()?;
+    let selected: Option<AiSource> = store.local(SELECTED)?.flatten();
+    if selected.is_some() || app.config().computer {
+        return Ok(selected);
+    }
+    // An older app had to forget the choice so that the computer answered. The saved services stayed.
+    let recent: Option<Vec<AiSource>> = store.local(RECENT)?;
+    Ok(recent.and_then(|mut recent| recent.pop()))
 }
 
 /// The last choices, with the source that is selected now.
@@ -197,6 +205,9 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
     if let Some(source) = &source {
         recent.retain(|old| !old.is_same(source));
         recent.push(source.clone());
+    } else if !app.config().computer {
+        // A saved service would answer again. Its key stays in the list of the keys.
+        recent.clear();
     }
     app.store()?.set_local(RECENT, &recent)?;
     app.store()?.set_local(SELECTED, &source)?;
@@ -276,10 +287,11 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     app.secrets()?.delete(id).await?;
     // Without its key, a public service cannot answer. Without a source, questions go to another computer or wait.
     let is_lost = |source: &AiSource| source.needs_key() && source.key_name().as_deref() == Some(id);
+    let was_selected = selected(app)?.as_ref().is_some_and(is_lost);
     let mut recent = recent(app)?;
     recent.retain(|source| !is_lost(source));
     app.store()?.set_local(RECENT, &recent)?;
-    if selected(app)?.as_ref().is_some_and(is_lost) {
+    if was_selected {
         app.store()?.set_local(SELECTED, &None::<AiSource>)?;
         app.emit("ai.selected", ());
     }
