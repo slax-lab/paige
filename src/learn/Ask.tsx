@@ -5,9 +5,10 @@ import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { useVoice } from "../voice/useVoice";
+import { onChange, settled, stamped } from "./choice";
 import { Markdown } from "./Markdown";
 import { OwnMenus, PhoneMenus } from "./ModelMenus";
-import { paced } from "./order";
+import { paced, shared } from "./order";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
@@ -22,7 +23,9 @@ function previewText(answer: string) {
 }
 
 /** The user can close the panel to look at the page. The text must not get lost. */
-const drafts = new Map<string, string>();
+const drafts = shared<Record<string, string>>({});
+/** The drafts that go out now. A panel that opens again must not send them a second time. */
+const sends = shared<Record<string, boolean>>({});
 
 /** The message that Paige writes each day. It has no question and no book. */
 export const isDaily = (question: Question) => question.id.startsWith("daily/");
@@ -95,21 +98,12 @@ export function Composer(props: {
   const text = useText(texts);
   const { bookId, place, answering } = props;
   const draftKey = props.topicId ? `topic/${props.topicId}` : (bookId ?? "");
-  const [draft, setDraft] = useState(drafts.get(draftKey) ?? "");
+  const draft = drafts.use()[draftKey] ?? "";
   const [error, setError] = useState<string>();
-  const [sending, setSending] = useState(false);
+  const sending = sends.use()[draftKey] ?? false;
   const field = useRef<HTMLTextAreaElement>(null);
   const note = useId();
-  const [route, reloadRoute] = useRoute();
-  /** A change of the AI that is not saved yet. */
-  const saving = useRef<Promise<boolean>>(undefined);
-  const onSaving = (saved: Promise<boolean>) => {
-    saving.current = saved;
-    void saved.then(() => {
-      if (saving.current === saved) saving.current = undefined;
-    });
-  };
-
+  const [route] = useRoute();
   // On a phone, the focus opens the keyboard. It would cover the old answers.
   useEffect(() => {
     if (place || props.quote || (bookId && matchMedia("(pointer: fine)").matches)) {
@@ -123,9 +117,7 @@ export function Composer(props: {
   };
 
   const change = (next: string) => {
-    if (next) drafts.set(draftKey, next);
-    else drafts.delete(draftKey);
-    setDraft(next);
+    drafts.set({ ...drafts.get(), [draftKey]: next });
   };
 
   const voice = useVoice(field, change, draftKey, sending);
@@ -140,12 +132,13 @@ export function Composer(props: {
 
   const ask = async () => {
     const question = draft.trim();
-    if (!question || sending || voice.busy) return;
+    if (!question || sends.get()[draftKey] || voice.busy) return;
+    const setSending = (on: boolean) => sends.set({ ...sends.get(), [draftKey]: on });
     setSending(true);
     setError(undefined);
     try {
       // The question goes to the AI that the menu shows. Without the change, the user decides again.
-      while (saving.current) if (!(await saving.current)) return;
+      if (!(await settled())) return;
       await call("ai.ask", {
         bookId,
         place,
@@ -231,14 +224,13 @@ export function Composer(props: {
         {voice.status}
         <div className="learn-composer-row">
           <span className="learn-choices" title={sent} hidden={voice.active}>
-            {route?.sources.computer && <OwnMenus sources={route.sources} onSaving={onSaving} onChange={reloadRoute} />}
+            {route?.sources.computer && <OwnMenus sources={route.sources} at={route.at} />}
             {route && !route.sources.computer && (
               <PhoneMenus
                 sources={route.sources}
+                at={route.at}
                 // A computer that is online without an AI also has a name. The user can choose one from here.
                 computer={route.route.via === "local" ? undefined : route.route.name}
-                onSaving={onSaving}
-                onChange={reloadRoute}
               />
             )}
           </span>
@@ -277,29 +269,27 @@ export function Composer(props: {
   );
 }
 
-/** Who answers now. */
+/** Who answers now. `at` is the stamp of the data. */
 export function useRoute() {
-  const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"] }>();
-  const reload = useRef(() => {});
+  const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"]; at: number }>();
   useEffect(() => {
     let stopped = false;
     const load = paced(async () => {
       try {
-        const [route, sources] = await Promise.all([call("ai.route", {}), call("ai.sources")]);
-        if (!stopped) setData({ route, sources });
+        const { value, at } = await stamped(Promise.all([call("ai.route", {}), call("ai.sources")]));
+        if (!stopped) setData({ route: value[0], sources: value[1], at });
       } catch {
         // The old text stays. The next event asks again.
       }
     });
-    reload.current = load.run;
     load.run();
-    const stops = [on("sync.changed", load.run), on("ai.selected", load.run), load.stop];
+    const stops = [on("sync.changed", load.run), on("ai.selected", load.run), onChange(load.run), load.stop];
     return () => {
       stopped = true;
       for (const stop of stops) stop();
     };
   }, []);
-  return [data, () => reload.current()] as const;
+  return [data] as const;
 }
 
 function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean): string {

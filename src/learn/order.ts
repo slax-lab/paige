@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /** The shortest time between two requests for the state of the devices, in milliseconds. */
 const PAUSE = 1000;
 
@@ -35,5 +37,24 @@ export function queue() {
     const next = last.then(work);
     last = next.catch(() => {});
     return next;
+  };
+}
+
+/** A value that all parts of the interface see. */
+export function shared<T>(value: T) {
+  const listeners = new Set<() => void>();
+  const on = (listener: () => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+  const get = () => value;
+  return {
+    get,
+    on,
+    set: (next: T) => {
+      value = next;
+      for (const listener of [...listeners]) listener();
+    },
+    use: () => useSyncExternalStore(on, get),
   };
 }

@@ -532,3 +532,73 @@ test("a sync event does not take back a choice that is not saved yet", async () 
   expect(screen.queryByRole("button", { name: "模型 Opus 5.5" })).toBeNull();
   open();
 });
+
+test("a panel that opens again during a slow change keeps the last choice", async () => {
+  phoneAndComputer(deepseek);
+  const first = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
+  first.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  // The change still runs, so the new panel shows it.
+  await pick("模型 GPT-A", /^DeepSeek/);
+  await waitFor(() => expect(selections()).toEqual([deepseek]));
+  open();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(selections()).toEqual([deepseek]);
+  await menu("模型 deepseek-flash");
+});
+
+test("a panel that opens again during a slow change does not send the question twice", async () => {
+  phoneAndComputer(deepseek);
+  const first = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  first.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await listening();
+  expect(asked()).toEqual([]);
+  open();
+  await waitFor(() => expect(field().value).toBe(""));
+  expect(asked()).toHaveLength(1);
+});
+
+test("data from before a change does not bring the old AI back", async () => {
+  phoneAndComputer(undefined);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  const old = replies["ai.route"];
+  let answer = () => {};
+  const before = calls.length;
+  replies["ai.route"] = () =>
+    new Promise((resolve) => {
+      answer = () => resolve({ via: "computer", name: "书房" });
+    });
+  act(() => send("sync.changed", { status: "idle" }));
+  // This load reads the old sources, and waits for the route.
+  await waitFor(() => expect(calls.slice(before).some(([name]) => name === "ai.sources")).toBe(true), { timeout: 3000 });
+  await pick("模型 Opus 5.5", /^DeepSeek/);
+  await waitFor(() => expect(savedOnPhone()).toEqual(deepseek));
+  replies["ai.route"] = old;
+  await act(async () => answer());
+  await listening();
+  expect(screen.getByRole("button", { name: "模型 deepseek-flash" })).toBeTruthy();
+});
+
+test("a question goes out at once after a newer choice replaces a slow one", async () => {
+  phoneAndComputer(deepseek);
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^ChatGPT/ }));
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await pick("模型 GPT-A", /^DeepSeek/);
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  open();
+});

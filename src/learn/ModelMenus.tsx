@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { type CallError, call, on } from "../api";
+import { call, on } from "../api";
 import type { AiModel, AiOffer, AiSource, Commands, Effort } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
+import { choose, stamped, useChange } from "./choice";
 import { newest } from "./models";
-import { paced, queue } from "./order";
+import { paced } from "./order";
 import { apiName, isApi, slotOf } from "./providers";
 import { errorText, texts } from "./text";
 
@@ -22,33 +23,19 @@ const nameOf = (source: AiSource) => (isApi(source) ? apiName(source) : PROGRAMS
 
 type Sources = Commands["ai.sources"]["result"];
 
-/** An AI, and `true` if it runs on the computer that answers this phone. */
-interface Choice {
-  source: AiSource;
-  remote: boolean;
-}
-
-interface Saving {
-  /** Gets `false` if the change failed. A question waits for it. */
-  onSaving: (saved: Promise<boolean>) => void;
-  /** The choice is saved. */
-  onChange: () => void;
-}
-
-/** The menus of a computer. */
-export function OwnMenus({ sources, ...saving }: { sources: Sources } & Saving) {
+/** The menus of a computer. `at` is the stamp of `sources`. */
+export function OwnMenus({ sources, at }: { sources: Sources; at: number }) {
   const models = useData(() => call("ai.models"), []).data;
-  const [inOrder] = useState(queue);
-  const select = ({ source }: Choice) => inOrder(() => call("ai.select", { source }));
-  return <ModelMenus sources={sources} models={models} select={select} {...saving} />;
+  return <ModelMenus sources={sources} at={at} models={models} />;
 }
 
 /**
  * The menus of a phone: its own services, and the AIs of the computer that answers it. A choice of the second kind also
  * changes that computer. `computer` is its name, if the route has it.
  */
-export function PhoneMenus({ sources, computer, ...saving }: { sources: Sources; computer?: string } & Saving) {
-  const { data, reload } = useData(() => call("ai.remote"), [], [computer]);
+export function PhoneMenus({ sources, at, computer }: { sources: Sources; at: number; computer?: string }) {
+  const { saves } = useChange();
+  const { data, reload } = useData(() => stamped(call("ai.remote")), [], [computer, saves]);
   const own = !!sources.selected;
   // The route of a phone with its own service does not tell when a computer comes or goes.
   useEffect(() => {
@@ -60,18 +47,8 @@ export function PhoneMenus({ sources, computer, ...saving }: { sources: Sources;
       load.stop();
     };
   }, [own, reload]);
-  // The computer can be slow. A change of the phone does not wait for it.
-  const [onPhone] = useState(queue);
-  const [onComputer] = useState(queue);
-  const select = async ({ source, remote }: Choice, isLast: () => boolean) => {
-    if (!remote) return onPhone(() => call("ai.select", { source }));
-    await onComputer(async () => isLast() && call("ai.selectRemote", { source }));
-    // Without its own service, the phone asks the computer. The services and their keys stay. `sources` can be old here,
-    // so the phone always saves this.
-    if (isLast()) await onPhone(() => call("ai.select", { source: null }));
-  };
-  const offer = own || computer ? (data ?? undefined) : undefined;
-  return <ModelMenus sources={sources} offer={offer} models={offer?.models} select={select} refresh={reload} {...saving} />;
+  const offer = own || computer ? (data?.value ?? undefined) : undefined;
+  return <ModelMenus sources={sources} at={at} offer={offer} offerAt={data?.at} models={offer?.models} />;
 }
 
 /** One pill: the model with the AI that runs it, and how long the model thinks. */
@@ -81,58 +58,22 @@ function ModelMenus(props: {
   offer?: AiOffer;
   /** The models of the programs. A computer with an older app does not have all programs. */
   models?: AiOffer["models"];
-  /** `isLast` is `false` after a newer choice. */
-  select: (choice: Choice, isLast: () => boolean) => Promise<unknown>;
-  /** Reads the offer again. */
-  refresh?: () => Promise<void>;
-} & Saving) {
+  /** The stamps of `sources` and `offer`. */
+  at: number;
+  offerAt?: number;
+}) {
   const text = useText(texts);
   const { sources, offer, models } = props;
-  // The choice shows at once, and the saved one follows.
-  const [chosen, setChosen] = useState<Choice>();
-  const [error, setError] = useState<string>();
+  const { choice, saving, saves, error } = useChange();
+  // An error from before this menu is old.
+  const [since] = useState(saves);
   const [typing, setTyping] = useState(false);
-  const saved = sources.selected ?? offer?.selected;
+  // The choice shows at once, and the saved one follows. Another device can also change it, so new data has the last word.
+  const isOld = !!saving || props.at < saves || (choice?.remote && (props.offerAt ?? 0) < saves);
+  const chosen = isOld ? choice : undefined;
   const remote = chosen?.remote ?? (!sources.computer && !sources.selected);
-  const selected = chosen?.source ?? saved;
+  const selected = chosen?.source ?? sources.selected ?? offer?.selected;
   const program = isProgram(selected) ? selected : undefined;
-
-  // Another device can also change the choice, so the saved one has the last word. Until the end of a change, it is old.
-  // Then `onChange` brings new `sources`. The offer is new before that.
-  const last = useRef(0);
-  const changing = useRef(false);
-  useEffect(() => {
-    if (!changing.current) setChosen(undefined);
-  }, [sources.recent]);
-
-  const choose = async (choice: Choice) => {
-    const run = ++last.current;
-    const isLast = () => run === last.current;
-    changing.current = true;
-    setChosen(choice);
-    setError(undefined);
-    const save = async () => {
-      try {
-        await props.select(choice, isLast);
-        return true;
-      } catch (reason) {
-        // A newer choice replaces this one, also its error.
-        if (!isLast()) return true;
-        changing.current = false;
-        setChosen(undefined);
-        setError((reason as CallError).code);
-        void props.refresh?.();
-        return false;
-      }
-    };
-    const saved = save();
-    props.onSaving(saved);
-    if (!(await saved) || !isLast()) return;
-    if (choice.remote) await props.refresh?.();
-    if (!isLast()) return;
-    changing.current = false;
-    props.onChange();
-  };
 
   const list = program ? (models?.[program.type] ?? []) : [];
   const find = (name: string) => list.find((one) => one.id === name || one.fullName === name);
@@ -216,9 +157,9 @@ function ModelMenus(props: {
           />
         )}
       </span>
-      {error && (
+      {error && error.at > since && (
         <p className="error small" role="alert">
-          {errorText(text, error)}
+          {errorText(text, error.code)}
         </p>
       )}
       {typing && (
