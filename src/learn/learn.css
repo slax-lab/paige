@@ -255,17 +255,13 @@ form.learn-form {
 
   .learn-pill .menu-list > div {
     flex: none;
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
 
-  .learn-pill .menu-list > div:first-child {
+  /* With many AIs, two models stay visible and the whole list scrolls too. */
+  .learn-pill .menu-list > div:first-child:has(> :nth-child(4)) {
     flex: 0 1 auto;
-    min-height: 0;
-  }
-
-  .learn-pill .menu-list > div:last-child:not(:first-child) {
-    max-height: 30vh;
+    min-height: calc(2.5 * var(--touch));
+    overflow-y: auto;
   }
 }
 

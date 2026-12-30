@@ -469,3 +469,31 @@ test("the AIs stay visible in the menu of the models, also with many models", as
     await expect(item).toBeInViewport({ ratio: 1 });
   }
 });
+
+test("the models keep their space on a phone with many services", async ({ page, device }) => {
+  const names = ["Red", "Green", "Blue", "Gold", "Gray", "Pink"];
+  const agy = names.map((name, index) => ({ id: name, name, isDefault: !index, efforts: ["low"], effort: "low" }));
+  const recent = names.map((name) => ({ type: "openai", baseUrl: `https://${name.toLowerCase()}.example/v1`, model: name }));
+  const offer = { claude: true, codex: true, agy: true, selected: { type: "agy" }, recent: [], models: { claude: [], codex: [], agy } };
+  const replies = {
+    "ai.route": { via: "computer", name: "Desk" },
+    "ai.sources": { computer: false, claude: false, codex: false, agy: false, recent },
+    "ai.remote": offer,
+  };
+  for (const [name, json] of Object.entries(replies)) {
+    await page.route(`**/core/call/${name}`, (route) => route.fulfill({ json }));
+  }
+  const here = await device({ phone: true, testLibrary: true, packs });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  await page.getByRole("button", { name: /^模型/ }).click();
+  const items = page.getByRole("menu", { name: "模型" }).getByRole("menuitemradio");
+  await expect(items).toHaveCount(15);
+  await expect(items.nth(0)).toBeInViewport({ ratio: 1 });
+  await expect(items.nth(1)).toBeInViewport({ ratio: 1 });
+  for (const item of [items.last(), items.nth(5)]) {
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+});
