@@ -618,10 +618,12 @@ withPeers("a key from another device does not hide the fields while the user typ
   await openSettings(page, "语音识别");
   const key = page.getByLabel("Soniox API 密钥");
   await key.fill("typed-example");
+  const save = page.getByRole("button", { name: "保存密钥" });
+  await save.focus();
   await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
-  await expect.poll(() => phone.call("ai.voice"), { timeout: 15_000 }).toMatchObject({ hasKey: true });
+  await expect(page.getByRole("button", { name: "取消" })).toBeVisible({ timeout: 15_000 });
   await expect(key).toHaveValue("typed-example");
-  await expect(key).toBeFocused();
+  await expect(save).toBeFocused();
   // An empty field does not close the form, and the user can cancel.
   await key.fill("");
   await expect(key).toBeFocused();
@@ -637,9 +639,10 @@ withPeers("a key for another service does not replace the form while the user ty
   await openSettings(page, "语音识别");
   const key = page.getByLabel("ElevenLabs API 密钥");
   await key.fill("typed-example");
+  const arrives = page.waitForResponse(async (response) =>
+    response.url().endsWith("/call/ai.voice") && (await response.json()).provider === "soniox", { timeout: 15_000 });
   await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
-  await expect.poll(() => phone.call("ai.voice"), { timeout: 15_000 }).toMatchObject({ provider: "soniox", hasKey: true });
-  // The list of the settings loads the same data, so it shows when the page knows about the new key.
+  await arrives;
   await expect(key).toHaveValue("typed-example");
   await expect(key).toBeFocused();
   await page.getByRole("button", { name: "保存密钥" }).click();

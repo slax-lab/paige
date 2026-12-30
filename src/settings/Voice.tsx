@@ -62,7 +62,8 @@ function Form({ settings, onSave, onOpen }: {
 
   // Not in the next frame: it can come late, and then a key that the user types goes into the first field.
   useLayoutEffect(() => {
-    if (editing && !fields.current?.contains(document.activeElement)) fields.current?.querySelector("input")?.focus();
+    // With text in the fields, a key from another device opened the edit. The focus of the user then stays.
+    if (editing && !dirty) fields.current?.querySelector("input")?.focus();
   }, [editing]);
 
   // The button cannot take the focus before the end of the save.

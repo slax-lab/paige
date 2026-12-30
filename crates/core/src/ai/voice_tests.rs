@@ -255,9 +255,9 @@ async fn a_wrong_record_of_a_voice_key_does_nothing() {
     }
 }
 
-/// The user saves a key again after its deletion, and the app stops between the record and the stamp.
+/// The user saves a key again after its deletion, but the write of its record or of its stamp fails, as after a stop.
 #[tokio::test]
-async fn a_failed_stamp_does_not_lose_a_new_voice_key() {
+async fn a_failed_write_does_not_lose_a_new_voice_key() {
     let directory = tempfile::tempdir().unwrap();
     let app = App::new(Config {
         data: directory.path().into(),
@@ -267,22 +267,25 @@ async fn a_failed_stamp_does_not_lose_a_new_voice_key() {
     open_for_test(&app).unwrap();
     let id = "voice.soniox";
     let save = json!({"enabled":true,"provider":"soniox","key":"new-example"});
-    app.call("ai.setVoice", save.clone()).await.unwrap();
     let delete = json!({"enabled":true,"provider":"soniox","deleteKey":true});
-    app.call("ai.setVoice", delete).await.unwrap();
+    app.call("ai.setVoice", save.clone()).await.unwrap();
     let db = rusqlite::Connection::open(app.library_directory().unwrap().join("paige.db")).unwrap();
-    // The write of the record fails, as after a stop.
-    db.execute_batch(
-        "CREATE TRIGGER fail_record BEFORE INSERT ON records WHEN NEW.kind = 'voiceKey'
-         BEGIN SELECT RAISE(ABORT, 'test write error'); END;",
-    )
-    .unwrap();
-    assert!(app.call("ai.setVoice", save).await.is_err());
-    db.execute_batch("DROP TRIGGER fail_record").unwrap();
+    for write in [
+        "records WHEN NEW.kind = 'voiceKey'",
+        "local WHEN NEW.key = 'ai.shared' AND NEW.value LIKE '%voice.soniox%'",
+    ] {
+        app.call("ai.setVoice", delete.clone()).await.unwrap();
+        db.execute_batch(&format!(
+            "CREATE TRIGGER fail_write BEFORE INSERT ON {write} BEGIN SELECT RAISE(ABORT, 'test write error'); END;"
+        ))
+        .unwrap();
+        assert!(app.call("ai.setVoice", save.clone()).await.is_err());
+        db.execute_batch("DROP TRIGGER fail_write").unwrap();
 
-    super::shared::apply(&app).await.unwrap();
-    let saved = app.secrets().unwrap().get(id).await.unwrap();
-    assert_eq!(saved.as_deref(), Some("new-example"));
-    let state = app.call("ai.voice", json!({})).await.unwrap();
-    assert_eq!((&state["hasKey"], &state["shared"]), (&json!(true), &json!(false)));
+        super::shared::apply(&app).await.unwrap();
+        let saved = app.secrets().unwrap().get(id).await.unwrap();
+        assert_eq!(saved.as_deref(), Some("new-example"));
+        let state = app.call("ai.voice", json!({})).await.unwrap();
+        assert_eq!((&state["hasKey"], &state["shared"]), (&json!(true), &json!(false)));
+    }
 }
