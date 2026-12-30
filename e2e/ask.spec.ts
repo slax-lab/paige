@@ -347,8 +347,20 @@ test("a phone answers with its own key, without a computer", async ({ page, devi
   await content.getByLabel("地址").fill(url);
   await content.getByRole("textbox", { name: "API 密钥" }).fill("phone-key");
   await content.getByRole("button", { name: "读取模型列表" }).click();
-  await chooseIn(page, "从 2 个里选", "large");
-  await expect(content.getByLabel("模型", { exact: true })).toHaveValue("large");
+  // The menu replaces the text field.
+  const typed = content.getByLabel("模型", { exact: true });
+  await expect(typed).toHaveCount(0);
+  await content.getByRole("button", { name: "模型 请选择" }).click();
+  const menu = content.getByRole("menu", { name: "模型" });
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["small", "large"]);
+  await menu.getByRole("menuitem", { name: "输入其他名称……" }).click();
+  await expect(typed).toBeFocused();
+  await typed.fill("private");
+  await content.getByRole("button", { name: "读取模型列表" }).click();
+  await content.getByRole("button", { name: "模型 private" }).click();
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["private", "small", "large"]);
+  await page.keyboard.press("Escape");
+  await chooseIn(page, "模型", "large");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-key-${test.info().project.name}.png`, fullPage: true });
   expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await content.getByRole("button", { name: "保存" }).click();

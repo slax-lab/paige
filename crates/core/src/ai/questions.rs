@@ -218,7 +218,7 @@ impl Work {
     }
 }
 
-fn random() -> u64 {
+pub fn random() -> u64 {
     RandomState::new().hash_one(now_ms())
 }
 

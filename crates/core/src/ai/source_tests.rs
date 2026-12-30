@@ -50,7 +50,9 @@ impl Computer {
     }
 
     async fn select(&self, source: AiSource, key: Option<&str>) {
-        select(&self.app, Some(source), key.map(Into::into)).await.unwrap();
+        select(&self.app, Some(source), key.map(Into::into), false)
+            .await
+            .unwrap();
     }
 
     /// Returns the result and the pieces of text.
@@ -699,7 +701,7 @@ mod programs {
             ("a b", "low", "badModel"),
             ("opus", "ultra", "badEffort"),
         ] {
-            let error = select(app, Some(AiSource::Claude(choice(model, effort))), None).await;
+            let error = select(app, Some(AiSource::Claude(choice(model, effort))), None, false).await;
             assert_eq!(error.unwrap_err().code, code, "{model} {effort}");
         }
     }
@@ -1015,7 +1017,7 @@ async fn a_phone_answers_with_its_own_key_but_runs_no_program() {
         AiSource::Codex(Choice::default()),
         AiSource::Agy(Choice::default()),
     ] {
-        let error = select(&app, Some(source), None).await.unwrap_err();
+        let error = select(&app, Some(source), None, false).await.unwrap_err();
         assert_eq!(error.code, "notComputer");
     }
     let reply = "data: {\"choices\":[{\"delta\":{\"content\":\"Yes\"},\"finish_reason\":\"stop\"}]}\n\n";
@@ -1028,7 +1030,7 @@ async fn a_phone_answers_with_its_own_key_but_runs_no_program() {
     let error = select_offered(&app, source.clone()).await.unwrap_err();
     assert_eq!(error.code, "notComputer");
 
-    select(&app, Some(source), Some("key".into())).await.unwrap();
+    select(&app, Some(source), Some("key".into()), false).await.unwrap();
     assert_eq!(
         app.call("ai.test", json!({})).await.unwrap(),
         json!({ "name": "127.0.0.1" })
@@ -1038,6 +1040,111 @@ async fn a_phone_answers_with_its_own_key_but_runs_no_program() {
     // The work on a whole book still needs a computer.
     let route = app.call("ai.route", json!({ "wholeBook": true })).await.unwrap();
     assert_eq!(route, json!({ "via": "none" }));
+}
+
+#[tokio::test]
+async fn only_a_service_that_the_user_shares_gets_a_record() {
+    let computer = Computer::new();
+    let app = &computer.app;
+    let source = |base_url: &str| AiSource::Openai {
+        base_url: base_url.into(),
+        model: "m".into(),
+    };
+
+    // An older app saved this key and promised that it stays here.
+    let public = source("https://api.example.com/v1");
+    let id = "ai.openai.https://api.example.com";
+    app.secrets().unwrap().set(id, "old").await.unwrap();
+    select(app, Some(public.clone()), None, false).await.unwrap();
+    assert!(app.store().unwrap().get::<Value>("aiService", id).unwrap().is_none());
+    // The end of a key on another device does not reach it.
+    app.delete("aiService", id).unwrap();
+    super::shared::apply(app).await.unwrap();
+    assert_eq!(app.secrets().unwrap().get(id).await.unwrap().as_deref(), Some("old"));
+    assert_eq!(
+        sources_of(app).await["selected"]["baseUrl"],
+        "https://api.example.com/v1"
+    );
+
+    select(app, Some(public), None, true).await.unwrap();
+    let record = app.store().unwrap().get::<Value>("aiService", id).unwrap().unwrap();
+    assert!(record["key"].is_string(), "{record}");
+
+    // Another device cannot reach these.
+    for address in ["http://127.0.0.1:9/v1", "http://localhost:9/v1", "http://[::1]:9/v1"] {
+        select(app, Some(source(address)), Some("key".into()), true)
+            .await
+            .unwrap();
+    }
+    select(app, Some(AiSource::Claude(Choice::default())), None, true)
+        .await
+        .unwrap();
+    assert_eq!(app.store().unwrap().list::<Value>("aiService").unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_wrong_record_of_a_service_does_nothing() {
+    let computer = Computer::new();
+    let app = &computer.app;
+    let service = |url: &str| json!({ "source": { "type": "openai", "baseUrl": url, "model": "m" } });
+    for (id, data) in [
+        ("ai.anthropic", service("http://192.168.1.2/v1")),
+        ("ai.openai.http://api.example.com", service("http://api.example.com/v1")),
+        ("ai.openai.http://127.0.0.1", service("http://127.0.0.1/v1")),
+        ("session", json!({ "source": { "type": "claude" } })),
+        ("ai.anthropic", json!(null)),
+    ] {
+        app.put("aiService", id, &data).unwrap();
+        assert!(super::shared::apply(app).await.unwrap().is_empty());
+    }
+    assert_eq!(sources_of(app).await["recent"], json!([]));
+    // A server in the local network needs no key.
+    app.put(
+        "aiService",
+        "ai.openai.http://192.168.1.2",
+        &service("http://192.168.1.2/v1"),
+    )
+    .unwrap();
+    super::shared::apply(app).await.unwrap();
+    assert_eq!(sources_of(app).await["recent"][0]["baseUrl"], "http://192.168.1.2/v1");
+}
+
+/// Two devices could have changed the record, and the app could have stopped between two steps.
+#[tokio::test]
+async fn a_shared_key_survives_a_stop_and_an_older_record() {
+    let computer = Computer::new();
+    let app = &computer.app;
+    let store = app.store().unwrap();
+    let id = "ai.openai.https://api.example.com";
+    let source = AiSource::Openai {
+        base_url: "https://api.example.com/v1".into(),
+        model: "m".into(),
+    };
+    let record = || store.get::<Value>("aiService", id).unwrap().unwrap();
+    let foreign = |stamp: &str| json!({ "source": { "type": "openai", "baseUrl": "https://api.example.com/v1", "model": "m" }, "key": stamp });
+
+    // A key from an older app is shared, also if there is a key of another device that did not arrive.
+    app.secrets().unwrap().set(id, "own").await.unwrap();
+    let far = format!("{:012x}{:016x}", u64::MAX >> 20, 1);
+    app.put("aiService", id, &foreign(&far)).unwrap();
+    select(app, Some(source.clone()), None, true).await.unwrap();
+    let stamp = record()["key"].as_str().unwrap().to_string();
+    assert!(stamp > far);
+    assert!(super::shared::apply(app).await.unwrap().is_empty());
+
+    // The app stopped after the new key and before its stamp. The devices agree again on the key of the record.
+    let stamps = json!({ id: stamp });
+    store.set_local("ai.shared", &json!({})).unwrap();
+    let missing = super::shared::apply(app).await.unwrap();
+    assert_eq!(missing.len(), 1);
+    super::shared::save_key(app, &missing[0], "own").await.unwrap();
+    assert_eq!(store.local::<Value>("ai.shared").unwrap(), Some(stamps));
+
+    // The app stopped after the end of the record and before the end of the key.
+    app.delete("aiService", id).unwrap();
+    super::shared::apply(app).await.unwrap();
+    assert_eq!(app.secrets().unwrap().get(id).await.unwrap(), None);
+    assert_eq!(sources_of(app).await["selected"], Value::Null);
 }
 
 #[tokio::test]
@@ -1056,7 +1163,7 @@ async fn a_phone_uses_a_saved_api_until_the_user_stops_it() {
         model: "m".into(),
     };
     for host in ["a.example", "b.example"] {
-        select(&app, Some(api(host)), Some("key".into())).await.unwrap();
+        select(&app, Some(api(host)), Some("key".into()), false).await.unwrap();
     }
     // An older app saved "my computer" as no choice.
     app.store().unwrap().set_local(SELECTED, &None::<AiSource>).unwrap();
@@ -1066,10 +1173,45 @@ async fn a_phone_uses_a_saved_api_until_the_user_stops_it() {
     let mut events = app.subscribe();
     delete_key(&app, "ai.openai.https://b.example").await.unwrap();
     assert_eq!(selected(&app).unwrap(), Some(api("a.example")));
-    assert_eq!(events.try_recv().unwrap().name, "ai.selected");
+    // The end of the shared record has its own event.
+    let mut names = std::iter::from_fn(|| events.try_recv().ok().map(|event| event.name));
+    assert!(names.any(|name| name == "ai.selected"));
 
-    select(&app, None, None).await.unwrap();
+    select(&app, None, None, false).await.unwrap();
     assert_eq!(selected(&app).unwrap(), None);
     // The key stays until the user deletes it.
     assert_eq!(sources_of(&app).await["keys"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_phone_does_not_use_a_service_of_another_device_by_itself() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: directory.path().into(),
+        device_name: "Test phone".into(),
+        computer: false,
+        key_store: false,
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    // A server in the local network needs no key, so the service is ready at once.
+    let source = AiSource::Openai {
+        base_url: "http://192.168.1.2/v1".into(),
+        model: "m".into(),
+    };
+    let data = json!({ "source": { "type": "openai", "baseUrl": "http://192.168.1.2/v1", "model": "m" } });
+    app.put("aiService", "ai.openai.http://192.168.1.2", &data).unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(sources_of(&app).await["recent"].as_array().unwrap().len(), 1);
+    assert_eq!(selected(&app).unwrap(), None);
+
+    select(&app, Some(source.clone()), None, true).await.unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(source));
+
+    // After the user stops the API, the next sync lists the service again, but does not use it.
+    select(&app, None, None, false).await.unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(sources_of(&app).await["recent"].as_array().unwrap().len(), 1);
+    assert_eq!(selected(&app).unwrap(), None);
 }
