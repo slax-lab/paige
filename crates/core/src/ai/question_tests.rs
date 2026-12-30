@@ -1,7 +1,7 @@
 //! The life of a question with a stand-in model that the test controls.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -206,6 +206,58 @@ async fn a_stopped_answer_keeps_its_text_and_can_run_again() {
     // A second stop changes nothing.
     call(&app, "ai.stop", json!({ "id": id })).await;
     assert_eq!(question(&app).await["status"], "done");
+}
+
+/// The status of each question.
+async fn statuses(app: &App) -> Vec<String> {
+    let questions = call(app, "ai.questions", json!({})).await;
+    let status = |question: &Value| question["status"].as_str().unwrap().to_string();
+    questions.as_array().unwrap().iter().map(status).collect()
+}
+
+// The next two tests repeat a race. Before `Running::change`, each of them failed in every run.
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_of_other_questions_does_not_stop_a_new_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    // Each event makes `watch` look for work that it must stop.
+    let events = app.clone();
+    let changes = tokio::spawn(async move {
+        loop {
+            events.changed(&["qa"], false);
+            tokio::task::yield_now().await;
+        }
+    });
+    for _ in 0..100 {
+        ask(&app).await;
+    }
+    // Nobody can answer, so each question must reach the queue.
+    let all_queued = async {
+        while statuses(&app).await.iter().any(|status| status != "queued") {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let result = tokio::time::timeout(Duration::from_secs(20), all_queued).await;
+    changes.abort();
+    assert!(result.is_ok(), "{:?}", statuses(&app).await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_question_that_ends_during_a_stop_stays_stopped() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    for step in 0..400 {
+        let id = ask(&app).await;
+        // Nobody can answer, so the work ends soon. The stops come at different moments around that end.
+        let stop_at = Instant::now() + Duration::from_micros(step % 100 * 20);
+        while Instant::now() < stop_at {
+            std::hint::spin_loop();
+        }
+        call(&app, "ai.stop", json!({ "id": id })).await;
+    }
+    let statuses = statuses(&app).await;
+    assert!(statuses.iter().all(|status| status == "stopped"), "{statuses:?}");
 }
 
 #[tokio::test]
