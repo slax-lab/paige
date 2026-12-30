@@ -908,7 +908,7 @@ fn stop_lost(app: &App, store: &Store) {
 }
 
 /// Takes the oldest question of the queue. A device answers one queued question at a time.
-fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
+pub(super) fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
     if !super::has_source(app) || app.ai().running.work().values().any(|work| work.queued) {
         return Ok(());
     }
