@@ -535,6 +535,7 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
     }
     // The book is the last record. If the app stops before that, the user can delete the book again.
     if *everything {
+        let _change = app.ai().change_questions();
         for kind in PARTS {
             for (id, data) in store.list::<Value>(kind)? {
                 if books.iter().any(|book| data["bookId"] == ***book) {

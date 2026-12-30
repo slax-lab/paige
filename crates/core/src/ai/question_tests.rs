@@ -260,6 +260,68 @@ async fn a_question_that_ends_during_a_stop_stays_stopped() {
     assert!(statuses.iter().all(|status| status == "stopped"), "{statuses:?}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn each_operation_waits_while_a_question_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let book = app
+        .import("bridge.epub", crate::book::tests::titled("Bridge"))
+        .await
+        .unwrap();
+    let id = ask(&app).await;
+    wait(&app, "queued").await;
+    let records = app.store().unwrap().changes(0, 1000).unwrap();
+    let operations = [
+        ("ai.ask", json!({ "question": "Who?" })),
+        ("ai.retry", json!({ "id": id })),
+        ("ai.stop", json!({ "id": id })),
+        ("ai.deleteQuestion", json!({ "id": id })),
+        ("library.delete", json!({ "ids": [book["id"]], "everything": true })),
+        ("merge", json!(null)),
+    ];
+    let mut early = Vec::new();
+    for (name, args) in operations {
+        let (ended, end) = std::sync::mpsc::channel();
+        let (app_there, records) = (app.clone(), records.clone());
+        let change = app.ai().change_questions();
+        tokio::spawn(async move {
+            let result = match name {
+                "merge" => app_there.merge(records).map(|_| ()),
+                _ => app_there.call(name, args).await.map(|_| ()),
+            };
+            ended.send(result.is_ok()).unwrap();
+        });
+        // An operation that does not wait ends in a few milliseconds.
+        if end.recv_timeout(Duration::from_millis(300)).is_ok() {
+            early.push(name);
+            continue;
+        }
+        drop(change);
+        assert_eq!(end.recv_timeout(Duration::from_secs(20)), Ok(true), "{name}");
+    }
+    assert!(early.is_empty(), "did not wait: {early:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_does_not_bring_back_a_question_that_was_deleted_at_the_same_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let id = ask(&app).await;
+    wait(&app, "queued").await;
+    let (ended, end) = std::sync::mpsc::channel();
+    let (app_there, id_there) = (app.clone(), id.clone());
+    let change = app.ai().change_questions();
+    tokio::spawn(async move {
+        let result = app_there.call("ai.retry", json!({ "id": id_there })).await;
+        ended.send(result.map_err(|error| error.code)).unwrap();
+    });
+    // The retry has started and waits. It must not use a record that it read before the deletion.
+    assert!(end.recv_timeout(Duration::from_millis(300)).is_err());
+    app.delete("qa", &id).unwrap();
+    drop(change);
+    assert_eq!(end.recv_timeout(Duration::from_secs(20)), Ok(Err("notFound")));
+}
+
 #[tokio::test]
 async fn a_deleted_question_stops_and_does_not_return() {
     let (dir, model) = (tempfile::tempdir().unwrap(), Model::start().await);

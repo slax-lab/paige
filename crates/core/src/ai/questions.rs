@@ -156,7 +156,7 @@ pub struct Running {
 impl Running {
     /// Hold this while you change the record of a question together with its work, or decide about one from the other.
     /// Without it, another task sees only one half of the change, or saves an old record over a new one.
-    fn change(&self) -> MutexGuard<'_, ()> {
+    pub fn change(&self) -> MutexGuard<'_, ()> {
         self.changing.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
@@ -292,6 +292,7 @@ pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
         reaction,
     } = args;
     let question = prompt::check_question(&question)?.to_string();
+    let _change = app.ai().running.change();
     if reaction && (topic_id.is_none() || quote_id.is_some() || !matches!(question.as_str(), "👍" | "👎")) {
         return Err(Error::new("badRequest", "invalid reaction"));
     }
@@ -371,6 +372,7 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
         return Err(Error::new("badRequest", "the app itself writes this message again"));
     }
     let store = app.store()?;
+    let _change = app.ai().running.change();
     let stored = store
         .get::<Stored>(KIND, id)?
         .filter(|stored| has_topic(&store, stored))
@@ -390,7 +392,7 @@ pub fn retry(app: &App, id: &str) -> Result<Question> {
     )
 }
 
-/// Saves the question and starts the work on it.
+/// Saves the question and starts the work on it. The caller holds `Running::change`.
 fn answer(app: &App, question: Question) -> Result<Question> {
     let store = app.store()?;
     let id = question.id.clone();
@@ -400,7 +402,6 @@ fn answer(app: &App, question: Question) -> Result<Question> {
         prompt: None,
         asked_by: Some(app.device_id()?),
     };
-    let _change = app.ai().running.change();
     let run = app.ai().running.start(&id, false);
     if let Err(error) = app.put(KIND, &id, &stored) {
         app.ai().running.end(&id, run);
@@ -700,14 +701,13 @@ fn remove_deleted_replies(store: &Store, mut remove: impl FnMut(&str) -> Result<
     Ok(())
 }
 
-/// A reply and its topic deletion can arrive in either order.
+/// A reply and its topic deletion can arrive in either order. The caller holds `Running::change`.
 pub fn after_merge(app: &App, changed: &[Record]) -> Result<()> {
     if changed
         .iter()
         .any(|r| r.kind == KIND && (r.deleted || r.data["topicId"].is_string()))
     {
         let store = app.store()?;
-        let _change = app.ai().running.change();
         remove_deleted_replies(&store, |id| {
             app.ai().running.stop(id);
             app.delete(KIND, id)
