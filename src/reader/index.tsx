@@ -1340,7 +1340,7 @@ function OpenBook(props: {
                   place={asked}
                   chapter={asked && titleOf(asked)}
                   onRemovePlace={() => setAsked(undefined)}
-                  here={position && { unit, start: position.start, progress: position.progress }}
+                  here={position && { unit, start: position.start, end: position.end, progress: position.progress }}
                   onGoTo={jump}
                 />
               )}

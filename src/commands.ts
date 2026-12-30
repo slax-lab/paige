@@ -207,6 +207,8 @@ export interface AiRoute {
 export interface ReadingPoint {
   unit: string;
   start: number;
+  /** The end of the page. A lookup for an answer stops there. */
+  end?: number;
   /** From 0 to 1 for the whole book. */
   progress: number;
 }
@@ -235,6 +237,8 @@ export interface Question {
   errorCode?: string;
   /** Who answered, for example "Claude" or "MacBook Pro · Claude". */
   answeredBy?: string;
+  /** The books that gave more text for the answer. The app read them because the AI asked for it. */
+  lookedUp?: { bookId: string; title: string }[];
   createdAt: number;
 }
 
@@ -682,8 +686,8 @@ export interface RelayState {
 export interface Events {
   "records.changed": { kinds: string[]; remote: boolean };
   "sources.progress": { downloadUrl: string; received: number; total?: number };
-  /** `text` is the whole answer so far. */
-  "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string };
+  /** `text` is the whole answer so far. `lookingUp`: the app looks for more text in the books. */
+  "ai.answer": { id: string; text: string; status: Question["status"]; errorCode?: string; lookingUp?: boolean };
   /** The AI source of this computer changed, here or from another device. */
   "ai.selected": null;
   "app.changed": AppState;

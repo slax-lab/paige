@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AiRoute, Pack, Question } from "../src/commands";
 import { type Device, expect, test } from "./device";
+import { importBook } from "./epub";
+import { makeEpub } from "./library-epub";
 import { chooseIn } from "./select";
 import { openSettings } from "./settings";
 
@@ -197,15 +199,62 @@ test("a question without selected text says that it is about the whole book", as
   await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
   const field = page.getByLabel("想问什么");
   await expect(page.locator(".learn-ask form")).toContainText("关于整本书");
-  await expect(field).toHaveAccessibleDescription(/不会发送正文。/);
+  await expect(field).toHaveAccessibleDescription(/需要时，小舒会查这本书和书架上的其他书/);
 
-  // The note is true: the model gets no text of the book.
+  // The model gets no text of the book before it asks for it.
   await field.fill("这本书讲什么？");
   await page.keyboard.press("Enter");
   await expect(page.locator(".learn-question")).toContainText("线弯，但没有断。");
   const prompt = await readFile(path.join(claude.directory, "prompt"), "utf8");
   for (const text of ["这本书讲什么？", "蜗牛过桥", "Chapter: 二 上桥", "Read up to: 二 上桥 ("]) expect(prompt).toContain(text);
   expect(prompt).not.toContain("蜗牛缩进壳里");
+});
+
+test("the model looks up text in the book and on the shelf, and the answer names the books", async ({ page, device }) => {
+  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
+  const line = (text: string) => JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text });
+  const request = line('LOOKUP {"search": ["蜗牛"], "shelf": true}');
+  await writeFile(
+    path.join(directory, "claude"),
+    `#!/bin/sh
+case "$*" in *--input-format*) exit 1 ;; esac
+cat > '${directory}/next'
+if [ -e '${directory}/first' ]; then
+  mv '${directory}/next' '${directory}/second'
+  while [ ! -e '${directory}/finish' ]; do sleep 0.05; done
+  printf '%s\\n' '${line("在第一章。")}'
+else
+  mv '${directory}/next' '${directory}/first'
+  printf '%s\\n' '${request}'
+fi
+`,
+  );
+  await chmod(path.join(directory, "claude"), 0o755);
+  const here = await device({ testLibrary: true, firstRun: true, packs, programs: directory });
+  await here.call("ai.select", { source: { type: "claude" } });
+  await importBook(here, makeEpub({ title: "另一本书" }));
+  await page.goto(here.url);
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  await expect(async () => {
+    if (!(await page.locator(".reader-bottom").isVisible())) await page.keyboard.press("Escape");
+    await expect(page.locator(".reader-bottom")).toBeVisible({ timeout: 300 });
+  }).toPass();
+  await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
+  await page.getByLabel("想问什么").fill("蜗牛第一次出现在哪里？");
+  await page.keyboard.press("Enter");
+  const answer = page.locator(".learn-question");
+  await expect(answer).toContainText("正在翻书……");
+  await expect(answer).not.toContainText("LOOKUP");
+  await writeFile(path.join(directory, "finish"), "");
+  await expect(answer).toContainText("在第一章。");
+  await expect(answer).toContainText(/查阅了《蜗牛过桥》.*《另一本书》/);
+  expect(await readFile(path.join(directory, "first"), "utf8")).not.toContain("另一本书");
+  // The reader is in the second chapter.
+  const second = await readFile(path.join(directory, "second"), "utf8");
+  expect(second).toContain("从前有一只蜗牛");
+  expect(second).not.toContain("菜园里的露水\n");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-lookup-${test.info().project.name}.png` });
 });
 
 test("a question on a phone without a computer waits", async ({ page, device }) => {

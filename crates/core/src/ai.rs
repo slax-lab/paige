@@ -14,6 +14,9 @@ mod daily;
 #[cfg(test)]
 mod daily_tests;
 mod http;
+mod lookup;
+#[cfg(test)]
+mod lookup_tests;
 mod models;
 mod newer;
 mod program;

@@ -1004,3 +1004,20 @@ fn attributes_without_a_value_do_not_multiply() {
         copies * 2000
     );
 }
+
+#[tokio::test]
+async fn chapters_with_the_same_start_have_text() {
+    let nav = br##"<html xmlns:epub="x"><body><nav epub:type="toc"><ol><li><a href="a.xhtml">Part One</a></li>
+        <li><a href="a.xhtml">Chapter 1</a></li><li><a href="b.xhtml">Chapter 2</a></li></ol></nav></body></html>"##;
+    let files: [(&str, &[u8]); 3] = [
+        ("nav.xhtml", nav),
+        ("a.xhtml", b"<html><body><p>first</p></body></html>"),
+        ("b.xhtml", b"<html><body><p>second</p></body></html>"),
+    ];
+    let (_dir, app) = app();
+    let imported = app.import("t.epub", book(&files)).await.unwrap();
+    let id = imported["id"].as_str().unwrap();
+    let chapters = lookup::read(&app, id, &[1, 2, 3], None, 300).await.unwrap();
+    let texts: Vec<&str> = chapters.iter().map(|chapter| chapter.text.as_str()).collect();
+    assert_eq!(texts, ["first", "first", "second"]);
+}
