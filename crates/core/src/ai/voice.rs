@@ -1,5 +1,6 @@
 //! Saved speech credentials stay in the core. Only single-use tokens go to the web view.
 use super::http::{client, header};
+use super::shared;
 use crate::{App, Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -33,6 +34,15 @@ impl Provider {
     }
 }
 
+/// `true` for the name of a speech key in the key store.
+pub(super) fn is_key(id: &str) -> bool {
+    provider_of(id).is_some()
+}
+
+fn provider_of(id: &str) -> Option<Provider> {
+    serde_json::from_value(json!(id.strip_prefix("voice.")?)).ok()
+}
+
 #[derive(Default, Deserialize, Serialize, PartialEq)]
 struct Settings {
     enabled: bool,
@@ -40,8 +50,14 @@ struct Settings {
 }
 
 impl Settings {
-    fn status(&self, saved: bool) -> Value {
-        json!({"enabled": self.enabled, "provider": self.provider, "hasKey": saved})
+    async fn status(&self, app: &App) -> Result<Value> {
+        let id = self.provider.secret();
+        let saved = app.secrets()?.names().await?.iter().any(|name| name == id);
+        let shared = saved && shared::is_shared(&*app.store()?, id)?;
+        let chosen = chosen(app)?.is_some();
+        Ok(
+            json!({"enabled": self.enabled, "provider": self.provider, "hasKey": saved, "shared": shared, "chosen": chosen}),
+        )
     }
 }
 
@@ -55,6 +71,9 @@ pub(super) struct Change {
     access_id: Option<String>,
     #[serde(default)]
     delete_key: bool,
+    /// Shares a key that an older app saved only here. A new key is always shared.
+    #[serde(default)]
+    share: bool,
 }
 
 #[derive(Deserialize)]
@@ -105,57 +124,67 @@ fn credential(change: &Change) -> Result<Option<String>> {
     Ok(Some(serde_json::to_string(&login).map_err(|_| invalid())?))
 }
 
-fn load(app: &App) -> Result<Settings> {
-    Ok(app.store()?.local("voice")?.unwrap_or_default())
+/// The choice on this device. `None` before the first one.
+fn chosen(app: &App) -> Result<Option<Settings>> {
+    Ok(app.store()?.local("voice")?.flatten())
 }
 
-async fn has_key(app: &App, provider: Provider) -> Result<bool> {
-    Ok(app
-        .secrets()?
-        .names()
-        .await?
-        .iter()
-        .any(|name| name == provider.secret()))
+/// Before the first choice, a device shows the service whose key came from another device. It stays off.
+fn load(app: &App) -> Result<Settings> {
+    if let Some(chosen) = chosen(app)? {
+        return Ok(chosen);
+    }
+    let newest = shared::newest_voice(&*app.store()?)?;
+    Ok(Settings {
+        enabled: false,
+        provider: newest.and_then(|id| provider_of(&id)).unwrap_or_default(),
+    })
 }
 
 pub(super) async fn settings(app: &App) -> Result<Value> {
-    let _guard = app.ai().voice_settings.lock().await;
-    let settings = load(app)?;
-    Ok(settings.status(has_key(app, settings.provider).await?))
+    let _one = app.ai().sources.lock().await;
+    load(app)?.status(app).await
 }
 
 pub(super) async fn change(app: &App, change: Change) -> Result<Value> {
     let key = credential(&change)?;
-    let _guard = app.ai().voice_settings.lock().await;
-    let previous = load(app)?;
+    let _one = app.ai().sources.lock().await;
+    let previous = chosen(app)?;
     let next = change.settings;
-    let name = next.provider.secret();
+    let is_new = previous.as_ref() != Some(&next);
     let store = app.store()?;
-    let secrets = app.secrets()?;
     // A database error must not replace or delete the old key.
-    if next != previous {
+    if is_new {
         store.set_local("voice", &next)?;
     }
-    let saved = match key {
-        Some(key) => secrets.set(name, &key).await.map(|_| true),
-        None if change.delete_key => secrets.delete(name).await.map(|_| false),
-        None => has_key(app, next.provider).await,
+    let id = next.provider.secret();
+    let work = async {
+        if let Some(key) = key {
+            shared::replace_key(app, id, &key).await?;
+            shared::publish_voice(app, id).await?;
+        } else if change.delete_key {
+            shared::delete_key(app, id).await?;
+            shared::forget(app, id)?;
+        } else if change.share {
+            shared::publish_voice(app, id).await?;
+        }
+        next.status(app).await
     };
-    let saved = match saved {
-        Ok(saved) => saved,
+    let state = match work.await {
+        Ok(state) => state,
         Err(error) => {
-            if next != previous {
+            if is_new {
                 store.set_local("voice", &previous)?;
             }
             return Err(error);
         }
     };
     app.ai().voice.cancel(None);
-    Ok(next.status(saved))
+    Ok(state)
 }
 
 pub(super) async fn saved_key(app: &App, provider: Provider) -> Result<String> {
-    let _guard = app.ai().voice_settings.lock().await;
+    let _one = app.ai().sources.lock().await;
     let current = load(app)?;
     if !current.enabled || current.provider != provider {
         return Err(Error::new("disabled", "speech recognition is off for this provider"));

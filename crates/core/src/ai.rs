@@ -43,7 +43,6 @@ pub struct State {
     login_path: program::LoginPath,
     running: questions::Running,
     voice: voice::stream::Recorder,
-    voice_settings: tokio::sync::Mutex<()>,
     models: models::Cache,
     /// Changes of the sources and their keys run one after the other.
     sources: tokio::sync::Mutex<()>,

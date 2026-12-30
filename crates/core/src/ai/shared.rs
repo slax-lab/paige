@@ -1,6 +1,6 @@
-//! The API services that all devices of the user share. See docs/spec.md section 7.
+//! The API services and the speech keys that all devices of the user share. See docs/spec.md section 7.
 //!
-//! A record has the address, the model and a stamp of the key. The key itself is never in a record, because it belongs
+//! A record of a service has the address, the model and a stamp of the key. A record of a speech key has only the stamp. The key itself is never in a record, because it belongs
 //! in the key store. A device that misses the key of a stamp asks the other devices for it.
 
 use std::collections::BTreeMap;
@@ -10,11 +10,14 @@ use serde_json::Value;
 
 use super::questions::random;
 use super::source::{self, AiSource};
+use super::voice;
 use crate::store::now_ms;
 use crate::{App, Result, Store};
 
 /// The ID of a record is the name of its key in the key store.
 const KIND: &str = "aiService";
+/// The same for a speech service. An older app does not read this kind.
+const VOICE: &str = "voiceKey";
 /// The stamps of the shared keys that this device has. Only these keys can go to another device.
 const STAMPS: &str = "ai.shared";
 
@@ -39,6 +42,11 @@ struct Service {
     key: Option<String>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct VoiceKey {
+    key: String,
+}
+
 /// A key that another device has.
 #[derive(Clone, Debug)]
 pub struct Missing {
@@ -55,6 +63,27 @@ fn service(id: &str, data: Value) -> Option<Service> {
     let service: Service = serde_json::from_value(data).ok()?;
     let good = service.source.can_share() && service.source.key_name().as_deref() == Some(id);
     (good && service.source.check().is_ok()).then_some(service)
+}
+
+fn voice_stamp(id: &str, data: Value) -> Option<String> {
+    let VoiceKey { key } = serde_json::from_value(data).ok()?;
+    voice::is_key(id).then_some(key)
+}
+
+fn kind(id: &str) -> &'static str {
+    if voice::is_key(id) { VOICE } else { KIND }
+}
+
+/// The stamp in the record of this key.
+fn wanted(store: &Store, id: &str) -> Result<Option<String>> {
+    let Some(data) = store.get::<Value>(kind(id), id)? else {
+        return Ok(None);
+    };
+    Ok(if voice::is_key(id) {
+        voice_stamp(id, data)
+    } else {
+        service(id, data).and_then(|service| service.key)
+    })
 }
 
 /// Saves a new key without a stamp. A stop before `publish` then leaves no wrong stamp, and the devices still agree.
@@ -77,29 +106,62 @@ pub async fn publish(app: &App, source: &AiSource) -> Result<()> {
         return Ok(());
     };
     let store = app.store()?;
-    let old = store.get::<Value>(KIND, &id)?.and_then(|data| service(&id, data));
-    let mut stamps = stamps(&store)?;
-    let mut key = old.and_then(|old| old.key).max(stamps.get(&id).cloned());
-    // The user saved this key now, or in an older app that did not share it.
-    if !stamps.contains_key(&id) && app.secrets()?.names().await?.contains(&id) {
-        let stamp = new_stamp(key.as_ref());
-        stamps.insert(id.clone(), stamp.clone());
+    let (key, new) = stamp(app, &store, &id).await?;
+    if let Some(stamps) = new {
         store.set_local(STAMPS, &stamps)?;
-        key = Some(stamp);
     }
     let source = source.clone();
     app.put(KIND, &id, &Service { source, key })
+}
+
+/// Shares a saved speech key with all devices. The caller holds the lock of the sources.
+pub async fn publish_voice(app: &App, id: &str) -> Result<()> {
+    let store = app.store()?;
+    let (Some(key), new) = stamp(app, &store, id).await? else {
+        return Ok(());
+    };
+    // The record comes first. After a stop, the key has no stamp: `apply` keeps it, and the user can share it again.
+    app.put(VOICE, id, &VoiceKey { key })?;
+    if let Some(stamps) = new {
+        store.set_local(STAMPS, &stamps)?;
+    }
+    Ok(())
+}
+
+/// The newest stamp of a key. A key of this device without a stamp gets a new one. The caller then saves these stamps.
+async fn stamp(app: &App, store: &Store, id: &str) -> Result<(Option<String>, Option<Stamps>)> {
+    let mut stamps = stamps(store)?;
+    let last = wanted(store, id)?.max(stamps.get(id).cloned());
+    // The user saved this key now, or in an older app that did not share it.
+    if !stamps.contains_key(id) && app.secrets()?.names().await?.iter().any(|name| name == id) {
+        let stamp = new_stamp(last.as_ref());
+        stamps.insert(id.into(), stamp.clone());
+        return Ok((Some(stamp), Some(stamps)));
+    }
+    Ok((last, None))
+}
+
+/// `true` if the other devices of the user can get this key.
+pub fn is_shared(store: &Store, id: &str) -> Result<bool> {
+    Ok(stamps(store)?.contains_key(id))
+}
+
+/// The name of the shared speech key that the user saved last.
+pub fn newest_voice(store: &Store) -> Result<Option<String>> {
+    let voices = stamps(store)?.into_iter().filter(|(id, _)| voice::is_key(id));
+    Ok(voices.max_by(|a, b| a.1.cmp(&b.1)).map(|(id, _)| id))
 }
 
 /// Deletes a key on all devices. The caller holds the lock of the sources, and calls `forget` after its own work.
 pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     let store = app.store()?;
     // The record comes first. After a stop, `apply` still deletes the key, and does not get it from another device.
-    if let Some(data) = store.get::<Value>(KIND, id)? {
+    let kind = kind(id);
+    if let Some(data) = store.get::<Value>(kind, id)? {
         match service(id, data) {
             // A server that works without a key stays.
             Some(Service { source, .. }) if !source.needs_key() => app.put(KIND, id, &Service { source, key: None })?,
-            _ => app.delete(KIND, id)?,
+            _ => app.delete(kind, id)?,
         }
     }
     app.secrets()?.delete(id).await
@@ -130,7 +192,7 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
     // Another device deleted these keys. A key that this device never shared stays.
     let mut gone = Vec::new();
     for id in stamps.keys() {
-        if store.is_known(KIND, id)? && store.get::<Value>(KIND, id)?.is_none() {
+        if store.is_known(kind(id), id)? && store.get::<Value>(kind(id), id)?.is_none() {
             gone.push(id.clone());
         }
     }
@@ -184,6 +246,18 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
         }
     }
 
+    for (id, data) in store.list::<Value>(VOICE)? {
+        let Some(stamp) = voice_stamp(&id, data) else {
+            continue;
+        };
+        match stamps.get(&id).filter(|_| names.contains(&id)) {
+            Some(own) if *own == stamp => {}
+            // The clock of another device was wrong, so its older key replaced the record.
+            Some(own) if *own > stamp => app.put(VOICE, &id, &VoiceKey { key: own.clone() })?,
+            _ => missing.push(Missing { id, stamp }),
+        }
+    }
+
     if before != (recent.clone(), selected.clone(), stamps.clone()) {
         // This comes before the list, so that a phone never takes a new service for a choice of the user.
         store.set_local(source::RECEIVED, &received)?;
@@ -195,6 +269,10 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
         // The stamps come last. After a stop, they still show which deleted keys to remove from the lists.
         store.set_local(STAMPS, &stamps)?;
     }
+    // The record changed before the key, so the interface must look again.
+    if gone.iter().any(|id| voice::is_key(id)) {
+        app.changed(&[VOICE], true);
+    }
     Ok(missing)
 }
 
@@ -203,15 +281,18 @@ pub async fn save_key(app: &App, missing: &Missing, key: &str) -> Result<()> {
     let Missing { id, stamp } = missing;
     let _one = app.ai().sources.lock().await;
     let store = app.store()?;
-    let wanted = store.get::<Value>(KIND, id)?.and_then(|data| service(id, data));
-    if key.trim().is_empty() || wanted.and_then(|service| service.key).as_ref() != Some(stamp) {
+    if key.trim().is_empty() || wanted(&store, id)?.as_ref() != Some(stamp) {
         return Ok(());
     }
     app.secrets()?.set(id, key).await?;
     let mut stamps = stamps(&store)?;
     stamps.insert(id.clone(), stamp.clone());
     store.set_local(STAMPS, &stamps)?;
-    source::announce(app);
+    if voice::is_key(id) {
+        app.changed(&[VOICE], true);
+    } else {
+        source::announce(app);
+    }
     Ok(())
 }
 

@@ -49,7 +49,7 @@ function Meter({ session }: { session: RefObject<ReturnType<typeof record> | und
 export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (value: string) => void, draftKey: string, sending: boolean) {
   const text = useText(texts);
   const names = useText(providers);
-  const { data } = useData(() => call("ai.voice"), []);
+  const { data } = useData(() => call("ai.voice"), ["voiceKey"]);
   const provider = data?.enabled && data.hasKey ? data.provider : undefined;
   const transcript = useRef<HTMLParagraphElement>(null);
   const session = useRef<ReturnType<typeof record> | undefined>(undefined);
@@ -87,6 +87,11 @@ export function useVoice(field: RefObject<HTMLTextAreaElement | null>, change: (
       cancel();
     };
   }, [draftKey, field]);
+
+  // Another device can delete the key while the question is open.
+  useLayoutEffect(() => {
+    if (!provider) setConsent(false);
+  }, [provider]);
 
   useLayoutEffect(() => {
     const line = transcript.current;

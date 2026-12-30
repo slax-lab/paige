@@ -1,5 +1,8 @@
 import type { Page, Route } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test } from "./device";
+import { connect, test as withPeers } from "./devices";
 import { openSettings } from "./settings";
 
 async function back(page: Page) {
@@ -133,7 +136,7 @@ test("a provider switch uses the saved settings even if another read fails", asy
   await page.getByLabel("Soniox API 密钥").fill("new-example");
   await page.getByRole("button", { name: "保存密钥" }).click();
   await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
-  expect(await here.call("ai.voice")).toEqual({ enabled: true, provider: "soniox", hasKey: true });
+  expect(await here.call("ai.voice")).toEqual({ enabled: true, provider: "soniox", hasKey: true, shared: true, chosen: true });
 });
 
 test("a delayed switch cannot transfer a key from a reopened form", async ({ page, device }) => {
@@ -504,9 +507,14 @@ test("the model, the level, the microphone and the send button share one line", 
     process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}-${test.info().project.name}-${name}.png` });
 
   const check = async (parts: (typeof card)[]) => {
-    const field = (await card.getByLabel("想问什么").boundingBox())!;
-    const frame = (await card.boundingBox())!;
-    const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
+    // The line below the box is hidden during a change of the model, and then the box moves.
+    await expect(page.getByText("问题由你的电脑“书房”回答")).toBeVisible();
+    // All boxes come from one moment.
+    const others = await Promise.all(parts.map(async (part) => (await part.elementHandle())!));
+    const [frame, field, ...boxes] = await card.evaluate((element, others) => {
+      const all = [element, element.querySelector("textarea")!, ...others];
+      return all.map((one) => (one as Element).getBoundingClientRect().toJSON() as DOMRect);
+    }, others);
     const middle = boxes[0].y + boxes[0].height / 2;
     let right = frame.x;
     for (const box of boxes) {
@@ -568,4 +576,102 @@ test("the model, the level, the microphone and the send button share one line", 
   await check([model, mic, send, stop]);
   expect((await model.boundingBox())!.width).toBeGreaterThan(90);
   await shot("answering");
+});
+
+withPeers("a key that the user saves on a computer is ready on the phone", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const phone = await device({ testLibrary: true, phone: true });
+  await connect(phone, computer);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(phone.url);
+  await openSettings(page, "语音识别");
+  await expect(page.getByText("保存后，密钥会同步到你的其他设备")).toBeVisible();
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
+  await expect(page.getByRole("button", { name: "服务商 Soniox" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+  await expect(page.getByText("密钥会同步到你的其他设备", { exact: true })).toBeVisible();
+  const enable = page.getByRole("checkbox", { name: "启用语音识别" });
+  await expect(enable).not.toBeChecked();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-synced-${test.info().project.name}.png` });
+  await enable.click();
+  await expect(enable).toBeChecked();
+  await page.getByRole("button", { name: "学习" }).click();
+  const mic = page.getByRole("button", { name: "语音输入" });
+  await expect(mic).toBeVisible();
+
+  // The microphone goes away with the key, also while the app asks for permission.
+  await mic.click();
+  await expect(page.getByRole("button", { name: "开始录音" })).toBeVisible();
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", deleteKey: true });
+  await expect(page.getByRole("button", { name: "开始录音" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(mic).toHaveCount(0);
+  await page.getByLabel("想问什么").fill("Why?");
+  await expect(page.getByLabel("想问什么")).toHaveValue("Why?");
+  // The question about the recording does not come back by itself.
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "new-example" });
+  await expect(mic).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "开始录音" })).toHaveCount(0);
+});
+
+withPeers("a key from another device does not hide the fields while the user types", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const phone = await device({ testLibrary: true, phone: true });
+  await connect(phone, computer);
+  await phone.call("ai.setVoice", { enabled: true, provider: "soniox" });
+  await page.goto(phone.url);
+  await openSettings(page, "语音识别");
+  const key = page.getByLabel("Soniox API 密钥");
+  await key.fill("typed-example");
+  const save = page.getByRole("button", { name: "保存密钥" });
+  await save.focus();
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
+  await expect(page.getByRole("button", { name: "取消" })).toBeVisible({ timeout: 15_000 });
+  await expect(key).toHaveValue("typed-example");
+  await expect(save).toBeFocused();
+  // An empty field does not close the form, and the user can cancel.
+  await key.fill("");
+  await expect(key).toBeFocused();
+  await page.getByRole("button", { name: "取消" }).click();
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+});
+
+withPeers("a key for another service does not replace the form while the user types", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const phone = await device({ testLibrary: true, phone: true });
+  await connect(phone, computer);
+  await page.goto(phone.url);
+  await openSettings(page, "语音识别");
+  const key = page.getByLabel("ElevenLabs API 密钥");
+  await key.fill("typed-example");
+  const arrives = page.waitForResponse(async (response) =>
+    response.url().endsWith("/call/ai.voice") && (await response.json()).provider === "soniox", { timeout: 15_000 });
+  await computer.call("ai.setVoice", { enabled: true, provider: "soniox", key: "shared-example" });
+  await arrives;
+  await expect(key).toHaveValue("typed-example");
+  await expect(key).toBeFocused();
+  await page.getByRole("button", { name: "保存密钥" }).click();
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeVisible();
+  expect(await phone.call("ai.voice")).toMatchObject({ provider: "elevenlabs", hasKey: true, chosen: true });
+});
+
+test("a key of an older app stays here until the user shares it", async ({ page, device }) => {
+  const here = await device({ testLibrary: true });
+  await here.call("ai.setVoice", { enabled: true, provider: "soniox" });
+  await here.quit();
+  await writeFile(path.join(here.data, "accounts/test/secrets.json"), JSON.stringify({ "voice.soniox": "old-example" }));
+  await here.restart();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(here.url);
+  await openSettings(page, "语音识别");
+  await expect(page.getByText("密钥仅保存在本机")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-local-${test.info().project.name}.png` });
+  await page.getByRole("button", { name: "同步到其他设备" }).click();
+  await expect(page.getByText("密钥会同步到你的其他设备", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "同步到其他设备" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "管理密钥" })).toBeFocused();
+  await page.getByRole("button", { name: "管理密钥" }).click();
+  await expect(page.getByText("保存或删除密钥后，你的其他设备也会更新。")).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-edit-${test.info().project.name}.png` });
 });

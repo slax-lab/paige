@@ -41,7 +41,7 @@ export function Settings(props: { state: AppState; section?: Section; onSection:
   const isWideNow = useWide();
   const section = props.section ?? (isWideNow ? "devices" : undefined);
   const devices = useDevices();
-  const voice = useData(() => call("ai.voice"), []);
+  const voice = useData(() => call("ai.voice"), ["voiceKey"]);
   const speech = voice.data;
   const names = useText(providers);
   const voiceSummary = speech && (!speech.enabled ? text.offVoice : speech.hasKey ? names[speech.provider] : text.noVoiceKey);
