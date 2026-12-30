@@ -95,6 +95,7 @@ struct Ask {
     here: Option<prompt::Point>,
     topic_id: Option<String>,
     quote_id: Option<String>,
+    highlight_id: Option<String>,
     #[serde(default)]
     reaction: bool,
     question: String,

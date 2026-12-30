@@ -610,13 +610,12 @@ form.learn-form {
   overflow-wrap: anywhere;
 }
 
-.learn-feed > section .learn-question {
+.learn-feed > section :is(.learn-question, .learn-highlight[data-open]) {
   cursor: pointer;
 }
 
-.learn-feed > section .learn-question > p:first-child {
+.learn-feed > section .learn-post-head {
   padding-right: var(--touch);
-  color: var(--moss);
 }
 
 .learn-feed > section .learn-row > button.plain {
@@ -625,19 +624,53 @@ form.learn-form {
   right: 0;
 }
 
-.learn-feed > section .learn-question:first-child .learn-row > button.plain {
+.learn-feed > section .learn-question:first-child:not([data-daily]) .learn-row > button.plain {
   top: calc(-1 * var(--gap-3));
 }
 
-.learn-feed > section .learn-response {
-  max-height: calc(var(--text) * 1.75 * 9);
-  overflow: hidden;
+/* The feed shows the complete text. Only an answer that a reply quotes stays short. */
+.learn > section .learn-quote:not(.learn-quoted) {
+  display: block;
+  white-space: pre-wrap;
 }
 
-.learn-feed > section .learn-response .learn-markdown {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 9;
+.learn :is(.learn-highlight, .learn-question[data-highlight]) .learn-quote:not(.learn-quoted) {
+  border-color: var(--mark);
+}
+
+.learn-post-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Paige writes this message without a question, so it is a card and not a line of the list. */
+.learn-feed > section .learn-question[data-daily] {
+  margin-block: var(--gap-2);
+  padding: var(--gap-3) var(--gap-4) var(--gap-1);
+  border: var(--border) solid var(--moss-soft);
+  border-radius: 16px;
+  background: var(--moss-soft);
+}
+
+.learn-feed > section .learn-question[data-daily] + li {
+  border-top: 0;
+}
+
+[data-daily] .learn-post-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  color: var(--moss);
+  font-weight: 600;
+}
+
+[data-daily] .learn-post-head svg {
+  flex: none;
+  fill: currentColor;
+}
+
+:root[data-theme="eink"] .learn-feed > section .learn-question[data-daily] {
+  border-color: var(--ink);
 }
 
 .learn-feed > section .learn-response .learn-markdown p + p {
@@ -726,14 +759,51 @@ form.learn-form {
   color: var(--moss);
 }
 
+/* The last replies, as the comments below a post. A tap opens the conversation. */
 .learn-preview {
-  padding-left: var(--gap-3);
-  border-left: 2px solid var(--moss);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
+  display: grid;
+  gap: var(--gap-1);
+  min-width: 0;
+  margin-bottom: var(--gap-2);
+  padding: var(--gap-2) var(--gap-3);
+  border-radius: var(--radius);
+  background: var(--sunken);
   font-size: var(--text-small);
+}
+
+[data-daily] .learn-preview {
+  background: var(--panel);
+}
+
+:root[data-theme="eink"] .learn-preview {
+  border: 1px solid var(--ink);
+}
+
+.learn-preview > p {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.learn-preview strong,
+.learn-post-note strong {
+  color: var(--moss);
+  font-weight: 600;
+}
+
+.learn-preview :is(.learn-up, .learn-down) {
+  display: inline-block;
+  vertical-align: -4px;
+}
+
+.learn-preview > button {
+  justify-self: start;
+  min-height: var(--touch);
+  margin-block: calc(-1 * var(--gap-2));
+  padding: 0;
+  color: var(--moss);
 }
 
 .learn-day-detail .learn-list,

@@ -215,6 +215,8 @@ export interface Question {
   /** Replies point to the first record. A quote points to an answer in the same topic. */
   topicId?: string;
   quoteId?: string;
+  /** The highlight whose note went to the model with this question. */
+  highlightId?: string;
   /** True only for a tap on a reaction button. */
   reaction?: boolean;
   /** The message of a day has the ID `daily/` with the date. Its question is empty. */
@@ -556,6 +558,8 @@ export interface Commands {
       question: string;
       topicId?: string;
       quoteId?: string;
+      /** Also sends the note of this highlight. */
+      highlightId?: string;
       reaction?: boolean;
     };
     result: Question;

@@ -1,6 +1,6 @@
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
-import type { AiRoute, Commands, Events, Place, Question, ReadingPoint } from "../commands";
+import type { AiRoute, Commands, Events, Highlight, Place, Question, ReadingPoint } from "../commands";
 import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
@@ -11,8 +11,10 @@ import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
 const LONGEST_QUESTION = 2000;
+/** The feed shows this many replies below a post. */
+const VISIBLE_REPLIES = 2;
 
-/** A quote or a single line of the feed has no Markdown layout. */
+/** A quote or a reply below a post has no Markdown layout. */
 function previewText(answer: string) {
   return answer
     .replace(/(\*\*|__|`)/g, "")
@@ -89,11 +91,15 @@ export function Composer(props: {
   topicId?: string;
   quote?: Question;
   newTopic?: boolean;
+  /** Keeps the draft apart from the draft of the book in the reader. */
+  draftKey?: string;
+  /** The highlight of the conversation. Its note goes to the model too. */
+  highlight?: Highlight;
   onAsked: () => Promise<void>;
 }) {
   const text = useText(texts);
   const { bookId, place, answering } = props;
-  const draftKey = props.topicId ? `topic/${props.topicId}` : (bookId ?? "");
+  const draftKey = props.draftKey ?? (props.topicId ? `topic/${props.topicId}` : (bookId ?? ""));
   const [draft, setDraft] = useState(drafts.get(draftKey) ?? "");
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -142,6 +148,7 @@ export function Composer(props: {
         question,
         topicId: props.topicId,
         quoteId: props.quote?.id,
+        highlightId: props.highlight?.note ? props.highlight.id : undefined,
       });
       change("");
       await props.onAsked();
@@ -161,7 +168,8 @@ export function Composer(props: {
   };
 
   const wholeBook = !!bookId && !place;
-  const sent = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
+  const content = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
+  const sent = props.highlight?.note ? `${content}${text.sentNote}` : content;
   // A phone with its own source has the same menus as a computer.
   const own = route?.sources.computer || !!route?.sources.selected;
   // The menus already name the AI of this device.
@@ -335,8 +343,17 @@ function Queued() {
 
 interface TopicActions {
   replies: Map<string, Question[]>;
+  /** The highlight of the same text as a topic. */
+  highlights: Map<string, Highlight>;
   open?: (id: string) => void;
   quote?: (question: Question) => void;
+}
+
+/** The answers that arrive now, by the ID of the question. */
+export function useLive() {
+  const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
+  useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
+  return live;
 }
 
 /**
@@ -356,8 +373,7 @@ export function QuestionList(props: {
   /** The question that has its stop button at another place. */
   stopElsewhere?: string;
 }) {
-  const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
-  useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
+  const live = useLive();
   const text = useText(texts);
   // A topic keeps its first post above the replies, even if two devices have different clocks.
   const questions = props.topics ? props.questions : [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
@@ -381,7 +397,7 @@ export function QuestionList(props: {
   );
 }
 
-function QuestionItem(props: {
+export function QuestionItem(props: {
   question: Question;
   topics?: TopicActions;
   quoted?: Question;
@@ -394,6 +410,8 @@ function QuestionItem(props: {
   const { question, topics } = props;
   const daily = isDaily(question);
   const replies = topics?.replies.get(question.id);
+  const highlight = topics?.highlights.get(question.id);
+  const note = highlight?.note;
   const [actions, setActions] = useState(false);
   const open = topics?.open;
   const touch = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -415,6 +433,8 @@ function QuestionItem(props: {
     <li
       className="learn-question"
       data-status={status}
+      data-daily={daily || undefined}
+      data-highlight={!!highlight || undefined}
       id={topics?.quote ? `learn-${question.id}` : undefined}
       onClick={(event) => {
         if (!topics || (event.target as Element).closest("button") || window.getSelection()?.toString()) return;
@@ -440,7 +460,12 @@ function QuestionItem(props: {
           topics?.quote?.(question);
       }}
     >
-      {props.heading && <p className="small muted">{props.heading}</p>}
+      {props.heading && (
+        <p className="learn-post-head small muted">
+          {daily && <Mark name="learn" size={18} />}
+          {props.heading}
+        </p>
+      )}
       {question.place && !props.onGoTo ? (
         <blockquote className="learn-quote">{question.place.quote}</blockquote>
       ) : question.place ? (
@@ -453,11 +478,16 @@ function QuestionItem(props: {
       {props.quoted && (
         <button
           type="button"
-          className="learn-quote"
+          className="learn-quote learn-quoted"
           onClick={() => document.getElementById(`learn-${props.quoted?.id}`)?.scrollIntoView({ block: "center" })}
         >
           {previewText(props.quoted.answer)}
         </button>
+      )}
+      {note && (
+        <p className="learn-post-note">
+          <strong>{text.note}</strong> {note}
+        </p>
       )}
       {!daily && (
         <p className="learn-question-text">
@@ -552,7 +582,9 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
   const text = useText(texts);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const latest = replies?.[0];
+  // The oldest of the visible replies is first, as in the conversation.
+  const visible = replies?.slice(0, VISIBLE_REPLIES).reverse() ?? [];
+  const hidden = (replies?.length ?? 0) - visible.length;
   const reaction = replies?.find((reply) => reply.reaction);
   const react = async (question: string) => {
     if (busy) return;
@@ -570,15 +602,14 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
       setBusy(false);
     }
   };
-  const preview =
-    latest &&
-    {
-      done: previewText(latest.answer),
+  const answerOf = (reply: Question) =>
+    ({
+      done: previewText(reply.answer),
       queued: text.queued,
       answering: text.answering,
-      failed: errorText(text, latest.errorCode),
+      failed: errorText(text, reply.errorCode),
       stopped: text.stopped,
-    }[latest.status];
+    })[reply.status];
   return (
     <>
       <div className="learn-actions">
@@ -598,7 +629,7 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
           ))}
         <button type="button" className="plain learn-chat" onClick={() => open(root.id)}>
           <Mark name="chat" size={19} />
-          {latest ? text.resume : text.chat}
+          {visible.length ? text.resume : text.chat}
         </button>
       </div>
       {error && (
@@ -606,10 +637,25 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
           {errorText(text, error)}
         </p>
       )}
-      {preview && (
-        <p className="learn-preview" aria-live="polite">
-          {text.paige} · {preview}
-        </p>
+      {visible.length > 0 && (
+        <div className="learn-preview" aria-live="polite">
+          {hidden > 0 && (
+            <button type="button" className="plain" onClick={() => open(root.id)}>
+              {text.allReplies(visible.length + hidden)}
+            </button>
+          )}
+          {visible.map((reply) => (
+            <Fragment key={reply.id}>
+              <p>
+                <strong>{text.me}</strong>{" "}
+                {reply.reaction ? <ReactionIcon up={reply.question === "👍"} /> : previewText(reply.question)}
+              </p>
+              <p>
+                <strong>{text.paige}</strong> {answerOf(reply)}
+              </p>
+            </Fragment>
+          ))}
+        </div>
       )}
     </>
   );
