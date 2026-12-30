@@ -49,6 +49,9 @@ pub struct Question {
     pub topic_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote_id: Option<String>,
+    /// The highlight whose note goes to the model with this question. The reader asked from its conversation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight_id: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reaction: bool,
     /// Empty for a conversation that is not about one book.
@@ -290,6 +293,7 @@ pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
         question,
         topic_id,
         quote_id,
+        highlight_id,
         reaction,
     } = args;
     let question = prompt::check_question(&question)?.to_string();
@@ -327,6 +331,7 @@ pub(super) fn ask(app: &App, args: super::Ask) -> Result<Question> {
             id: format!("{created_at:x}{:016x}", random()),
             topic_id,
             quote_id,
+            highlight_id,
             reaction,
             book_id,
             place,
@@ -348,6 +353,7 @@ pub fn queue(app: &App, id: String, prompt: Prompt) -> Result<()> {
             id,
             topic_id: None,
             quote_id: None,
+            highlight_id: None,
             reaction: false,
             book_id: String::new(),
             place: None,
@@ -441,7 +447,8 @@ async fn answer_now(app: App, store: Arc<Store>, stored: Stored, run: u64) {
         } else if question.book_id.is_empty() {
             prompt::talk(&app, &question.id, &question.question).await?
         } else {
-            prompt::build(&app, &question.book_id, place, reading, &question.question).await?
+            let note = prompt::note(&app, question)?;
+            prompt::build(&app, &question.book_id, place, reading, &note, &question.question).await?
         };
         or_wait(respond(&app, &question.id, run, &prompt).await, prompt)
     };
