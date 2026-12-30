@@ -84,8 +84,10 @@ export function TranslationPanel(props: {
   const settings = useSettings();
   const [error, setError] = useState<string>();
   const by = useWorker(text.by, "translationWork");
-  const { status, done, total, hasText, computer = "" } = state;
-  useSeen(bookId, status);
+  const { done, total, hasText, computer = "" } = state;
+  useSeen(bookId, state.status);
+  // A finished translation that the user turned off and on again has the status `off`.
+  const status = state.status === "off" && total > 0 && done === total ? "done" : state.status;
   const messageOf = (code: string) => errors[code] ?? unknownError;
 
   const run = (action: Promise<null>) =>
@@ -113,17 +115,18 @@ export function TranslationPanel(props: {
       )}
       {(hasText || status !== "off") && (
         <div role="status">
-          <p>{line}</p>
+          {status !== "off" && <p>{line}</p>}
           {status === "failed" && <p className="error">{messageOf(state.errorCode ?? "")}</p>}
-          <progress max={total} value={done} aria-label={text.ready(done, total)} />
-          <p className="muted small">{text.ready(done, total)}</p>
+          {status !== "done" && (
+            <>
+              <progress max={total} value={done} aria-label={text.ready(done, total)} />
+              <p className="muted small">{text.ready(done, total)}</p>
+            </>
+          )}
         </div>
       )}
       {(status === "working" || status === "waiting") && (
-        <div className="small">
-          <p>{text.order}</p>
-          <p>{text.leave(computer)}</p>
-        </div>
+        <p className="small">{text.leave(computer)}</p>
       )}
       {status === "failed" && (
         <button type="button" onClick={start}>
@@ -148,10 +151,10 @@ export function TranslationPanel(props: {
           {messageOf(error)}
         </p>
       )}
-      {done < total && (
+      {done < total && status !== "working" && (
         <div className="muted small">
           <p>{by}</p>
-          <p>{text.sent}</p>
+          {status === "off" && <p>{text.sent}</p>}
         </div>
       )}
       {hasText && (

@@ -1,3 +1,5 @@
+use std::sync::MutexGuard;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -49,6 +51,11 @@ impl State {
     pub fn stop_all(&self) {
         self.running.stop_all();
         self.voice.cancel(None);
+    }
+
+    /// Other modules hold this while they change or delete `qa` records. See `Running::change`.
+    pub fn change_questions(&self) -> MutexGuard<'_, ()> {
+        self.running.change()
     }
 }
 

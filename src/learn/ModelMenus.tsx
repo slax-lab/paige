@@ -89,23 +89,21 @@ function ModelMenus(props: {
 
   const isPhone = !sources.computer;
   const slot = selected && slotOf(selected);
-  const itemsOf = (from: Sources | AiOffer, isRemote: boolean, noteOf: (note: string) => string) => {
+  const itemsOf = (from: Sources | AiOffer, isRemote: boolean, noteOf: (model?: string) => string | undefined) => {
     const isOn = (source: AiSource) => remote === isRemote && slot === slotOf(source);
     const programs = (["claude", "codex", "agy"] as const).filter((type) => from[type] || isOn({ type }));
     const apis = from.recent.filter(isApi);
     // The order must not change with each choice.
     apis.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
     return [
-      ...programs.map((type): [AiSource, string] => [
-        from.recent.find((source) => source.type === type) ?? { type },
-        text.subscription,
-      ]),
-      ...apis.map((source): [AiSource, string] => [source, `API · ${source.model}`]),
+      ...programs.map((type): AiSource => from.recent.find((source) => source.type === type) ?? { type }),
+      ...apis,
     ].map(
-      ([source, note]): MenuItem => ({
+      (source): MenuItem => ({
         key: `${isRemote ? "computer" : "own"} ${slotOf(source)}`,
         label: nameOf(source),
-        note: noteOf(note),
+        // The menu has no list of models for an API, so this is the only place with the full name.
+        note: noteOf(isApi(source) ? source.model : undefined),
         checked: isOn(source),
         onSelect: () => {
           // The API of a phone can answer only because no computer is online. A choice of it stays, also after that.
@@ -115,9 +113,9 @@ function ModelMenus(props: {
       }),
     );
   };
-  const ownAis = itemsOf(sources, false, (note) => note);
+  const ownAis = itemsOf(sources, false, (model) => model);
   // Next to the services of the phone, the user must see which AIs need the computer.
-  const remoteAis = offer ? itemsOf(offer, true, ownAis.length ? text.onComputer : (note) => note) : [];
+  const remoteAis = offer ? itemsOf(offer, true, ownAis.length ? text.onComputer : (model) => model) : [];
   if (!ownAis.length && !remoteAis.length) return null;
 
   const setModel = (id: string, next?: AiModel) =>

@@ -137,12 +137,12 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
     void save(sources.recent.find((source) => source.type === next) ?? { type: next });
   };
 
-  const option = (value: Type, label: string, note: string, available = true, fields?: ReactNode) => (
+  const option = (value: Type, label: string, note: string | undefined, available = true, fields?: ReactNode) => (
     <div className="learn-source">
       <label className="row">
         <span className="row-text">
           {label}
-          <span className="small muted">{note}</span>
+          {note && <span className="small muted">{note}</span>}
         </span>
         <input
           type="radio"
@@ -179,9 +179,9 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
         <h2 className="rows-title">{text.aiChoose}</h2>
         {computer ? (
           <div className="rows">
-            {option("claude", text.claude, sources.claude ? text.installed : text.missingClaude, sources.claude)}
-            {option("codex", text.codex, sources.codex ? text.installed : text.missingCodex, sources.codex)}
-            {option("agy", text.agy, sources.agy ? text.installed : text.missingAgy, sources.agy)}
+            {option("claude", text.claude, sources.claude ? undefined : text.missingClaude, sources.claude)}
+            {option("codex", text.codex, sources.codex ? undefined : text.missingCodex, sources.codex)}
+            {option("agy", text.agy, sources.agy ? undefined : text.missingAgy, sources.agy)}
             {option("api", text.api, text.apiNote, true, fields)}
             {option("none", text.aiNone, text.aiNoneNote)}
           </div>

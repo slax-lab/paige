@@ -463,8 +463,12 @@ impl App {
 
     /// Merges records from another device and tells the interface.
     pub fn merge(&self, records: Vec<Record>) -> Result<Vec<Record>> {
-        let changed = self.store()?.merge(records)?;
-        ai::after_merge(self, &changed)?;
+        let changed = {
+            let _change = self.ai().change_questions();
+            let changed = self.store()?.merge(records)?;
+            ai::after_merge(self, &changed)?;
+            changed
+        };
         let mut kinds: Vec<&str> = changed.iter().map(|record| record.kind.as_str()).collect();
         kinds.sort_unstable();
         kinds.dedup();

@@ -156,7 +156,7 @@ esac
   expect(api.prompts).toHaveLength(1);
 
   await model.click();
-  await expect(page.getByRole("menuitemradio")).toHaveText(["127.0.0.1API · deepseek-flash", "Claude电脑 · 订阅"]);
+  await expect(page.getByRole("menuitemradio")).toHaveText(["127.0.0.1deepseek-flash", "Claude电脑"]);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-switch-${test.info().project.name}.png` });
   await page.getByRole("menuitemradio", { name: /^Claude/ }).click();
   await expect(model).toHaveText("Haiku 5.5");

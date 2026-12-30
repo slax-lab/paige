@@ -302,12 +302,21 @@ test("a choice that is not saved goes back and tells the problem", async () => {
   await menu("模型 Opus 5.5");
 });
 
+test("the menu names each AI without the way of payment", async () => {
+  replies["ai.models"] = models;
+  replies["ai.sources"] = computer;
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.click(await menu("模型 Opus 5.5"));
+  screen.getByRole("menuitemradio", { name: "Claude" });
+  screen.getByRole("menuitemradio", { name: "ChatGPT" });
+});
+
 test("the menu keeps an API that the user used before", async () => {
   const api = { type: "openai", baseUrl: "http://localhost:1234/v1", model: "small" };
   replies["ai.models"] = models;
   replies["ai.sources"] = { ...computer, recent: [api, claude] };
   render(<AskPanel bookId="b" onGoTo={() => {}} />);
-  await pick("模型 Opus 5.5", /^localhost.*API · small/);
+  await pick("模型 Opus 5.5", /^localhost ?small$/);
   await menu("模型 small");
   expect(selections()).toEqual([api]);
 });
@@ -379,7 +388,7 @@ test("a phone with its own key changes to a subscription of the computer, and ba
   await waitFor(() => expect(calls.some(([name]) => name === "ai.remote")).toBe(true));
   fireEvent.click(await menu("模型 deepseek-flash"));
   await waitFor(() =>
-    expect(labels()).toEqual(["DeepSeekAPI · deepseek-flash", "Claude电脑 · 订阅", "ChatGPT电脑 · 订阅"]),
+    expect(labels()).toEqual(["DeepSeekdeepseek-flash", "Claude电脑", "ChatGPT电脑"]),
   );
   calls.length = 0;
   // The core changes the route with the choice.

@@ -18,7 +18,6 @@ const zh = {
   appearance: "外观",
   themes: { system: "跟随系统", light: "浅色", dark: "深色", eink: "墨水屏" },
   themeNote: { eink: "只用黑白，没有动画" },
-  sepiaNote: "米黄只用于书页。读书时，在“排版”里选择。",
   catalogsNote: "在“找书”里搜索和下载这些书库的书。书库会出现在你的其他设备上，密码不会。",
   noCatalogs: "还没有添加书库。",
   addCatalog: "添加书库",
@@ -92,7 +91,6 @@ const en: typeof zh = {
   appearance: "Appearance",
   themes: { system: "System", light: "Light", dark: "Dark", eink: "E-ink" },
   themeNote: { eink: "Only black and white, no motion" },
-  sepiaNote: "Sepia is only for the pages of a book. Choose it in “Text settings” while you read.",
   catalogsNote:
     "Search and download from these catalogs in “Find books”. The catalogs appear on your other devices. The passwords do not.",
   noCatalogs: "You have no catalogs yet.",
