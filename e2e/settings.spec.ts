@@ -123,8 +123,7 @@ test("the settings say that the computer has no AI and that the devices did not 
   await page.goto(url);
   await openSettings(page, "AI");
   const content = page.locator(".settings-page");
-  await expect(content.locator(".row-value")).toHaveText("书房电脑");
-  await expect(content).toContainText("还没有选择 AI");
+  await expect(content).toContainText("你的电脑“书房电脑”在线，但还没有选择 AI");
   await page.getByRole("navigation").getByRole("button", { name: "设置" }).click();
   await expect(settingsRow(page, "设备与同步")).toContainText("没有读取成功");
 });

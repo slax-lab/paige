@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::source::{AiSource, Choice, delete_key, select, select_offered, sources};
+use super::source::{AiSource, Choice, SELECTED, delete_key, select, select_offered, selected, sources};
 use super::{Prompt, answer_in_background, answer_locally, search_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
@@ -1038,4 +1038,38 @@ async fn a_phone_answers_with_its_own_key_but_runs_no_program() {
     // The work on a whole book still needs a computer.
     let route = app.call("ai.route", json!({ "wholeBook": true })).await.unwrap();
     assert_eq!(route, json!({ "via": "none" }));
+}
+
+#[tokio::test]
+async fn a_phone_uses_a_saved_api_until_the_user_stops_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::new(Config {
+        data: directory.path().into(),
+        device_name: "Test phone".into(),
+        computer: false,
+        key_store: false,
+    })
+    .unwrap();
+    open_for_test(&app).unwrap();
+    let api = |host: &str| AiSource::Openai {
+        base_url: format!("https://{host}/v1"),
+        model: "m".into(),
+    };
+    for host in ["a.example", "b.example"] {
+        select(&app, Some(api(host)), Some("key".into())).await.unwrap();
+    }
+    // An older app saved "my computer" as no choice.
+    app.store().unwrap().set_local(SELECTED, &None::<AiSource>).unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(api("b.example")));
+
+    // Without the key, the other saved service follows, and the interface hears about it.
+    let mut events = app.subscribe();
+    delete_key(&app, "ai.openai.https://b.example").await.unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(api("a.example")));
+    assert_eq!(events.try_recv().unwrap().name, "ai.selected");
+
+    select(&app, None, None).await.unwrap();
+    assert_eq!(selected(&app).unwrap(), None);
+    // The key stays until the user deletes it.
+    assert_eq!(sources_of(&app).await["keys"].as_array().unwrap().len(), 1);
 }
