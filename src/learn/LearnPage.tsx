@@ -183,6 +183,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                 {root ? (
                   <QuestionList
                     questions={discussion}
+                    live={live}
                     topics={{
                       replies,
                       highlights,

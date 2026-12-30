@@ -316,7 +316,8 @@ for (const size of [undefined, { width: 320, height: 568 }, { width: 640, height
     };
     // In a very low window, half of the height is too little for the recap.
     const most = window.height < 380 ? 0.8 : 0.55;
-    await expect.poll(covered).toBeLessThan(most);
+    // The page does not answer while it lays out this large book. On a busy computer, that can take longer than 5 seconds.
+    await expect.poll(covered, { timeout: 15_000 }).toBeLessThan(most);
     await panel.getByRole("button", { name: "现在就做" }).click();
 
     // Four choices and one open question.

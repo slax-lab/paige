@@ -91,6 +91,18 @@ test("the user sees that the app looks in the books, and in which ones", async (
   await screen.findByText("查阅了《甲》《乙》");
 });
 
+test("the panel keeps a step of the answer that comes before the list of questions", async () => {
+  questions = [{ id: "q3", bookId: "b", question: "在哪里？", answer: "", status: "answering", createdAt: 1 }];
+  let open = () => {};
+  gates["ai.questions"] = new Promise((resolve) => (open = resolve));
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await listening();
+  // The core sends this event only once, and the model can then think for a long time.
+  send("ai.answer", { id: "q3", text: "", status: "answering", lookingUp: true });
+  open();
+  await screen.findByText("正在翻书……");
+});
+
 test("Enter sends the question, but not during the composition of a word", async () => {
   const here = { unit: "u", start: 7, progress: 0.3 };
   render(<AskPanel bookId="ime" place={place} here={here} onGoTo={() => {}} />);

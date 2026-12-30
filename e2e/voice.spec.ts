@@ -507,9 +507,14 @@ test("the model, the level, the microphone and the send button share one line", 
     process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}-${test.info().project.name}-${name}.png` });
 
   const check = async (parts: (typeof card)[]) => {
-    const field = (await card.getByLabel("想问什么").boundingBox())!;
-    const frame = (await card.boundingBox())!;
-    const boxes = await Promise.all(parts.map(async (part) => (await part.boundingBox())!));
+    // The line below the box is hidden during a change of the model, and then the box moves.
+    await expect(page.getByText("问题由你的电脑“书房”回答")).toBeVisible();
+    // All boxes come from one moment.
+    const others = await Promise.all(parts.map(async (part) => (await part.elementHandle())!));
+    const [frame, field, ...boxes] = await card.evaluate((element, others) => {
+      const all = [element, element.querySelector("textarea")!, ...others];
+      return all.map((one) => (one as Element).getBoundingClientRect().toJSON() as DOMRect);
+    }, others);
     const middle = boxes[0].y + boxes[0].height / 2;
     let right = frame.x;
     for (const box of boxes) {

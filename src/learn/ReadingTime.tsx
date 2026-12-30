@@ -5,7 +5,7 @@ import { Dialog } from "../ui/Dialog";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
-import { isDaily, QuestionList } from "./Ask";
+import { isDaily, QuestionList, useLive } from "./Ask";
 import { dayOf } from "./daily";
 import { byDay, isNoted } from "./dayLog";
 import { Loaded } from "./parts";
@@ -91,6 +91,7 @@ function Calendar(props: Records & { today: string; onClose: () => void }) {
   const year = days.reduce((sum, { date, seconds }) => (date >= first && date <= today ? sum + seconds : sum), 0);
   const day = byDate.get(selected);
   const record = records.get(selected);
+  const live = useLive();
 
   // The newest week is at the right end, and the arrows can select a day that is not visible.
   // This is no layout effect, because the dialog opens in an effect of its own. Before that, nothing can scroll.
@@ -229,6 +230,7 @@ function Calendar(props: Records & { today: string; onClose: () => void }) {
             <h3>{text.dayTalk}</h3>
             <QuestionList
               questions={record.questions}
+              live={live}
               // The message of a day can have a time on another day.
               heading={(question) =>
                 isDaily(question)

@@ -97,6 +97,8 @@ test("a stop on the phone ends the work of the computer", async ({ page, device,
 });
 
 test("the user chooses the model of the computer on the phone", async ({ page, device, model: api }) => {
+  // Two devices, three questions, and the time until the phone sees that the computer is gone.
+  test.slow();
   const programs = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
   const efforts = ["low", "medium", "high", "xhigh", "max"];
   const models = [

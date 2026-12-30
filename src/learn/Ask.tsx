@@ -56,6 +56,7 @@ export function AskPanel(props: {
   const { bookId } = props;
   const history = useRef<HTMLElement>(null);
   const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
+  const live = useLive();
   const answering = findAnswering(questions.data);
   return (
     <div className="learn-ask">
@@ -75,6 +76,7 @@ export function AskPanel(props: {
             {(data) => (
               <QuestionList
                 questions={data}
+                live={live}
                 stopElsewhere={answering?.id}
                 onGoTo={(question) => question.place && props.onGoTo(question.place)}
               />
@@ -333,19 +335,20 @@ interface TopicActions {
   quote?: (question: Question) => void;
 }
 
-/** The answers that arrive now, by the ID of the question. */
+/**
+ * The answers that arrive now, by the ID of the question. The core sends each step only once, so use this in the
+ * component that loads the questions: an answer can start before the list is there.
+ */
 export function useLive() {
   const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
   useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
   return live;
 }
 
-/**
- * Shows questions, the newest first. Answers grow while they arrive.
- * Render it without questions too: the first piece of an answer can arrive before the question is in the list.
- */
+/** Shows questions, the newest first. Answers grow while they arrive. */
 export function QuestionList(props: {
   questions: Question[];
+  live: ReturnType<typeof useLive>;
   topics?: TopicActions;
   /** The text without questions. */
   empty?: string;
@@ -357,7 +360,6 @@ export function QuestionList(props: {
   /** The question that has its stop button at another place. */
   stopElsewhere?: string;
 }) {
-  const live = useLive();
   const text = useText(texts);
   // A topic keeps its first post above the replies, even if two devices have different clocks.
   const questions = props.topics ? props.questions : [...props.questions].sort((a, b) => b.createdAt - a.createdAt);
@@ -371,7 +373,7 @@ export function QuestionList(props: {
           question={question}
           topics={props.topics}
           quoted={question.quoteId ? quotes?.get(question.quoteId) : undefined}
-          live={live[question.id]}
+          live={props.live[question.id]}
           heading={props.heading?.(question)}
           stopElsewhere={props.stopElsewhere === question.id}
           onGoTo={props.canGoTo?.(question) === false ? undefined : () => props.onGoTo(question)}
