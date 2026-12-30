@@ -429,3 +429,43 @@ test("the menu has a new model that an old claude does not know", async ({ page,
   await expect(page.getByRole("button", { name: /^思考强度/ })).toHaveText(/Medium/);
   server.close();
 });
+
+test("the AIs stay visible in the menu of the models, also with many models", async ({ page, device }) => {
+  const list = (names: string[]) =>
+    names.map((name, index) => ({ id: name, name, isDefault: !index, efforts: ["low", "high"], effort: "high" }));
+  const codex = list(["Red 1", "Green 1", "Blue 1", "Gold 1"]);
+  const agy = list(["Neon", "Carbon", "Helium", "Hydrogen", "Argon", "Krypton", "Xenon", "Radon"]);
+  let selected = "codex";
+  await page.route("**/core/call/ai.models", (route) => route.fulfill({ json: { claude: [], codex, agy } }));
+  await page.route("**/core/call/ai.sources", (route) =>
+    route.fulfill({ json: { computer: true, claude: true, codex: true, agy: true, selected: { type: selected }, recent: [] } }),
+  );
+  const here = await device({ testLibrary: true, packs });
+  await page.setViewportSize({ width: 360, height: 784 });
+
+  const places: number[] = [];
+  for (selected of ["codex", "agy"]) {
+    await page.goto(here.url);
+    await page.getByRole("button", { name: "学习" }).click();
+    await page.getByRole("button", { name: /^模型/ }).click();
+    const menu = page.getByRole("menu", { name: "模型" });
+    for (const name of ["Claude", "ChatGPT", "Antigravity"]) {
+      await expect(menu.getByRole("menuitemradio", { name, exact: true })).toBeInViewport({ ratio: 1 });
+    }
+    places.push((await menu.getByRole("menuitemradio", { name: "Claude", exact: true }).boundingBox())!.y);
+  }
+  // Another AI has another number of models, but the AIs keep their place.
+  expect(Math.abs(places[0]! - places[1]!)).toBeLessThan(1);
+
+  const last = page.getByRole("menuitemradio", { name: "Radon" });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+
+  // A low window has no space for two parts, so the whole list scrolls.
+  await page.setViewportSize({ width: 640, height: 360 });
+  for (const name of ["Radon", "Antigravity"]) {
+    const item = page.getByRole("menuitemradio", { name, exact: true });
+    await item.scrollIntoViewIfNeeded();
+    await expect(item).toBeInViewport({ ratio: 1 });
+  }
+});
