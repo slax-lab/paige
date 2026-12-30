@@ -254,7 +254,7 @@ pub fn start(app: &App) {
 
 /// Connects to the devices from the last time. Without any, there is no network and no question for the key store.
 /// A command that needs the devices also calls this, because it can come before the work of `start` is done.
-async fn resume(app: &App) -> Result<()> {
+pub(crate) async fn resume(app: &App) -> Result<()> {
     if current(app).is_some() {
         return Ok(());
     }

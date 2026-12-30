@@ -80,6 +80,9 @@ pub enum Reply {
         /// The clock of the other device in milliseconds.
         #[serde(default)]
         time: Option<u64>,
+        /// `true` if this computer supports `Request::Offer` and `Request::Select`.
+        #[serde(default)]
+        offers: bool,
     },
     Offer {
         offer: Offer,

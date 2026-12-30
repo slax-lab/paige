@@ -844,6 +844,7 @@ async fn the_api_answers_when_the_computer_goes_away_before_its_answer() {
                     Request::Status => Reply::Status {
                         answers: true,
                         time: None,
+                        offers: false,
                     },
                     _ => Reply::Done { name: String::new() },
                 };
@@ -1095,6 +1096,7 @@ async fn a_computer_with_a_wrong_clock_does_not_start_an_endless_loop() {
                 Request::Status => Reply::Status {
                     answers: true,
                     time: None,
+                    offers: false,
                 },
                 _ => Reply::Done { name: String::new() },
             };
@@ -1140,6 +1142,7 @@ fn answer_late(connection: &Connection, delay: Duration) {
                     Request::Status => Reply::Status {
                         answers: false,
                         time: None,
+                        offers: false,
                     },
                     _ => Reply::Done { name: String::new() },
                 };
@@ -1266,9 +1269,66 @@ async fn page_turns_on_electronic_paper_do_not_open_the_network() {
 #[tokio::test]
 async fn a_question_on_electronic_paper_opens_the_network() {
     let world = World::new();
-    let (_a, b) = pair(&world).await;
+    let (a, b) = pair(&world).await;
+    a.app.use_stand_ins(crate::StandIns {
+        programs: Some(std::path::PathBuf::from("/nothing")),
+        ..(*a.app.stand_ins()).clone()
+    });
     rest_on_paper(&b).await;
     assert_eq!(computer_online(&b.app).await, Computer::NoSource("a".into()));
+
+    rest_on_paper(&b).await;
+    let offer = b.call("ai.remote", json!({})).await.unwrap();
+    assert_eq!(
+        offer,
+        json!({
+            "claude": false, "codex": false, "agy": false, "recent": [],
+            "models": { "claude": [], "codex": [], "agy": [] },
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_phone_prefers_a_computer_that_offers_models() {
+    let world = World::new();
+    let (old_computer, phone) = pair(&world).await;
+    let new_computer = world.device("new", true);
+    new_computer.app.use_stand_ins(crate::StandIns {
+        programs: Some(std::path::PathBuf::from("/nothing")),
+        ..(*new_computer.app.stand_ins()).clone()
+    });
+    let api = json!({ "type": "openai", "baseUrl": "http://127.0.0.1:9/v1", "model": "m" });
+    new_computer
+        .call("ai.select", json!({ "source": api, "key": "secret" }))
+        .await
+        .unwrap();
+    world.join(&new_computer, &phone).await;
+    until("the new computer connects", || connected(&phone, &new_computer)).await;
+
+    // Replace the first computer with a fake older app that answers Status without `offers` and rejects Offer.
+    let old_id = old_computer.id();
+    let fake = Fake::new(&world, &old_computer).await;
+    let connection = fake.connect(&phone).await;
+    tokio::spawn(async move {
+        while let Ok((mut send, mut receive)) = connection.accept_bi().await {
+            tokio::spawn(async move {
+                let body = match read(&mut receive).await {
+                    Ok(Request::Status) => json!({ "type": "status", "answers": true }),
+                    Ok(Request::Offer) => json!({ "type": "failed", "code": "badMessage" }),
+                    _ => json!({ "type": "done", "name": "" }),
+                };
+                raw(&mut send, json!({ "version": protocol::VERSION, "body": body })).await;
+            });
+        }
+    });
+    until("the old computer connects", || {
+        engine(&phone.app).is_some_and(|engine| engine.is_connected(&old_id))
+    })
+    .await;
+
+    assert_eq!(computer_online(&phone.app).await, Computer::Answers("new".into()));
+    let offer = phone.call("ai.remote", json!({})).await.unwrap();
+    assert_eq!(offer["selected"], api);
 }
 
 #[tokio::test]

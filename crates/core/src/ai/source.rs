@@ -313,13 +313,19 @@ pub async fn offer(app: &App) -> Result<Offer> {
     if !app.config().computer {
         return Err(Error::new("notComputer", "only a computer answers other devices"));
     }
+    let (claude, codex, agy, models) = tokio::join!(
+        program::find(app, "claude"),
+        program::find(app, "codex"),
+        program::find(app, "agy"),
+        models::models(app),
+    );
     Ok(Offer {
-        claude: program::find(app, "claude").await.is_some(),
-        codex: program::find(app, "codex").await.is_some(),
-        agy: program::find(app, "agy").await.is_some(),
+        claude: claude.is_some(),
+        codex: codex.is_some(),
+        agy: agy.is_some(),
         selected: selected(app)?,
         recent: recent(app)?,
-        models: models::models(app).await,
+        models,
     })
 }
 
