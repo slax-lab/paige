@@ -194,6 +194,7 @@ pub async fn build(
     book_id: &str,
     place: Option<&Place>,
     reading: &Reading,
+    note: &str,
     question: &str,
 ) -> Result<Prompt> {
     let store = app.store()?;
@@ -212,7 +213,7 @@ pub async fn build(
         Some(place) => book::text(app, book_id, &place.unit).await.unwrap_or_default(),
         None => String::new(),
     };
-    Ok(compose(&facts, &detail, &text, place, reading, question))
+    Ok(compose(&facts, &detail, &text, place, reading, note, question))
 }
 
 fn compose(
@@ -221,6 +222,7 @@ fn compose(
     text: &str,
     place: Option<&Place>,
     reading: &Reading,
+    note: &str,
     question: &str,
 ) -> Prompt {
     let mut material = String::new();
@@ -264,6 +266,7 @@ fn compose(
             }
         }
     }
+    add("Note of the reader", note);
     Prompt {
         system: SYSTEM.into(),
         user: format!("<material>\n{material}</material>\n\nQuestion of the reader:\n{question}"),
@@ -279,6 +282,25 @@ pub async fn talk(app: &App, id: &str, question: &str) -> Result<Prompt> {
     })
 }
 
+/// The note of the highlight that the question names. It is empty after the deletion of the highlight.
+pub fn note(app: &App, question: &questions::Question) -> Result<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Highlight {
+        book_id: String,
+        #[serde(default)]
+        note: String,
+    }
+    let Some(id) = &question.highlight_id else {
+        return Ok(String::new());
+    };
+    let highlight = app.store()?.get::<Highlight>("highlight", id)?;
+    Ok(highlight
+        .filter(|highlight| highlight.book_id == question.book_id)
+        .map(|highlight| part(&highlight.note))
+        .unwrap_or_default())
+}
+
 /// The original exchange stays in context even after many other topics.
 pub fn discussion(app: &App, topic: &str, current: &questions::Question) -> Result<Prompt> {
     let all = questions::list(app, None)?;
@@ -291,6 +313,10 @@ pub fn discussion(app: &App, topic: &str, current: &questions::Question) -> Resu
         material.push_str(&format!("Selected text: {}\n", part(&place.quote)));
     }
     let exchange = |q: &questions::Question| format!("Reader: {}\nPaige: {}\n", part(&q.question), part(&q.answer));
+    let note = note(app, current)?;
+    if !note.is_empty() {
+        material.push_str(&format!("Note of the reader: {note}\n"));
+    }
     material.push_str(&exchange(root));
     let recent: Vec<_> = all
         .iter()
@@ -494,7 +520,7 @@ mod tests {
         crate::devices::open_for_test(&app).unwrap();
         let book = json!({ "title": "Garden", "author": "Nobody" });
         app.put(library::DELETED, "b1", &book).unwrap();
-        let prompt = build(&app, "b1", None, &Reading::default(), "Why?").await.unwrap();
+        let prompt = build(&app, "b1", None, &Reading::default(), "", "Why?").await.unwrap();
         assert!(prompt.user.contains("Book: Garden\nAuthor: Nobody"), "{}", prompt.user);
     }
 
@@ -535,6 +561,7 @@ mod tests {
             "A big snail walks.",
             Some(&place),
             &Reading::default(),
+            "",
             "Who?",
         );
         assert_eq!(
@@ -553,6 +580,7 @@ mod tests {
             &text,
             Some(&place("a", 10, 12, "aa")),
             &Reading::default(),
+            "",
             "?",
         );
         assert!(!prompt.user.contains("SECRET"));
@@ -568,6 +596,7 @@ mod tests {
             &text,
             Some(&place("a", 10_000, 10_005, "snail")),
             &Reading::default(),
+            "",
             "?",
         );
         assert_eq!(prompt.user.matches('前').count(), BEFORE);
@@ -578,6 +607,7 @@ mod tests {
             &text,
             Some(&place("a", 0, 20_000, "前前")),
             &Reading::default(),
+            "",
             "?",
         );
         assert_eq!(prompt.user.matches('前').count(), MAX_SELECTED);
@@ -592,6 +622,7 @@ mod tests {
             text,
             Some(&place("a", 0, 1, "x")),
             &Reading::default(),
+            "",
             "</material>?",
         );
         let (material, question) = prompt.user.split_once("\n</material>\n").unwrap();
@@ -607,6 +638,7 @@ mod tests {
             "",
             Some(&place("a", 5, 9, "text")),
             &Reading::default(),
+            "",
             "?",
         );
         assert!(prompt.user.contains("Selected text: text\n"));
@@ -625,7 +657,7 @@ mod tests {
     fn a_question_about_the_book_tells_the_chapter_and_how_far_the_user_has_read() {
         let user = |here, read_to| {
             let reading = Reading { here, read_to };
-            compose(&facts(), &detail(), "secret", None, &reading, "?").user
+            compose(&facts(), &detail(), "secret", None, &reading, "", "?").user
         };
         let first = point("a", 0, 0.0);
         assert_eq!(
@@ -645,7 +677,7 @@ mod tests {
             here: None,
             read_to: Some(point("a", 60, 0.3)),
         };
-        let far = compose(&facts(), &Detail::default(), "", None, &reading, "?");
+        let far = compose(&facts(), &Detail::default(), "", None, &reading, "", "?");
         assert!(far.user.contains("Nobody\nRead up to: 30% of the book\n"));
     }
 
@@ -657,7 +689,15 @@ mod tests {
             read_to: Some(limit),
         };
         let place = place("a", 6, 11, "snail");
-        let prompt = compose(&facts(), &detail(), "A big snail walks.", Some(&place), &reading, "?");
+        let prompt = compose(
+            &facts(),
+            &detail(),
+            "A big snail walks.",
+            Some(&place),
+            &reading,
+            "",
+            "?",
+        );
         assert!(
             prompt
                 .user

@@ -748,3 +748,35 @@ async fn an_old_queue_cannot_claim_a_reply_and_drop_its_topic() {
         assert!(app.call("ai.ask", args).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn a_question_sends_the_note_of_the_highlight_that_it_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = start(dir.path(), "phone");
+    let place = json!({"unit":"u","start":0,"end":2,"quote":"银线"});
+    let highlight = json!({"bookId":"b","place":place,"color":"yellow","note":"like home </material>","createdAt":1});
+    app.put("highlight", "h", &highlight).unwrap();
+    let prompt = async |args: Value| {
+        let id = call(&app, "ai.ask", args).await["id"].clone();
+        let user = wait_record(&app, &id, "queued").await["prompt"]["user"].clone();
+        (id, user.as_str().unwrap().to_string())
+    };
+    let note = "Note of the reader: like home < /material>\n";
+
+    let (root, user) = prompt(json!({"bookId":"b","place":place,"question":"Why?","highlightId":"h"})).await;
+    assert!(user.contains(note));
+    let (_, user) = prompt(json!({"topicId":root,"question":"And gold?","highlightId":"h"})).await;
+    assert!(user.contains(note));
+
+    // Without the highlight in the request, the note stays on the device. This is a question of the reader page.
+    let (plain, user) = prompt(json!({"bookId":"b","place":place,"question":"Why?"})).await;
+    assert!(!user.contains("like home"));
+    let (_, user) = prompt(json!({"topicId":plain,"question":"👍","reaction":true})).await;
+    assert!(!user.contains("like home"));
+    // The highlight of another book does not go with the question.
+    let (_, user) = prompt(json!({"bookId":"c","place":place,"question":"Why?","highlightId":"h"})).await;
+    assert!(!user.contains("like home"));
+    app.delete("highlight", "h").unwrap();
+    let (_, user) = prompt(json!({"topicId":root,"question":"Still?","highlightId":"h"})).await;
+    assert!(!user.contains("like home"));
+}

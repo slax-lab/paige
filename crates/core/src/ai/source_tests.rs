@@ -89,7 +89,7 @@ async fn a_computer_without_a_source_says_so() {
     assert_eq!(
         found,
         json!({ "computer": true, "claude": false, "codex": false, "agy": false, "selected": { "type": "agy" },
-            "recent": [{ "type": "claude" }, { "type": "codex" }, { "type": "agy" }], "keys": [] })
+            "phoneFirst": false, "recent": [{ "type": "claude" }, { "type": "codex" }, { "type": "agy" }], "keys": [] })
     );
 }
 
@@ -1176,6 +1176,32 @@ async fn a_phone_uses_a_saved_api_until_the_user_stops_it() {
     // The end of the shared record has its own event.
     let mut names = std::iter::from_fn(|| events.try_recv().ok().map(|event| event.name));
     assert!(names.any(|name| name == "ai.selected"));
+
+    // The user chose the service that is gone, not this one.
+    let first = async || sources_of(&app).await["phoneFirst"] == true;
+    let choose = json!({ "source": api("a.example"), "phoneFirst": true });
+    app.call("ai.select", choose.clone()).await.unwrap();
+    assert!(first().await);
+    select(&app, Some(api("b.example")), Some("key".into()), false)
+        .await
+        .unwrap();
+    assert!(first().await, "the settings do not change who answers first");
+    delete_key(&app, "ai.openai.https://b.example").await.unwrap();
+    assert!(!first().await);
+
+    app.call("ai.select", choose).await.unwrap();
+    app.call("ai.computerFirst", json!({})).await.unwrap();
+    assert!(!first().await);
+    assert_eq!(selected(&app).unwrap(), Some(api("a.example")));
+
+    // Another device deletes the shared key. The other saved service follows, but the user did not choose that one.
+    let shared = json!({ "source": api("b.example"), "key": "key", "phoneFirst": true });
+    app.call("ai.select", shared).await.unwrap();
+    assert!(first().await);
+    app.delete("aiService", "ai.openai.https://b.example").unwrap();
+    super::shared::apply(&app).await.unwrap();
+    assert_eq!(selected(&app).unwrap(), Some(api("a.example")));
+    assert!(!first().await);
 
     select(&app, None, None, false).await.unwrap();
     assert_eq!(selected(&app).unwrap(), None);

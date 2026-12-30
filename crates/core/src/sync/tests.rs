@@ -791,6 +791,23 @@ async fn a_phone_with_an_api_asks_the_computer_first() {
         (&json!("done"), &json!("a · 127.0.0.1"))
     );
 
+    // The user puts the API first, but a computer still does the work on a whole book.
+    let own = b.call("ai.sources", json!({})).await.unwrap()["selected"].clone();
+    b.call("ai.select", json!({ "source": own, "phoneFirst": true }))
+        .await
+        .unwrap();
+    assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "local");
+    let whole = b.call("ai.route", json!({ "wholeBook": true })).await.unwrap();
+    assert_eq!(whole["via"], "computer");
+    rest.notify_one();
+    assert_eq!(ask_here(&b).await["answeredBy"], "127.0.0.1");
+    b.call("ai.computerFirst", json!({})).await.unwrap();
+    assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "computer");
+    let on_computer = a.call("ai.computerFirst", json!({})).await.unwrap_err();
+    assert_eq!(on_computer.code, "badRequest");
+    let choice = json!({ "source": { "type": "claude" }, "phoneFirst": true });
+    assert_eq!(a.call("ai.select", choice).await.unwrap_err().code, "badRequest");
+
     a.app.close().await;
     assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "local");
     rest.notify_one();
