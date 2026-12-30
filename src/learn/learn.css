@@ -30,6 +30,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  /* Old WebViews do not know the unit `lh`. */
+  height: 1.6em;
   height: 1lh;
   vertical-align: top;
 }
