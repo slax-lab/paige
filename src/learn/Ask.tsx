@@ -5,7 +5,7 @@ import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { useVoice } from "../voice/useVoice";
-import { onChange, settled, stamped } from "./choice";
+import { onChange, settled, stamped, useChange } from "./choice";
 import { Markdown } from "./Markdown";
 import { OwnMenus, PhoneMenus } from "./ModelMenus";
 import { paced, shared } from "./order";
@@ -166,8 +166,9 @@ export function Composer(props: {
 
   const wholeBook = !!bookId && !place;
   const sent = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
-  // The menus already name the AI of this device.
-  const receiver = route && route.route.via !== "local" && (
+  // The menus already name the AI of this device. During a change, the route is old.
+  const { saving, saves } = useChange();
+  const receiver = route && !saving && route.at >= saves && route.route.via !== "local" && (
     <p className="small muted" title={sent}>
       {routeText(text, route.route, route.sources.computer)}
     </p>

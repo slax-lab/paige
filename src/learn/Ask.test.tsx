@@ -397,7 +397,8 @@ test("a phone with its own key changes to a subscription of the computer, and ba
   replies["ai.route"] = { via: "local", name: "api.deepseek.com" };
   await pick("模型 Opus 5.5", /^DeepSeek/);
   await menu("模型 deepseek-flash");
-  await waitFor(() => expect(screen.queryByText(/问题由你的电脑/)).toBeNull(), { timeout: 3000 });
+  // The line must not name the computer while the menu already shows the API.
+  expect(screen.queryByText(/问题由你的电脑/)).toBeNull();
   expect(selections()).toEqual([null, deepseek]);
 });
 
