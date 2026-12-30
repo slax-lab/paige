@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Question } from "../commands";
 import { setLanguage } from "../ui/text";
+import { AiSettings } from "./AiSettings";
 import { Composer } from "./Ask";
 import { AskPanel } from "./index";
 
@@ -421,7 +422,8 @@ test("a phone without a computer online changes to its saved service", async () 
 
 /** A core that keeps the choice of the phone, and answers the route from it. */
 function phoneAndComputer(selected: object | undefined) {
-  replies["ai.sources"] = { computer: false, selected, recent: [deepseek], keys: [] };
+  const keys = [{ id: "ai.openai.https://api.deepseek.com", name: "api.deepseek.com" }];
+  replies["ai.sources"] = { computer: false, selected, recent: [deepseek], keys };
   replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
   replies["ai.route"] = () =>
     (replies["ai.sources"] as { selected?: object }).selected ? { via: "local", name: "x" } : { via: "computer", name: "书房" };
@@ -600,5 +602,36 @@ test("a question goes out at once after a newer choice replaces a slow one", asy
   fireEvent.keyDown(field(), { key: "Enter" });
   await pick("模型 GPT-A", /^DeepSeek/);
   await waitFor(() => expect(asked()).toHaveLength(1));
+  open();
+});
+
+test("a choice in the settings replaces a slow choice of the menu", async () => {
+  phoneAndComputer(undefined);
+  const panel = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 Opus 5.5");
+  const open = gate("ai.selectRemote");
+  await pick("模型 Opus 5.5", /^ChatGPT/);
+  panel.unmount();
+  render(<AiSettings />);
+  fireEvent.click(await screen.findByRole("radio", { name: /API 密钥/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "保存" }));
+  await screen.findByText("已保存。");
+  expect(savedOnPhone()).toEqual(deepseek);
+  open();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(savedOnPhone()).toEqual(deepseek);
+});
+
+test("an old choice of the computer does not hide the service of the phone", async () => {
+  phoneAndComputer(undefined);
+  const panel = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await pick("模型 Opus 5.5", /^ChatGPT/);
+  await waitFor(() => expect(selections()).toEqual([null]));
+  panel.unmount();
+  // Another part of the app changed the choice, and the computer is slow.
+  phoneAndComputer(deepseek);
+  const open = gate("ai.remote");
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await menu("模型 deepseek-flash");
   open();
 });

@@ -35,35 +35,48 @@ let replaced = (_saved: boolean) => {};
 const here = queue();
 const onComputer = queue();
 
-export async function choose(choice: Choice) {
-  const run = ++last;
-  const isLast = () => run === last;
+/** Runs one change. A newer one replaces it: `isLast` is then `false`. */
+async function run<T>(choice: Choice | undefined, save: (isLast: () => boolean) => Promise<T>): Promise<T> {
+  const number = ++last;
+  const isLast = () => number === last;
   let done = (_saved: boolean) => {};
   const saving = new Promise<boolean>((resolve) => {
     done = resolve;
   });
-  const { saves } = change.get();
-  change.set({ choice, saving, saves });
+  change.set({ choice, saving, saves: change.get().saves });
   // Who waits for the older change now waits for this one.
   replaced(true);
   replaced = done;
 
-  let error: string | undefined;
+  const end = (next: Omit<Change, "saves">, saved: boolean) => {
+    const now = change.get();
+    // A newer choice replaces this one, also its error. But data from before this moment is old.
+    change.set({ ...(isLast() ? next : now), saves: now.saves + 1 });
+    if (isLast()) done(saved);
+  };
   try {
-    const { source } = choice;
-    if (choice.remote) await onComputer(async () => isLast() && call("ai.selectRemote", { source }));
-    // Without its own service, the phone asks the computer. The services and their keys stay.
-    if (isLast()) await here(() => call("ai.select", { source: choice.remote ? null : source }));
+    const result = await save(isLast);
+    end({ choice }, true);
+    return result;
   } catch (reason) {
-    error = (reason as CallError).code;
+    end({ error: { code: (reason as CallError).code, at: change.get().saves + 1 } }, false);
+    throw reason;
   }
-  const now = change.get();
-  const at = now.saves + 1;
-  // A newer choice replaces this one, also its error.
-  if (!isLast()) return change.set({ ...now, saves: at });
-  change.set(error ? { saves: at, error: { code: error, at } } : { choice, saves: at });
-  done(!error);
 }
+
+/** A choice in a menu. The menu shows an error from `useChange`. */
+export function choose(choice: Choice) {
+  const { source, remote } = choice;
+  run(choice, async (isLast) => {
+    if (remote) await onComputer(async () => isLast() && call("ai.selectRemote", { source }));
+    // Without its own service, the phone asks the computer. The services and their keys stay.
+    if (isLast()) await here(() => call("ai.select", { source: remote ? null : source }));
+  }).catch(() => {});
+}
+
+/** A choice in the settings. */
+export const saveSource = (source: AiSource | null, key?: string) =>
+  run(source ? { source, remote: false } : undefined, () => here(() => call("ai.select", { source, key })));
 
 /** Waits until the menu shows the AI that answers. Returns `false` if the change failed. */
 export async function settled(): Promise<boolean> {

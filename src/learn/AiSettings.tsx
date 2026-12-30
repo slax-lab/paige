@@ -5,6 +5,7 @@ import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { ApiFields } from "./ApiFields";
 import { useRoute } from "./Ask";
+import { saveSource } from "./choice";
 import { ConfirmButton, Loaded } from "./parts";
 import { CLAUDE, isApi, providerOf } from "./providers";
 import { errorText, texts } from "./text";
@@ -109,7 +110,7 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
 
   const save = (source: AiSource | null, key?: string) =>
     run(async () => {
-      await call("ai.select", { source, key: key || undefined });
+      await saveSource(source, key || undefined);
       await onSaved();
       return { status: "saved" };
     });

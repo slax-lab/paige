@@ -69,7 +69,9 @@ function ModelMenus(props: {
   const [since] = useState(saves);
   const [typing, setTyping] = useState(false);
   // The choice shows at once, and the saved one follows. Another device can also change it, so new data has the last word.
-  const isOld = !!saving || props.at < saves || (choice?.remote && (props.offerAt ?? 0) < saves);
+  // The offer is only important for a phone without its own service.
+  const isOld =
+    !!saving || props.at < saves || (choice?.remote && !sources.selected && (props.offerAt ?? 0) < saves);
   const chosen = isOld ? choice : undefined;
   const remote = chosen?.remote ?? (!sources.computer && !sources.selected);
   const selected = chosen?.source ?? sources.selected ?? offer?.selected;
