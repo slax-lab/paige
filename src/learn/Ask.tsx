@@ -7,6 +7,7 @@ import { useData } from "../ui/useData";
 import { useVoice } from "../voice/useVoice";
 import { Markdown } from "./Markdown";
 import { OwnMenus, PhoneMenus } from "./ModelMenus";
+import { paced } from "./order";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
@@ -100,6 +101,14 @@ export function Composer(props: {
   const field = useRef<HTMLTextAreaElement>(null);
   const note = useId();
   const [route, reloadRoute] = useRoute();
+  /** A change of the AI that is not saved yet. */
+  const saving = useRef<Promise<boolean>>(undefined);
+  const onSaving = (saved: Promise<boolean>) => {
+    saving.current = saved;
+    void saved.then(() => {
+      if (saving.current === saved) saving.current = undefined;
+    });
+  };
 
   // On a phone, the focus opens the keyboard. It would cover the old answers.
   useEffect(() => {
@@ -135,6 +144,8 @@ export function Composer(props: {
     setSending(true);
     setError(undefined);
     try {
+      // The question goes to the AI that the menu shows. Without the change, the user decides again.
+      while (saving.current) if (!(await saving.current)) return;
       await call("ai.ask", {
         bookId,
         place,
@@ -213,18 +224,20 @@ export function Composer(props: {
             place ? text.askAboutPlace : bookId ? text.askAboutBook : props.newTopic ? text.newTopic : text.askPaige
           }
           value={draft}
+          readOnly={sending}
           onChange={(event) => change(event.target.value)}
           onKeyDown={onKeyDown}
         />
         {voice.status}
         <div className="learn-composer-row">
           <span className="learn-choices" title={sent} hidden={voice.active}>
-            {route?.sources.computer && <OwnMenus sources={route.sources} onChange={reloadRoute} />}
+            {route?.sources.computer && <OwnMenus sources={route.sources} onSaving={onSaving} onChange={reloadRoute} />}
             {route && !route.sources.computer && (
               <PhoneMenus
                 sources={route.sources}
                 // A computer that is online without an AI also has a name. The user can choose one from here.
                 computer={route.route.via === "local" ? undefined : route.route.name}
+                onSaving={onSaving}
                 onChange={reloadRoute}
               />
             )}
@@ -264,42 +277,23 @@ export function Composer(props: {
   );
 }
 
-/** The shortest time between two requests for the route, in milliseconds. */
-const ROUTE_PAUSE = 1000;
-
-/**
- * Who answers now. One request runs at a time, because a computer that stopped answers none of them for some seconds.
- * A request can itself change the sync state, so the pause prevents a loop without a rest.
- */
+/** Who answers now. */
 export function useRoute() {
   const [data, setData] = useState<{ route: AiRoute; sources: Commands["ai.sources"]["result"] }>();
   const reload = useRef(() => {});
   useEffect(() => {
     let stopped = false;
-    let running = false;
-    let again = false;
-    const load = async () => {
-      again = true;
-      if (running) return;
-      running = true;
-      while (again && !stopped) {
-        again = false;
-        try {
-          const [route, sources] = await Promise.all([call("ai.route", {}), call("ai.sources")]);
-          if (!stopped) setData({ route, sources });
-        } catch {
-          // The old text stays. The next event asks again.
-        }
-        await new Promise((resolve) => setTimeout(resolve, ROUTE_PAUSE));
+    const load = paced(async () => {
+      try {
+        const [route, sources] = await Promise.all([call("ai.route", {}), call("ai.sources")]);
+        if (!stopped) setData({ route, sources });
+      } catch {
+        // The old text stays. The next event asks again.
       }
-      running = false;
-    };
-    reload.current = () => void load();
-    void load();
-    const stops = [
-      on("sync.changed", () => void load()),
-      on("ai.selected", () => void load()),
-    ];
+    });
+    reload.current = load.run;
+    load.run();
+    const stops = [on("sync.changed", load.run), on("ai.selected", load.run), load.stop];
     return () => {
       stopped = true;
       for (const stop of stops) stop();
