@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { call } from "../api";
+import { Menu } from "../ui/Menu";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
@@ -76,14 +77,20 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
           aria-label={text.notesSearch}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <select value={known} aria-label={text.bookFilter} onChange={(event) => setBookId(event.target.value)}>
-          <option value="">{text.allBooks}</option>
-          {all.map(({ book }) => (
-            <option key={book.id} value={book.id}>
-              {book.title}
-            </option>
-          ))}
-        </select>
+        <div className="menu-field">
+          <Menu
+            label={text.bookFilter}
+            value={all.find(({ book }) => book.id === known)?.book.title ?? text.allBooks}
+            groups={[
+              [{ id: "", title: text.allBooks }, ...all.map(({ book }) => book)].map(({ id, title }) => ({
+                key: id,
+                label: title,
+                checked: id === known,
+                onSelect: () => setBookId(id),
+              })),
+            ]}
+          />
+        </div>
       </div>
       {found.length === 0 && <p className="library-wait muted">{text.notesNoMatch}</p>}
       {shown.map(({ book, notes, count }) => (
