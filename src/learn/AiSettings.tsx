@@ -204,11 +204,13 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
           </p>
         )}
         <p className="rows-note">{computer ? text.aiNote : text.aiNotePhone}</p>
-        {same && (
+        {(same || (!computer && selected)) && (
           <div className="rows learn-ai-test">
-            <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
-              {computer ? text.test : text.testApi}
-            </button>
+            {same && (
+              <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
+                {computer ? text.test : text.testApi}
+              </button>
+            )}
             {!computer && (
               <button type="button" className="row row-action" disabled={busy} onClick={() => void save(null)}>
                 {text.aiStopApi}

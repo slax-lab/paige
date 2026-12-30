@@ -324,6 +324,10 @@ test("a phone answers with its own key, without a computer", async ({ page, devi
   // Without the API, only a computer answers.
   await openSettings(page, "AI");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-order-${test.info().project.name}.png`, fullPage: true });
+  // Another service in the fields does not hide the way to stop.
+  await content.getByRole("button", { name: /^2\. API 密钥/ }).click();
+  await content.getByLabel("服务商").selectOption("DeepSeek");
+  await expect(content.getByRole("button", { name: "试一下 API" })).toHaveCount(0);
   await content.getByRole("button", { name: "不再使用 API" }).click();
   await expect(content.getByText("现在没有电脑在线。")).toBeVisible();
   await expect(content.getByRole("list", { name: "已保存的密钥" }).getByRole("listitem")).toHaveCount(1);
