@@ -1,13 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../api";
-import type { Question } from "../commands";
+import type { Highlight, Question } from "../commands";
 import { Dialog } from "../ui/Dialog";
 import { Mark } from "../ui/Mark";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
-import { Composer, findAnswering, isDaily, QuestionList } from "./Ask";
+import { Composer, findAnswering, isDaily, QuestionItem, QuestionList, useLive } from "./Ask";
+import { HighlightItem } from "./HighlightItem";
 import { Loaded } from "./parts";
+import { type Post, toPosts } from "./posts";
 import { ReadingTime } from "./ReadingTime";
 import { texts } from "./text";
 
@@ -29,55 +31,71 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
         ...deleted.map(({ id, title }) => [id, `${title} · ${text.deletedBook}`] as const),
         ...books.map(({ id, title }) => [id, title] as const),
       ]);
-      const replies = new Map<string, Question[]>();
-      const posts: Question[] = [];
-      for (const question of questions) {
-        if (!question.topicId) posts.push(question);
-        else {
-          const thread = replies.get(question.topicId) ?? [];
-          thread.push(question);
-          replies.set(question.topicId, thread);
-        }
-      }
-      return { books: new Set(books.map(({ id }) => id)), titles, questions, posts, replies, daily };
+      return { books: new Set(books.map(({ id }) => id)), titles, questions, daily };
     },
     ["book", "deletedBook", "qa", "setting"],
     [text],
   );
+  // Apart from the page, so the conversations stay if the notes do not load.
+  const notes = useData(() => call("notes.list", {}), ["highlight"]);
+  const { posts, replies, highlights } = useMemo(() => {
+    const { questions = [], titles } = page.data ?? {};
+    // The sync can bring a highlight before its book.
+    const posts = toPosts(questions, notes.data?.highlights.filter(({ bookId }) => titles?.has(bookId)) ?? []);
+    const replies = new Map<string, Question[]>();
+    const highlights = new Map<string, Highlight>();
+    for (const post of posts) {
+      if (!post.question) continue;
+      replies.set(post.id, post.replies);
+      if (post.highlight) highlights.set(post.id, post.highlight);
+    }
+    return { posts, replies, highlights };
+  }, [page.data, notes.data]);
   const days = useData(() => call("reading.days"), ["readingDay"]);
   const feed = useRef<HTMLElement>(null);
   const chat = useRef<HTMLElement>(null);
   const [topic, setTopic] = useState<string>();
   const [quoteId, setQuoteId] = useState<string>();
-  const root = page.data?.posts.find((post) => post.id === topic);
-  const discussion = root ? [...(page.data?.replies.get(root.id) ?? []), root] : [];
+  const [fresh, setFresh] = useState<string>();
+  const live = useLive();
+  // The first question about a highlight becomes the topic. The conversation stays open then.
+  const post = topic ? posts.find(({ id, highlight }) => id === topic || highlight?.id === topic) : undefined;
+  const root = post?.question;
+  const discussion = root ? [...post.replies, root] : [];
   const active = findAnswering(discussion);
   const back = () => {
     setTopic(undefined);
     setQuoteId(undefined);
   };
   useEffect(() => {
-    if (topic && !root) back();
-  }, [topic, root]);
+    if (topic && !post) back();
+  }, [topic, post]);
 
   // The core sorts the questions, the newest first.
-  const newest = page.data?.posts.find((question) => isDaily(question) && question.status === "done");
+  const newest = page.data?.questions.find((question) => isDaily(question) && question.status === "done");
   const seen = !topic && page.data?.daily.unread ? newest?.id : undefined;
   useEffect(() => {
     // The number on the tab stays if this fails.
-    if (seen) call("ai.seeDaily", { id: seen }).catch(() => {});
+    if (!seen) return;
+    setFresh(seen);
+    call("ai.seeDaily", { id: seen }).catch(() => {});
   }, [seen]);
-
-  const heading = (question: Question) => {
-    if (question.topicId) return;
-    const date = dayText(question, language);
-    const name = question.bookId
-      ? (page.data?.titles.get(question.bookId) ?? text.deletedBook)
-      : isDaily(question)
-        ? text.paige
-        : text.me;
-    return `${date} · ${name}`;
+  // New highlights must not hide a message that the user has not seen. It stays first until the user leaves or asks.
+  const first = (posts: Post[]) => {
+    const top = posts.find(({ id }) => id === (seen ?? fresh));
+    return top ? [top, ...posts.filter((item) => item !== top)] : posts;
   };
+
+  const heading = (item: Question | Highlight) => {
+    const question = "question" in item ? item : undefined;
+    if (question?.topicId) return "";
+    const daily = !!question && isDaily(question);
+    const date = dayText(daily ? new Date(`${item.id.slice("daily/".length)}T12:00:00`) : new Date(item.createdAt), language);
+    if (daily) return `${text.paige} · ${date}`;
+    return `${date} · ${item.bookId ? (page.data?.titles.get(item.bookId) ?? text.deletedBook) : text.me}`;
+  };
+  const goTo = ({ bookId, place }: Question | Highlight) =>
+    page.data?.books.has(bookId) ? () => onOpen(bookId, place) : undefined;
   return (
     <>
       <div className="learn learn-feed">
@@ -94,23 +112,41 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
           )}
         </header>
         <Loaded from={page}>
-          {({ books, posts, replies, daily }) => {
+          {({ daily }) => {
             const more = posts.length - limit;
-            const visible = posts.slice(0, limit);
-            const answering = findAnswering(visible);
+            const visible = first(posts).slice(0, limit);
+            const answering = findAnswering(visible.flatMap(({ question }) => question ?? []));
             return (
               <>
                 <section ref={feed} aria-label={text.feed}>
                   <div>
-                    <QuestionList
-                      questions={visible}
-                      topics={{ replies, open: setTopic }}
-                      empty={daily.on ? text.dailyNone : undefined}
-                      heading={heading}
-                      stopElsewhere={answering?.id}
-                      canGoTo={(question) => books.has(question.bookId)}
-                      onGoTo={(question) => onOpen(question.bookId, question.place)}
-                    />
+                    <Loaded from={notes}>{() => null}</Loaded>
+                    {visible.length === 0 && notes.data && <p className="muted">{daily.on ? text.dailyNone : text.noHistory}</p>}
+                    <ul className="learn-list">
+                      {visible.map(({ id, question, highlight }) =>
+                        question ? (
+                          <QuestionItem
+                            key={id}
+                            question={question}
+                            topics={{ replies, highlights, open: setTopic }}
+                            live={live[id]}
+                            heading={heading(question)}
+                            stopElsewhere={answering?.id === id}
+                            onGoTo={goTo(question)}
+                          />
+                        ) : (
+                          highlight && (
+                            <HighlightItem
+                              key={id}
+                              highlight={highlight}
+                              heading={heading(highlight)}
+                              onGoTo={goTo(highlight)}
+                              onOpen={goTo(highlight) && (() => setTopic(id))}
+                            />
+                          )
+                        ),
+                      )}
+                    </ul>
                     {more > 0 && (
                       <button type="button" className="plain" onClick={() => setLimit(limit + PAGE)}>
                         {text.more(Math.min(more, PAGE))}
@@ -122,6 +158,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                   newTopic
                   answering={answering}
                   onAsked={async () => {
+                    setFresh(undefined);
                     await page.reload();
                     if (feed.current) feed.current.scrollTop = 0;
                   }}
@@ -131,7 +168,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
           }}
         </Loaded>
       </div>
-      {root && page.data && (
+      {post && page.data && (
         <Dialog title={text.conversation} onClose={back}>
           <div className="learn learn-thread">
             <header className="learn-head">
@@ -143,18 +180,42 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
             </header>
             <section ref={chat} aria-label={text.conversation}>
               <div>
-                <QuestionList
-                  questions={discussion}
-                  topics={{ replies: page.data.replies, quote: (q) => setQuoteId(q.id) }}
-                  heading={heading}
-                  stopElsewhere={active?.id}
-                  canGoTo={(question) => page.data?.books.has(question.bookId) ?? false}
-                  onGoTo={(question) => onOpen(question.bookId, question.place)}
-                />
+                {root ? (
+                  <QuestionList
+                    questions={discussion}
+                    topics={{
+                      replies,
+                      highlights,
+                      quote: (question) => setQuoteId(question.id),
+                    }}
+                    heading={heading}
+                    stopElsewhere={active?.id}
+                    canGoTo={(question) => page.data?.books.has(question.bookId) ?? false}
+                    onGoTo={(question) => onOpen(question.bookId, question.place)}
+                  />
+                ) : (
+                  post.highlight && (
+                    <ul className="learn-list">
+                      <HighlightItem
+                        highlight={post.highlight}
+                        heading={heading(post.highlight)}
+                        onGoTo={goTo(post.highlight)}
+                      />
+                    </ul>
+                  )
+                )}
               </div>
             </section>
             <Composer
-              topicId={root.id}
+              key={post.id}
+              highlight={post.highlight}
+              {...(root
+                ? { topicId: root.id }
+                : {
+                    bookId: post.highlight?.bookId,
+                    place: post.highlight?.place,
+                    draftKey: `highlight/${post.id}`,
+                  })}
               quote={discussion.find((question) => question.id === quoteId)}
               onRemovePlace={() => setQuoteId(undefined)}
               answering={active}
@@ -171,11 +232,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   );
 }
 
-/** The ID has the date of the user. The time of the record can be on another day. */
-function dayText(question: Question, language: string): string {
-  const date = isDaily(question)
-    ? new Date(question.id.slice("daily/".length) + "T12:00:00")
-    : new Date(question.createdAt);
+function dayText(date: Date, language: string): string {
   return date.toLocaleDateString(language === "zh" ? "zh-CN" : "en", {
     month: "long",
     day: "numeric",

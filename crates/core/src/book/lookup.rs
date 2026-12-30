@@ -108,12 +108,13 @@ impl BookFile {
         }
         let mut all = Vec::new();
         collect(self, &toc, 0, &mut all);
-        // A chapter contains its parts, so it ends where the next one of the same or a higher level starts.
+        // A chapter contains its parts, so it ends where the next one of the same or a higher level starts. Entries with
+        // the same start, for example from broken links, all get the text.
         for index in 0..all.len() {
             let (level, start) = (all[index].level, all[index].start);
             let next = all[index + 1..]
                 .iter()
-                .find(|next| next.level <= level && next.start >= start);
+                .find(|next| next.level <= level && next.start > start);
             if let Some(next) = next.map(|next| next.start) {
                 all[index].end = next;
             }

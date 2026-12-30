@@ -16,6 +16,8 @@ use crate::{App, Place, Result, book, library};
 /// How often the model can ask for more text before it must answer.
 pub const MOST_LOOKUPS: usize = 3;
 const MARK: &str = "LOOKUP";
+const NOT_OPEN: &str = "The app cannot open this book on this device now, so it could not search it. Say this to the \
+reader if the answer needs the text.\n";
 const MOST_WORDS: usize = 8;
 /// The most passages from the book, and the most from all other books together.
 const MOST_PASSAGES: usize = 10;
@@ -211,15 +213,21 @@ impl Lookup {
         let mut passages = Vec::new();
         if !request.read.is_empty() {
             let chapters = text::read(app, &self.book_id, &request.read, limit.clone(), CHAPTER_TEXT).await;
-            let chapters = chapters.unwrap_or_default();
-            if chapters.len() < request.read.len() {
-                result.push_str("Some of these chapters do not exist, or the reader has not reached them.\n");
+            match chapters {
+                Ok(chapters) => {
+                    if chapters.len() < request.read.len() {
+                        result.push_str("Some of these chapters do not exist, or the reader has not reached them.\n");
+                    }
+                    passages.extend(chapters);
+                }
+                Err(_) => return result.push_str(NOT_OPEN),
             }
-            passages.extend(chapters);
         }
         if !request.search.is_empty() {
             let hits = text::find(app, &self.book_id, request.words(), limit, MOST_PASSAGES, true).await;
-            let hits = hits.unwrap_or_default();
+            let Ok(hits) = hits else {
+                return result.push_str(NOT_OPEN);
+            };
             if hits.is_empty() {
                 let part = if request.later {
                     ""
@@ -319,12 +327,13 @@ fn parse(line: &str) -> Option<Request> {
     serde_json::Deserializer::from_str(object).into_iter().next()?.ok()
 }
 
-/// Keeps a request out of the answer that the reader sees. A model sometimes writes a sentence before the request.
+/// Keeps a request out of the answer that the reader sees. A model sometimes writes a sentence before the request, or
+/// puts the request in a list, in bold or in code.
 #[derive(Default)]
 pub struct Gate {
     text: String,
-    /// Where the last line starts.
-    line: usize,
+    /// The text before this has no mark that could still start a request.
+    checked: usize,
     request: Option<usize>,
 }
 
@@ -332,23 +341,33 @@ impl Gate {
     pub fn push(&mut self, piece: &str) {
         self.text.push_str(piece);
         while self.request.is_none() {
-            let line = &self.text[self.line..];
-            if is_request(line) == Some(true) {
-                self.request = Some(self.line);
+            let rest = &self.text[self.checked..];
+            let Some(start) = rest.find(MARK) else {
+                // The end can be the first letters of the mark.
+                let begun = (1..MARK.len()).rev().find(|count| rest.ends_with(&MARK[..*count]));
+                self.checked = self.text.len() - begun.unwrap_or(0);
+                return;
+            };
+            self.checked += start;
+            let object = rest[start + MARK.len()..].trim_start_matches([' ', ':', '*', '_', '`', '\n', '\r']);
+            // "LOOKUP {1,2}" can also be a part of an answer.
+            let first = object.strip_prefix('{').map(str::trim_start);
+            match first.and_then(|first| first.chars().next()) {
+                Some('"' | '}') => self.request = Some(self.checked),
+                None if object.is_empty() || first.is_some() => return,
+                _ => self.checked += MARK.len(),
             }
-            let Some(end) = line.find('\n') else { break };
-            self.line += end + 1;
         }
     }
 
     /// The text that is certainly a part of the answer.
     pub fn visible(&self) -> &str {
-        let certain = is_request(&self.text[self.line..]) == Some(false);
-        match self.request {
-            Some(start) => &self.text[..start],
-            None if certain => &self.text,
-            None => &self.text[..self.line],
-        }
+        &self.text[..self.request.unwrap_or(self.checked)]
+    }
+
+    /// The text before a request, without the marks of a list or of code.
+    pub fn before(&self) -> &str {
+        self.visible().trim_end_matches(['`', '*', '_', '-', ' ', '\n', '\r'])
     }
 
     /// At the end: the request, or the whole answer.
@@ -358,18 +377,6 @@ impl Gate {
             None => Err(&self.text),
         }
     }
-}
-
-/// `None` while the line is too short to know it.
-fn is_request(line: &str) -> Option<bool> {
-    let line = line.trim_start();
-    let Some(rest) = line.strip_prefix(MARK) else {
-        return if MARK.starts_with(line) { None } else { Some(false) };
-    };
-    rest.trim_start_matches([' ', ':'])
-        .chars()
-        .next()
-        .map(|next| next == '{')
 }
 
 #[cfg(test)]
@@ -394,6 +401,18 @@ mod tests {
         let (seen, end) = pass(&["I will look.\n", "```\nLOOKUP: {}", "\n```"]);
         assert_eq!(seen.last().unwrap(), "I will look.\n```\n");
         assert!(end.unwrap().starts_with("LOOKUP: {}"));
+        for text in [
+            "`LOOKUP {\"read\": [1]}`",
+            "**LOOKUP** {\"read\": [1]}",
+            "- LOOKUP {\"read\": [1]}",
+            "LOOKUP\n{ \"read\": [1]}",
+            "I check. LOOKUP {\"read\": [1]}",
+        ] {
+            let letters: Vec<String> = text.chars().map(String::from).collect();
+            let (seen, end) = pass(&letters.iter().map(String::as_str).collect::<Vec<_>>());
+            assert!(seen.iter().all(|seen| !seen.contains('L')), "{text}");
+            assert_eq!(parse(&end.unwrap()).unwrap().read, [1], "{text}");
+        }
     }
 
     #[test]
@@ -403,6 +422,7 @@ mod tests {
         assert_eq!(end.unwrap_err(), "half done\nLook here");
         let (seen, end) = pass(&["L", "OOKUP is a word", "\n"]);
         assert_eq!(seen[..2], ["", "LOOKUP is a word"]);
+        assert_eq!(pass(&["Use LOOKUP {1,2} here"]).0, ["Use LOOKUP {1,2} here"]);
         assert_eq!(end.unwrap_err(), "LOOKUP is a word\n");
     }
 

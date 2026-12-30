@@ -254,3 +254,32 @@ async fn a_queued_question_can_also_look_up_text() {
         "{prompt}"
     );
 }
+
+#[tokio::test]
+async fn an_answer_before_a_last_request_stays() {
+    let request = "LOOKUP {\"search\": [\"silver\"]}";
+    let last = format!("Mila has it.\n\n{request}");
+    let (reader, model) = (
+        Reader::new().await,
+        Model::start(&[request, request, request, &last]).await,
+    );
+    reader.use_model(&model).await;
+    reader.ask().await;
+    assert_eq!(reader.wait("done").await["answer"], "Mila has it.");
+}
+
+#[tokio::test]
+async fn a_book_that_cannot_open_is_not_a_book_without_the_words() {
+    let request = "LOOKUP {\"search\": [\"silver\"], \"shelf\": true}";
+    let (reader, model) = (Reader::new().await, Model::start(&[request, "I cannot see it."]).await);
+    let file = crate::library::file(&reader.app, &reader.book).unwrap();
+    std::fs::remove_file(file).unwrap();
+    reader.use_model(&model).await;
+    reader.ask().await;
+    let done = reader.wait("done").await;
+    let prompt = model.prompt(1);
+    assert!(prompt.contains("cannot open this book on this device"), "{prompt}");
+    assert!(!prompt.contains("does not have these words"));
+    assert!(prompt.contains("GARDENGATE"));
+    assert_eq!(done["lookedUp"].as_array().unwrap().len(), 1);
+}
