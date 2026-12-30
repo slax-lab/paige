@@ -297,6 +297,8 @@ pub async fn remote_offer(app: &App) -> Option<Offer> {
     match request_computer(app, &Request::Offer).await {
         Ok(Reply::Offer { offer }) => Some(offer),
         Ok(_) => None,
+        // A phone with its own AI also asks, and often no computer is on.
+        Err(error) if error.code == "noComputer" => None,
         Err(error) => {
             app.log().failure("models of the computer", &error);
             None

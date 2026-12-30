@@ -6,7 +6,7 @@ import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { useVoice } from "../voice/useVoice";
 import { Markdown } from "./Markdown";
-import { OwnMenus, RemoteMenus } from "./ModelMenus";
+import { OwnMenus, PhoneMenus } from "./ModelMenus";
 import { ConfirmButton, Loaded } from "./parts";
 import { errorText, texts } from "./text";
 
@@ -162,8 +162,6 @@ export function Composer(props: {
 
   const wholeBook = !!bookId && !place;
   const sent = props.topicId ? text.sentTopic : place ? text.sent : bookId ? text.sentBook : text.sentTalk;
-  // A phone with its own source has the same menus as a computer.
-  const own = route?.sources.computer || !!route?.sources.selected;
   // The menus already name the AI of this device.
   const receiver = route && route.route.via !== "local" && (
     <p className="small muted" title={sent}>
@@ -221,11 +219,14 @@ export function Composer(props: {
         {voice.status}
         <div className="learn-composer-row">
           <span className="learn-choices" title={sent} hidden={voice.active}>
-            {route && own ? (
-              <OwnMenus sources={route.sources} onChange={reloadRoute} />
-            ) : (
-              // A computer that is online without an AI also has a name. The user can choose one from here.
-              route?.route.name && <RemoteMenus computer={route.route.name} onChange={reloadRoute} />
+            {route?.sources.computer && <OwnMenus sources={route.sources} onChange={reloadRoute} />}
+            {route && !route.sources.computer && (
+              <PhoneMenus
+                sources={route.sources}
+                // A computer that is online without an AI also has a name. The user can choose one from here.
+                computer={route.route.via === "local" ? undefined : route.route.name}
+                onChange={reloadRoute}
+              />
             )}
           </span>
           {voice.controls ?? voice.button}

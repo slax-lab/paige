@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { type CallError, call } from "../api";
+import { type CallError, call, on } from "../api";
 import type { AiModel, AiOffer, AiSource, Commands, Effort } from "../commands";
 import { Dialog, ignoreComposition } from "../ui/Dialog";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -19,58 +19,82 @@ const isProgram = (source?: AiSource): source is Program => !!source && !isApi(s
 
 const nameOf = (source: AiSource) => (isApi(source) ? apiName(source) : PROGRAMS[source.type]);
 
-/** The menus of this device. */
-export function OwnMenus({ sources, onChange }: { sources: Commands["ai.sources"]["result"]; onChange: () => void }) {
-  const models = useData(() => call("ai.models"), []).data;
-  return <ModelMenus {...sources} models={models} select={(source) => call("ai.select", { source })} onChange={onChange} />;
+type Sources = Commands["ai.sources"]["result"];
+
+/** An AI, and `true` if it runs on the computer that answers this phone. */
+interface Choice {
+  source: AiSource;
+  remote: boolean;
 }
 
-/** The menus of the computer that answers this device. A choice also changes that computer. */
-export function RemoteMenus({ computer, onChange }: { computer: string; onChange: () => void }) {
+/** The menus of a computer. */
+export function OwnMenus({ sources, onChange }: { sources: Sources; onChange: () => void }) {
+  const models = useData(() => call("ai.models"), []).data;
+  return <ModelMenus sources={sources} models={models} select={({ source }) => call("ai.select", { source })} onChange={onChange} />;
+}
+
+/**
+ * The menus of a phone: its own services, and the AIs of the computer that answers it. A choice of the second kind also
+ * changes that computer. `computer` is its name, if the route has it.
+ */
+export function PhoneMenus({ sources, computer, onChange }: { sources: Sources; computer?: string; onChange: () => void }) {
   const offer = useData(() => call("ai.remote"), [], [computer]);
-  if (!offer.data) return null;
-  return (
-    <ModelMenus
-      {...offer.data}
-      select={(source) => call("ai.selectRemote", { source })}
-      onChange={() => {
-        void offer.reload();
-        onChange();
-      }}
-    />
-  );
+  const { reload } = offer;
+  // The route of a phone with its own service does not tell when a computer comes online.
+  useEffect(() => {
+    // The first event can also be the first connection.
+    let offline = true;
+    return on("sync.changed", ({ status }) => {
+      if (offline && status !== "offline") void reload();
+      offline = status === "offline";
+    });
+  }, [reload]);
+  const select = async ({ source, remote }: Choice) => {
+    if (!remote) return call("ai.select", { source });
+    await call("ai.selectRemote", { source });
+    await reload();
+    // Without its own service, the phone asks the computer. The services and their keys stay.
+    if (sources.selected) await call("ai.select", { source: null });
+  };
+  const remote = sources.selected || computer ? (offer.data ?? undefined) : undefined;
+  return <ModelMenus sources={sources} offer={remote} models={remote?.models} select={select} onChange={onChange} />;
 }
 
 /** One pill: the model with the AI that runs it, and how long the model thinks. */
 function ModelMenus(props: {
-  claude: boolean;
-  codex: boolean;
-  /** Not set by a computer with an older app. */
-  agy?: boolean;
-  selected?: AiSource;
-  recent: AiSource[];
+  sources: Sources;
+  /** Only on a phone with a computer that is online. */
+  offer?: AiOffer;
+  /** The models of the programs. A computer with an older app does not have all programs. */
   models?: AiOffer["models"];
-  select: (source: AiSource) => Promise<unknown>;
+  select: (choice: Choice) => Promise<unknown>;
   /** The choice is saved. */
   onChange: () => void;
 }) {
   const text = useText(texts);
-  const { models, recent } = props;
+  const { sources, offer, models } = props;
   // The choice shows at once, and the saved one follows.
-  const [chosen, setChosen] = useState<AiSource>();
+  const [chosen, setChosen] = useState<Choice>();
   const [error, setError] = useState<string>();
   const [typing, setTyping] = useState(false);
-  const selected = chosen ?? props.selected;
+  const saved = sources.selected ?? offer?.selected;
+  const savedRemote = !sources.computer && !sources.selected;
+  const remote = chosen?.remote ?? savedRemote;
+  const selected = chosen?.source ?? saved;
   const program = isProgram(selected) ? selected : undefined;
 
   // Another device can also change the choice, so the saved one has the last word.
-  useEffect(() => setChosen(undefined), [recent]);
+  // Only this phone changes between itself and the computer. Until the saved choice does the same, it is old.
+  useEffect(
+    () => setChosen((old) => (old && old.remote !== savedRemote ? old : undefined)),
+    [sources.recent, offer?.recent, savedRemote],
+  );
 
-  const choose = async (source: AiSource) => {
-    setChosen(source);
+  const choose = async (choice: Choice) => {
+    setChosen(choice);
     setError(undefined);
     try {
-      await props.select(source);
+      await props.select(choice);
       props.onChange();
     } catch (reason) {
       setChosen(undefined);
@@ -84,31 +108,40 @@ function ModelMenus(props: {
   // The program can have a level that this model does not have.
   const effort = model?.efforts.find((level) => level === program?.effort) ?? model?.effort;
 
-  const programs = (["claude", "codex", "agy"] as const).filter((type) => props[type] || selected?.type === type);
-  const apis = recent.filter(isApi);
-  // The order must not change with each choice.
-  apis.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
   const slot = selected && slotOf(selected);
-  const ais = [
-    ...programs.map((type): [AiSource, string] => [
-      recent.find((source) => source.type === type) ?? { type },
-      text.subscription,
-    ]),
-    ...apis.map((source): [AiSource, string] => [source, `API · ${source.model}`]),
-  ].map(
-    ([source, note]): MenuItem => ({
-      key: slotOf(source),
-      label: nameOf(source),
-      note,
-      checked: slot === slotOf(source),
-      onSelect: () => slot !== slotOf(source) && void choose(source),
-    }),
-  );
-  if (!ais.length) return null;
+  const itemsOf = (from: Sources | AiOffer, isRemote: boolean, noteOf: (note: string) => string) => {
+    const isOn = (source: AiSource) => remote === isRemote && slot === slotOf(source);
+    const programs = (["claude", "codex", "agy"] as const).filter((type) => from[type] || isOn({ type }));
+    const apis = from.recent.filter(isApi);
+    // The order must not change with each choice.
+    apis.sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    return [
+      ...programs.map((type): [AiSource, string] => [
+        from.recent.find((source) => source.type === type) ?? { type },
+        text.subscription,
+      ]),
+      ...apis.map((source): [AiSource, string] => [source, `API · ${source.model}`]),
+    ].map(
+      ([source, note]): MenuItem => ({
+        key: `${isRemote ? "computer" : "own"} ${slotOf(source)}`,
+        label: nameOf(source),
+        note: noteOf(note),
+        checked: isOn(source),
+        onSelect: () => !isOn(source) && void choose({ source, remote: isRemote }),
+      }),
+    );
+  };
+  const ownAis = itemsOf(sources, false, (note) => note);
+  // Next to the services of the phone, the user must see which AIs need the computer.
+  const remoteAis = offer ? itemsOf(offer, true, ownAis.length ? text.onComputer : (note) => note) : [];
+  if (!ownAis.length && !remoteAis.length) return null;
 
   const setModel = (id: string, next?: AiModel) =>
     program &&
-    void choose({ type: program.type, model: id, effort: next?.efforts.find((level) => level === program.effort) });
+    void choose({
+      source: { type: program.type, model: id, effort: next?.efforts.find((level) => level === program.effort) },
+      remote,
+    });
   const names = newest(list).concat(list.filter((one) => one === model || one.isDefault));
   const modelItems = list
     .filter((one) => one.id && names.includes(one))
@@ -124,7 +157,8 @@ function ModelMenus(props: {
   if (program?.model && !model) modelItems.unshift({ key: "own", label: program.model, checked: true, onSelect: () => {} });
   const typeItems = program ? [{ key: "type", label: text.typeModel, onSelect: () => setTyping(true) }] : [];
 
-  let value: string = text.chooseAi;
+  // Without an offer, a phone does not know the AI of its computer.
+  let value: string = remote && !offer ? text.aiMyComputer : text.chooseAi;
   if (program) {
     // Without the name of a model, only the name of the AI tells who answers.
     value = (model ? model.id && model.name : program.model) || `${nameOf(program)} · ${text.defaultModel}`;
@@ -133,7 +167,7 @@ function ModelMenus(props: {
   return (
     <>
       <span className="learn-pill">
-        <Menu label={selected ? text.model : text.aiTitle} value={value} groups={[modelItems, typeItems, ais]} />
+        <Menu label={selected ? text.model : text.aiTitle} value={value} groups={[modelItems, typeItems, ownAis, remoteAis]} />
         {program && model && effort && (
           <Menu
             label={text.effort}
@@ -144,7 +178,7 @@ function ModelMenus(props: {
                 label: EFFORTS[level],
                 note: level === model.effort ? text.byDefault : undefined,
                 checked: level === effort,
-                onSelect: () => void choose({ ...program, model: program.model ?? model.id, effort: level }),
+                onSelect: () => void choose({ source: { ...program, model: program.model ?? model.id, effort: level }, remote }),
               })),
             ]}
           />
