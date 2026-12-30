@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from "react";
-import { type CallError, call } from "../api";
+import { type ReactNode, useEffect, useState } from "react";
+import { type CallError, call, on } from "../api";
 import type { AiSource, Commands } from "../commands";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
@@ -27,6 +27,8 @@ export function useAiSummary(): string | undefined {
 /** A page of the settings: the AI source of this device. */
 export function AiSettings() {
   const sources = useData(() => call("ai.sources"), []);
+  // Another device can share a service or delete a key.
+  useEffect(() => on("ai.selected", () => void sources.reload()), [sources.reload]);
   return (
     <>
       <Loaded from={sources}>
@@ -109,7 +111,7 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
 
   const save = (source: AiSource | null, key?: string) =>
     run(async () => {
-      await call("ai.select", { source, key: key || undefined });
+      await call("ai.select", { source, key: key || undefined, share: !!source && isApi(source) });
       await onSaved();
       return { status: "saved" };
     });
@@ -211,6 +213,7 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
               </li>
             ))}
           </ul>
+          <p className="rows-note">{text.keysNote}</p>
         </div>
       )}
     </form>

@@ -6,7 +6,7 @@ use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
-use super::{Prompt, agy, claude, codex, http, models, program};
+use super::{Prompt, agy, claude, codex, http, models, program, shared};
 use crate::{App, Error, Result};
 
 /// The longest time for one answer.
@@ -95,7 +95,7 @@ impl AiSource {
     }
 
     /// The name of the key in the key store. A key belongs to one server, so a new address cannot get an old key.
-    fn key_name(&self) -> Option<String> {
+    pub fn key_name(&self) -> Option<String> {
         match self {
             Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => None,
             Self::Anthropic { .. } => Some(ANTHROPIC_KEY.into()),
@@ -111,12 +111,12 @@ impl AiSource {
     }
 
     /// `true` for two choices of one program or of one server. Only the last one stays.
-    fn is_same(&self, other: &Self) -> bool {
+    pub fn is_same(&self, other: &Self) -> bool {
         self.kind() == other.kind() && self.key_name() == other.key_name()
     }
 
     /// A server in the local network often needs no key.
-    fn needs_key(&self) -> bool {
+    pub fn needs_key(&self) -> bool {
         match self {
             Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => false,
             Self::Anthropic { .. } => true,
@@ -124,7 +124,16 @@ impl AiSource {
         }
     }
 
-    fn check(&self) -> Result<()> {
+    /// Another device cannot reach a server that listens only on this one.
+    pub fn can_share(&self) -> bool {
+        match self {
+            Self::Claude(_) | Self::Codex(_) | Self::Agy(_) => false,
+            Self::Anthropic { .. } => true,
+            Self::Openai { base_url, .. } => !Url::parse(base_url).is_ok_and(|url| is_this_device(&url)),
+        }
+    }
+
+    pub fn check(&self) -> Result<()> {
         let model = match self {
             Self::Claude(choice) | Self::Codex(choice) | Self::Agy(choice) => return choice.check(),
             Self::Anthropic { model } => model,
@@ -142,6 +151,13 @@ impl AiSource {
 
 fn host(address: &str) -> Option<String> {
     Url::parse(address).ok()?.host_str().map(Into::into)
+}
+
+fn is_this_device(url: &Url) -> bool {
+    match url.host_str().unwrap_or_default().trim_matches(['[', ']']) {
+        "localhost" => true,
+        name => name.parse().is_ok_and(|ip: std::net::IpAddr| ip.is_loopback()),
+    }
 }
 
 fn is_local(url: &Url) -> bool {
@@ -171,7 +187,7 @@ pub fn selected(app: &App) -> Result<Option<AiSource>> {
 }
 
 /// The last choices, with the source that is selected now.
-fn recent(app: &App) -> Result<Vec<AiSource>> {
+pub fn recent(app: &App) -> Result<Vec<AiSource>> {
     let mut recent: Vec<AiSource> = app.store()?.local(RECENT)?.unwrap_or_default();
     // An older app saved only the selected source.
     if let Some(selected) = selected(app)?
@@ -182,13 +198,26 @@ fn recent(app: &App) -> Result<Vec<AiSource>> {
     Ok(recent)
 }
 
-pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) -> Result<()> {
+/// Saves the last choices and the selected source, and starts the work that waits for a source.
+pub fn write(app: &App, recent: &[AiSource], selected: &Option<AiSource>) -> Result<()> {
+    app.store()?.set_local(RECENT, &recent)?;
+    app.store()?.set_local(SELECTED, selected)?;
+    app.ai().running.wake.notify_one();
+    app.translation().wake.notify_one();
+    app.plugins().wake.notify_one();
+    app.emit("ai.selected", ());
+    Ok(())
+}
+
+/// With `share` or a new key, the other devices of the user get the service, its model and its key.
+pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, share: bool) -> Result<()> {
+    let _one = app.ai().sources.lock().await;
+    let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
     if let Some(source) = &source {
         if source.is_program() && !app.config().computer {
             return Err(Error::new("notComputer", "only a computer can run a program"));
         }
         source.check()?;
-        let key = key.as_deref().map(str::trim).filter(|key| !key.is_empty());
         if let (Some(name), Some(key)) = (source.key_name(), key) {
             app.secrets()?.set(&name, key).await?;
         }
@@ -197,14 +226,11 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>) ->
     if let Some(source) = &source {
         recent.retain(|old| !old.is_same(source));
         recent.push(source.clone());
+        if share || key.is_some() {
+            shared::publish(app, source, key.is_some()).await?;
+        }
     }
-    app.store()?.set_local(RECENT, &recent)?;
-    app.store()?.set_local(SELECTED, &source)?;
-    app.ai().running.wake.notify_one();
-    app.translation().wake.notify_one();
-    app.plugins().wake.notify_one();
-    app.emit("ai.selected", ());
-    Ok(())
+    write(app, &recent, &source)
 }
 
 /// What another device of the user can choose on this computer. It has no keys.
@@ -244,7 +270,7 @@ pub async fn select_offered(app: &App, source: AiSource) -> Result<()> {
     if !source.is_program() && !recent(app)?.contains(&source) {
         return Err(Error::new("notOffered", "this computer does not have the source"));
     }
-    select(app, Some(source), None).await
+    select(app, Some(source), None, false).await
 }
 
 /// A saved key. The key itself never leaves the core.
@@ -268,12 +294,15 @@ async fn keys(app: &App) -> Result<Vec<Key>> {
         .collect())
 }
 
+/// Deletes a key on this device. If the devices share it, the others delete it too.
 pub async fn delete_key(app: &App, id: &str) -> Result<()> {
+    let _one = app.ai().sources.lock().await;
     // The key store also has other secrets of the library.
     if !keys(app).await?.iter().any(|key| key.id == id) {
         return Err(Error::not_found("the key"));
     }
     app.secrets()?.delete(id).await?;
+    shared::withdraw(app, id)?;
     // Without its key, a public service cannot answer. Without a source, questions go to another computer or wait.
     let is_lost = |source: &AiSource| source.needs_key() && source.key_name().as_deref() == Some(id);
     let mut recent = recent(app)?;

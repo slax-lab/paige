@@ -72,6 +72,26 @@ test("the list says the current state", async ({ page, device }) => {
   await expect(page.locator(".settings-page").getByText("Test computer")).toBeVisible();
 });
 
+test("a service that the user saves on a computer is ready on the phone", async ({ page, device }) => {
+  const computer = await device({ testLibrary: true });
+  const phone = await device({ testLibrary: true, phone: true });
+  await connect(phone, computer);
+  await page.goto(phone.url);
+  await openSettings(page, "AI");
+  const source = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-flash" };
+  await computer.call("ai.select", { source, key: "shared-key", share: true });
+  const keys = page.getByRole("list", { name: "已保存的密钥" }).getByRole("listitem");
+  await expect(keys).toHaveText([/api\.deepseek\.com/], { timeout: 15_000 });
+  await expect(page.getByRole("radio", { name: /我的电脑/ })).toBeChecked();
+  await page.getByRole("radio", { name: /API 密钥/ }).click();
+  await page.getByLabel("服务商").selectOption("DeepSeek");
+  await expect(page.getByLabel("模型", { exact: true })).toHaveValue("deepseek-flash");
+  await expect(page.getByPlaceholder("已保存。要更换时再填写。")).toBeVisible();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("已保存。", { exact: true })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-shared-${test.info().project.name}.png`, fullPage: true });
+});
+
 test("the default page and its dialog stay when the window gets narrow", async ({ page, device }) => {
   const { url } = await device();
   await page.setViewportSize({ width: 1280, height: 800 });

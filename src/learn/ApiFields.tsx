@@ -7,6 +7,9 @@ import { errorText, texts } from "./text";
 
 type Sources = Commands["ai.sources"]["result"];
 
+/** The value of the menu that brings the text field back. The name of a model has no space. */
+const OTHER = "other name";
+
 /** The service, its key and its model. It is a part of the form of the AI settings. */
 export function ApiFields(props: {
   sources: Sources;
@@ -42,8 +45,11 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
   const last = [...sources.recent, sources.selected].filter(isApi).findLast((one) => providerOf(one) === provider);
   const [address, setAddress] = useState(known?.baseUrl ?? (last?.type === "openai" ? last.baseUrl : ""));
   const [key, setKey] = useState("");
-  const [model, setModel] = useState(last?.model ?? (provider === CLAUDE ? "claude-opus-5-6" : ""));
+  // Until the user changes it, the field follows the other devices.
+  const [typed, setModel] = useState<string>();
+  const model = typed ?? last?.model ?? (provider === CLAUDE ? "claude-opus-5-6" : "");
   const [list, setList] = useState<string[]>();
+  const [typing, setTyping] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
   const request = useRef(0);
@@ -70,6 +76,7 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
       const models = await call("ai.apiModels", { source, key: key.trim() || undefined });
       if (mine !== request.current) return;
       setList(models);
+      setTyping(false);
       if (!models.length) setError(text.noModels);
     } catch (reason) {
       if (mine === request.current) setError(errorText(text, (reason as CallError).code));
@@ -116,7 +123,7 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
             forget();
           }}
         />
-        <span className="small muted">{sources.computer ? text.keyNote : text.keyNotePhone}</span>
+        <span className="small muted">{text.keyNote}</span>
       </label>
       {known?.keyPage && (
         <a className="small" href={known.keyPage} target="_blank" rel="noreferrer">
@@ -125,21 +132,40 @@ function Fields({ sources, provider, busy, onSave }: Parameters<typeof ApiFields
       )}
       <label>
         {text.model}
-        <input required maxLength={200} spellCheck={false} autoCapitalize="none" value={model} onChange={(event) => setModel(event.target.value)} />
-      </label>
-      {!!list?.length && (
-        <label>
-          {text.modelList(list.length)}
-          <select value={list.includes(model) ? model : ""} onChange={(event) => setModel(event.target.value)}>
-            <option value="" disabled>
-              {text.chooseModel}
-            </option>
-            {list.map((id) => (
+        {list?.length ? (
+          <select
+            // Otherwise the name of the field contains all options.
+            aria-label={text.model}
+            value={model}
+            onChange={(event) => {
+              if (event.target.value !== OTHER) return setModel(event.target.value);
+              forget();
+              setTyping(true);
+            }}
+          >
+            {!model && (
+              <option value="" disabled>
+                {text.chooseModel}
+              </option>
+            )}
+            {/* The list of a service is not always complete, so the model of the user stays. */}
+            {(model && !list.includes(model) ? [model, ...list] : list).map((id) => (
               <option key={id}>{id}</option>
             ))}
+            <option value={OTHER}>{text.otherModel}</option>
           </select>
-        </label>
-      )}
+        ) : (
+          <input
+            required
+            autoFocus={typing}
+            maxLength={200}
+            spellCheck={false}
+            autoCapitalize="none"
+            value={model}
+            onChange={(event) => setModel(event.target.value)}
+          />
+        )}
+      </label>
       {error && (
         <p className="error small" role="alert">
           {error}

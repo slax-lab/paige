@@ -308,8 +308,17 @@ test("a phone answers with its own key, without a computer", async ({ page, devi
   await content.getByLabel("地址").fill(url);
   await content.getByRole("textbox", { name: "API 密钥" }).fill("phone-key");
   await content.getByRole("button", { name: "读取模型列表" }).click();
-  await content.getByLabel("从 2 个里选").selectOption("large");
-  await expect(content.getByLabel("模型", { exact: true })).toHaveValue("large");
+  // The list replaces the text field.
+  const model = content.getByLabel("模型", { exact: true });
+  await expect(model.getByRole("option")).toHaveText(["请选择", "small", "large", "输入其他名称……"]);
+  await model.selectOption("输入其他名称……");
+  await expect(model).toBeFocused();
+  await model.fill("private");
+  await content.getByRole("button", { name: "读取模型列表" }).click();
+  await expect(model.getByRole("option")).toHaveText(["private", "small", "large", "输入其他名称……"]);
+  await expect(model).toHaveValue("private");
+  await model.selectOption("large");
+  await expect(content.getByRole("combobox")).toHaveCount(2);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-key-${test.info().project.name}.png`, fullPage: true });
   expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await content.getByRole("button", { name: "保存" }).click();

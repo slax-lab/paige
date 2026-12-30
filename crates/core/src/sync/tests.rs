@@ -1338,3 +1338,110 @@ async fn only_a_connected_computer_takes_a_correct_relay() {
     assert_eq!(a.error("devices.setRelay", wrong).await, "badRelay");
     assert_eq!(relay_status(&a).await, "off");
 }
+
+// ---- Shared API services ----
+
+const SERVICE: &str = "ai.openai.https://api.example.com";
+
+fn api(model: &str) -> Value {
+    json!({ "type": "openai", "baseUrl": "https://api.example.com/v1", "model": model })
+}
+
+async fn save_api(device: &Device, model: &str, key: &str) {
+    let choice = json!({ "source": api(model), "key": key, "share": true });
+    device.call("ai.select", choice).await.unwrap();
+}
+
+/// Waits until the device has this model and this key.
+async fn until_shared(device: &Device, model: &str, key: &str) {
+    let has_it = async || {
+        let sources = device.call("ai.sources", json!({})).await.unwrap();
+        let saved = device.app.secrets().unwrap().get(SERVICE).await.unwrap();
+        sources["recent"].as_array().unwrap().contains(&api(model)) && saved.as_deref() == Some(key)
+    };
+    let wait = async {
+        while !has_it().await {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), wait)
+        .await
+        .expect("the shared service");
+}
+
+async fn until_deleted(device: &Device) {
+    let wait = async {
+        while device.app.secrets().unwrap().get(SERVICE).await.unwrap().is_some() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(20), wait)
+        .await
+        .expect("the end of the key");
+}
+
+#[tokio::test]
+async fn an_api_service_goes_to_the_other_devices_with_its_key() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    save_api(&b, "small", "key-1").await;
+    until_shared(&a, "small", "key-1").await;
+    // The user did not choose it on this device.
+    let sources = a.call("ai.sources", json!({})).await.unwrap();
+    assert_eq!(sources["selected"], Value::Null);
+    let record = a.app.store().unwrap().get::<Value>("aiService", SERVICE).unwrap();
+    assert!(!record.unwrap().to_string().contains("key-1"));
+
+    // A new model and a new key also reach a device that uses the service.
+    a.call("ai.select", json!({ "source": api("small") })).await.unwrap();
+    save_api(&b, "large", "key-2").await;
+    until_shared(&a, "large", "key-2").await;
+    let sources = a.call("ai.sources", json!({})).await.unwrap();
+    assert_eq!(sources["selected"], api("large"));
+
+    // Without a new key, only the model changes.
+    save_api(&a, "huge", "").await;
+    until_shared(&b, "huge", "key-2").await;
+
+    a.call("ai.deleteKey", json!({ "id": SERVICE })).await.unwrap();
+    until_deleted(&b).await;
+    let sources = b.call("ai.sources", json!({})).await.unwrap();
+    assert_eq!((&sources["selected"], &sources["recent"]), (&Value::Null, &json!([])));
+
+    // The user can save it again.
+    save_api(&b, "small", "key-3").await;
+    until_shared(&a, "small", "key-3").await;
+}
+
+#[tokio::test]
+async fn a_device_gets_a_service_after_it_was_offline() {
+    let world = World::new();
+    let (a, mut b) = pair(&world).await;
+    b.app.close().await;
+    save_api(&a, "small", "key-1").await;
+    world.start_again(&mut b).await;
+    until_shared(&b, "small", "key-1").await;
+}
+
+#[tokio::test]
+async fn a_device_gives_only_the_shared_key_of_the_right_stamp() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    save_api(&a, "small", "key-1").await;
+    let record = a.app.store().unwrap().get::<Value>("aiService", SERVICE).unwrap();
+    let stamp = record.unwrap()["key"].as_str().unwrap().to_string();
+    let fake = Fake::new(&world, &b).await;
+    let connection = fake.connect(&a).await;
+    let ask_key = async |id: &str, stamp: &str| {
+        let (id, stamp) = (id.into(), stamp.into());
+        match ask(&connection, &Request::Key { id, stamp }, REPLY_LIMIT).await {
+            Ok((Reply::Key { key }, _)) => key,
+            _ => panic!("another reply"),
+        }
+    };
+    assert_eq!(ask_key(SERVICE, &stamp).await.as_deref(), Some("key-1"));
+    assert_eq!(ask_key(SERVICE, "other").await, None);
+    // The key of the device itself is in the same key store.
+    assert!(a.app.secrets().unwrap().get("session").await.unwrap().is_some());
+    assert_eq!(ask_key("session", &stamp).await, None);
+}
