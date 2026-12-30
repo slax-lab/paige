@@ -516,7 +516,7 @@ export interface Commands {
   /** Brings a deleted note back with the same ID, on all devices. */
   "notes.restore": { args: { kind: "highlight"; item: Highlight } | { kind: "bookmark"; item: Bookmark }; result: null };
 
-  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. */
+  /** `computer` is `false` on a phone. A phone has no programs, so its source is an API. It answers after the computer. */
   "ai.sources": {
     args: None;
     result: {
@@ -525,6 +525,8 @@ export interface Commands {
       codex: boolean;
       agy: boolean;
       selected?: AiSource;
+      /** On a phone: its API answers, also while a computer is online. */
+      phoneFirst: boolean;
       /** The last choice of each program and of each service. */
       recent: AiSource[];
       /** All saved keys, also of sources that are not selected now. */
@@ -539,8 +541,11 @@ export interface Commands {
   "ai.remote": { args: None; result: AiOffer | null };
   /** Changes the choice of that computer. An API must be one of `recent`. */
   "ai.selectRemote": { args: { source: AiSource }; result: null };
-  /** `key` is only for the API types. It goes to the key store of the system. */
-  "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
+  /** `key` is only for the API types. It goes to the key store of the system. `null` on a phone also empties `recent`.
+   *  `phoneFirst` is for a phone: its API then answers, also while a computer is online. */
+  "ai.select": { args: { source: AiSource | null; key?: string; phoneFirst?: boolean }; result: null };
+  /** Only on a phone. The computer answers first again, and the API of the phone stays for the time without it. */
+  "ai.computerFirst": { args: None; result: null };
   /** Without its key, a public service is not selected any more. */
   "ai.deleteKey": { args: { id: string }; result: null };
   /** Sends a very short question to the selected source. Fails with the code of the problem. */

@@ -226,12 +226,7 @@ export function Composer(props: {
           <span className="learn-choices" title={sent} hidden={voice.active}>
             {route?.sources.computer && <OwnMenus sources={route.sources} at={route.at} />}
             {route && !route.sources.computer && (
-              <PhoneMenus
-                sources={route.sources}
-                at={route.at}
-                // A computer that is online without an AI also has a name. The user can choose one from here.
-                computer={route.route.via === "local" ? undefined : route.route.name}
-              />
+              <PhoneMenus sources={route.sources} at={route.at} route={route.route} />
             )}
           </span>
           {voice.controls ?? voice.button}

@@ -758,6 +758,104 @@ async fn a_phone_does_not_answer_and_a_computer_that_goes_away_is_an_error() {
     assert_eq!(computer_online(&b.app).await, Computer::Offline);
 }
 
+/// Asks on this device and waits for the end of the question.
+async fn ask_here(device: &Device) -> Value {
+    let question = device.call("ai.ask", json!({ "question": "Why?" })).await.unwrap();
+    for _ in 0..1500 {
+        let all = device.call("ai.questions", json!({})).await.unwrap();
+        let now = all.as_array().unwrap().iter().find(|one| one["id"] == question["id"]);
+        if let Some(now) = now.filter(|now| now["status"] != "answering") {
+            return now.clone();
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the question has no end");
+}
+
+#[tokio::test]
+async fn a_phone_with_an_api_asks_the_computer_first() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let rest = Arc::new(Notify::new());
+    give_source(&b, rest.clone()).await;
+    // The computer is online, but it has no AI yet.
+    assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "local");
+
+    give_source(&a, rest.clone()).await;
+    let route = b.call("ai.route", json!({})).await.unwrap();
+    assert_eq!(route, json!({ "via": "computer", "name": "a" }));
+    rest.notify_one();
+    let done = ask_here(&b).await;
+    assert_eq!(
+        (&done["status"], &done["answeredBy"]),
+        (&json!("done"), &json!("a · 127.0.0.1"))
+    );
+
+    // The user puts the API first, but a computer still does the work on a whole book.
+    let own = b.call("ai.sources", json!({})).await.unwrap()["selected"].clone();
+    b.call("ai.select", json!({ "source": own, "phoneFirst": true }))
+        .await
+        .unwrap();
+    assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "local");
+    let whole = b.call("ai.route", json!({ "wholeBook": true })).await.unwrap();
+    assert_eq!(whole["via"], "computer");
+    rest.notify_one();
+    assert_eq!(ask_here(&b).await["answeredBy"], "127.0.0.1");
+    b.call("ai.computerFirst", json!({})).await.unwrap();
+    assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "computer");
+    let on_computer = a.call("ai.computerFirst", json!({})).await.unwrap_err();
+    assert_eq!(on_computer.code, "badRequest");
+
+    a.app.close().await;
+    assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "local");
+    rest.notify_one();
+    let done = ask_here(&b).await;
+    assert_eq!(
+        (&done["status"], &done["answeredBy"]),
+        (&json!("done"), &json!("127.0.0.1"))
+    );
+}
+
+#[tokio::test]
+async fn the_api_answers_when_the_computer_goes_away_before_its_answer() {
+    for (piece, status) in [(None, "done"), (Some("half"), "failed")] {
+        let world = World::new();
+        let (a, b) = pair(&world).await;
+        let rest = Arc::new(Notify::new());
+        give_source(&b, rest.clone()).await;
+        rest.notify_one();
+        let id = a.id();
+        let fake = Fake::new(&world, &a).await;
+        let connection = fake.connect(&b).await;
+        soon("the connection", 5, || online(&b, &id)).await;
+        tokio::spawn(async move {
+            while let Ok((mut send, mut receive)) = connection.accept_bi().await {
+                let reply = match read(&mut receive).await.unwrap() {
+                    Request::Ask { .. } => {
+                        if let Some(text) = piece {
+                            write(&mut send, &Reply::Text { text: text.into() }).await.unwrap();
+                            sleep(Duration::from_millis(300)).await;
+                        }
+                        connection.close(0u32.into(), b"");
+                        return;
+                    }
+                    Request::Status => Reply::Status {
+                        answers: true,
+                        time: None,
+                    },
+                    _ => Reply::Done { name: String::new() },
+                };
+                write(&mut send, &reply).await.unwrap();
+            }
+        });
+        assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "computer");
+        let end = ask_here(&b).await;
+        assert_eq!(end["status"], status, "{end}");
+        // Two answers must not mix.
+        assert_eq!(end["answer"], piece.unwrap_or("one two"));
+    }
+}
+
 #[tokio::test]
 async fn a_removed_device_loses_all_its_connections() {
     let world = World::new();

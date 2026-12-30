@@ -1,13 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { type CallError, call } from "../api";
 import type { AiSource, Commands } from "../commands";
+import { Mark } from "../ui/Mark";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { ApiFields } from "./ApiFields";
 import { useRoute } from "./Ask";
-import { saveSource } from "./choice";
+import { saveInSettings } from "./choice";
 import { ConfirmButton, Loaded } from "./parts";
-import { CLAUDE, isApi, providerOf } from "./providers";
+import { apiName, CLAUDE, isApi, providerOf } from "./providers";
 import { errorText, texts } from "./text";
 
 type Sources = Commands["ai.sources"]["result"];
@@ -31,34 +32,22 @@ export function AiSettings() {
   return (
     <>
       <Loaded from={sources}>
-        {(data) => (
-          <>
-            {!data.computer && !data.selected && <Computer />}
-            <SourceForm sources={data} onSaved={sources.reload} />
-          </>
-        )}
+        {(data) => <SourceForm sources={data} onSaved={sources.reload} />}
       </Loaded>
       <DailyChoice />
     </>
   );
 }
 
-/** On a phone without its own source: the computer that answers. */
-function Computer() {
+/** On a phone: who answers now. */
+function Now({ selected }: { selected?: AiSource }) {
   const text = useText(texts);
   const [data] = useRoute();
-  const route = data?.route;
-  return (
-    <div className="rows-group">
-      <div className="rows">
-        <p className="row">
-          <span className="row-text">{text.aiComputer}</span>
-          <span className="row-value">{route && (route.name ?? text.aiOffline)}</span>
-        </p>
-      </div>
-      <p className="rows-note">{route?.via === "none" && route.name ? text.route.noSource(route.name) : text.aiPhone}</p>
-    </div>
-  );
+  if (!data) return null;
+  const { via, name } = data.route;
+  if (via === "local") return isApi(selected) ? text.aiNow(apiName(selected)) : null;
+  if (via === "computer") return text.route.computer(name ?? "");
+  return name ? text.route.noSource(name) : text.aiNobody;
 }
 
 /** The choice is for all devices of the user. */
@@ -95,6 +84,8 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
   const [type, setType] = useState<Type>(typeOf(selected));
   const lastApi = selected && isApi(selected) ? selected : sources.recent.findLast(isApi);
   const [provider, setProvider] = useState(lastApi ? providerOf(lastApi) : CLAUDE);
+  /** On a phone, the fields of the API are open. */
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ status: "saved" | "testing" | "good" | "failed"; detail?: string }>();
   const busy = state?.status === "testing";
 
@@ -110,7 +101,14 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
 
   const save = (source: AiSource | null, key?: string) =>
     run(async () => {
-      await saveSource(source, key || undefined);
+      await saveInSettings(() => call("ai.select", { source, key: key || undefined }));
+      await onSaved();
+      return { status: "saved" };
+    });
+
+  const computerFirst = () =>
+    run(async () => {
+      await saveInSettings(() => call("ai.computerFirst"));
       await onSaved();
       return { status: "saved" };
     });
@@ -156,45 +154,81 @@ function SourceForm({ sources, onSaved }: { sources: Sources; onSaved: () => Pro
     </div>
   );
 
-  const same = selected && typeOf(selected) === type && (!isApi(selected) || providerOf(selected) === provider);
+  const fields = (
+    <ApiFields
+      sources={sources}
+      provider={provider}
+      onProvider={(id) => {
+        setProvider(id);
+        setState(undefined);
+      }}
+      busy={busy}
+      onSave={save}
+    />
+  );
+
+  // A phone has no choice of a type.
+  const same = selected && (!computer || typeOf(selected) === type) && (!isApi(selected) || providerOf(selected) === provider);
 
   return (
     // Enter in a field must not reload the page. The button in the fields saves.
     <form className="learn-ai" onSubmit={(event) => event.preventDefault()} autoComplete="off">
-      <div className="rows-group" role="radiogroup" aria-label={text.aiChoose}>
+      <div className="rows-group" role={computer ? "radiogroup" : "group"} aria-label={text.aiChoose}>
         <h2 className="rows-title">{text.aiChoose}</h2>
-        <div className="rows">
-          {computer && (
-            <>
-              {option("claude", text.claude, sources.claude ? text.installed : text.missingClaude, sources.claude)}
-              {option("codex", text.codex, sources.codex ? text.installed : text.missingCodex, sources.codex)}
-              {option("agy", text.agy, sources.agy ? text.installed : text.missingAgy, sources.agy)}
-            </>
-          )}
-          {option(
-            "api",
-            text.api,
-            computer ? text.apiNote : text.apiNotePhone,
-            true,
-            <ApiFields
-              sources={sources}
-              provider={provider}
-              onProvider={(id) => {
-                setProvider(id);
-                setState(undefined);
-              }}
-              busy={busy}
-              onSave={save}
-            />,
-          )}
-          {computer ? option("none", text.aiNone, text.aiNoneNote) : option("none", text.aiMyComputer, text.aiMyComputerNote)}
-        </div>
+        {computer ? (
+          <div className="rows">
+            {option("claude", text.claude, sources.claude ? text.installed : text.missingClaude, sources.claude)}
+            {option("codex", text.codex, sources.codex ? text.installed : text.missingCodex, sources.codex)}
+            {option("agy", text.agy, sources.agy ? text.installed : text.missingAgy, sources.agy)}
+            {option("api", text.api, text.apiNote, true, fields)}
+            {option("none", text.aiNone, text.aiNoneNote)}
+          </div>
+        ) : (
+          <ol className="rows learn-order">
+            <li className="row">
+              <span className="row-text">
+                {text.aiFirst}
+                <span className="small muted">{sources.phoneFirst ? text.aiFirstOff : text.aiFirstNote}</span>
+              </span>
+            </li>
+            <li>
+              <button type="button" className="row" aria-expanded={open} onClick={() => setOpen(!open)}>
+                <span className="row-text">
+                  {text.aiSecond}
+                  <span className="small muted">{sources.phoneFirst ? text.aiSecondOn : text.aiSecondNote}</span>
+                </span>
+                <span className="row-value">{isApi(selected) ? apiName(selected) : text.aiNoApi}</span>
+                <span className="row-next">
+                  <Mark name="next" size={16} />
+                </span>
+              </button>
+              {open && fields}
+            </li>
+          </ol>
+        )}
+        {!computer && (
+          <p className="rows-note">
+            <Now selected={selected} />
+          </p>
+        )}
         <p className="rows-note">{computer ? text.aiNote : text.aiNotePhone}</p>
-        {same && (
+        {(same || (!computer && selected)) && (
           <div className="rows learn-ai-test">
-            <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
-              {text.test}
-            </button>
+            {same && (
+              <button type="button" className="row row-action" disabled={busy} onClick={() => void test()}>
+                {computer ? text.test : text.testApi}
+              </button>
+            )}
+            {sources.phoneFirst && (
+              <button type="button" className="row row-action" disabled={busy} onClick={() => void computerFirst()}>
+                {text.aiComputerFirst}
+              </button>
+            )}
+            {!computer && (
+              <button type="button" className="row row-action" disabled={busy} onClick={() => void save(null)}>
+                {text.aiStopApi}
+              </button>
+            )}
           </div>
         )}
         <p role="status" className={state?.status === "failed" ? "rows-note error" : "rows-note"}>

@@ -35,8 +35,8 @@ let replaced = (_saved: boolean) => {};
 const here = queue();
 const onComputer = queue();
 
-/** Runs one change. A newer one replaces it: `isLast` is then `false`. */
-async function run<T>(choice: Choice | undefined, save: (isLast: () => boolean) => Promise<T>): Promise<T> {
+/** Runs one choice of a menu. A newer one replaces it: `isLast` is then `false`. */
+async function run(choice: Choice, save: (isLast: () => boolean) => Promise<void>) {
   const number = ++last;
   const isLast = () => number === last;
   let done = (_saved: boolean) => {};
@@ -55,28 +55,37 @@ async function run<T>(choice: Choice | undefined, save: (isLast: () => boolean) 
     if (isLast()) done(saved);
   };
   try {
-    const result = await save(isLast);
+    await save(isLast);
     end({ choice }, true);
-    return result;
   } catch (reason) {
     end({ error: { code: (reason as CallError).code, at: change.get().saves + 1 } }, false);
-    throw reason;
   }
 }
 
 /** A choice in a menu. The menu shows an error from `useChange`. */
-export function choose(choice: Choice) {
+export function choose(choice: Choice, isPhone: boolean) {
   const { source, remote } = choice;
-  run(choice, async (isLast) => {
+  void run(choice, async (isLast) => {
     if (remote) await onComputer(async () => isLast() && call("ai.selectRemote", { source }));
-    // Without its own service, the phone asks the computer. The services and their keys stay.
-    if (isLast()) await here(() => call("ai.select", { source: remote ? null : source }));
-  }).catch(() => {});
+    // A phone also keeps who answers first. Its services stay for the time without a computer.
+    if (!isLast()) return;
+    if (remote) await here(() => call("ai.computerFirst"));
+    else await here(() => call("ai.select", isPhone ? { source, phoneFirst: true } : { source }));
+  });
 }
 
-/** A choice in the settings. */
-export const saveSource = (source: AiSource | null, key?: string) =>
-  run(source ? { source, remote: false } : undefined, () => here(() => call("ai.select", { source, key })));
+/**
+ * A change in the settings. It does not replace a choice in a menu: on a phone, the settings keep the service, and the menu
+ * says who answers first.
+ */
+export async function saveInSettings(save: () => Promise<unknown>) {
+  try {
+    await here(save);
+  } finally {
+    const now = change.get();
+    change.set({ ...(now.saving && now), saves: now.saves + 1 });
+  }
+}
 
 /** Waits until the menu shows the AI that answers. Returns `false` if the change failed. */
 export async function settled(): Promise<boolean> {

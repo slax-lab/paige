@@ -62,9 +62,12 @@ pub struct Prompt {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Select {
     source: Option<source::AiSource>,
     key: Option<String>,
+    #[serde(default)]
+    phone_first: bool,
 }
 
 #[derive(Deserialize)]
@@ -143,9 +146,18 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
         }
         "sources" => reply(source::sources(app).await?),
         "select" => {
-            let Select { source, key } = args(value)?;
-            reply(source::select(app, source, key).await?)
+            let Select {
+                source,
+                key,
+                phone_first,
+            } = args(value)?;
+            source::select(app, source, key).await?;
+            if phone_first {
+                source::set_phone_first(app, true)?;
+            }
+            reply(())
         }
+        "computerFirst" => reply(source::set_phone_first(app, false)?),
         "models" => reply(models::models(app).await),
         "apiModels" => {
             let ApiModels { source, key } = args(value)?;

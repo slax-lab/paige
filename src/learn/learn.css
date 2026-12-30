@@ -1091,6 +1091,10 @@ form.learn-form {
   min-width: 0;
 }
 
+.learn-order button[aria-expanded="true"] .row-next {
+  transform: rotate(90deg);
+}
+
 .learn-ai-test {
   margin-top: var(--gap-3);
 }
