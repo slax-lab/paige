@@ -60,6 +60,10 @@
   min-width: 0;
 }
 
+.library-tools .menu-field {
+  flex: 0 1 240px;
+}
+
 /* On a phone, the tools are in the line of the views. */
 .library-search,
 .library-phone-tools,
