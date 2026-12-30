@@ -58,3 +58,10 @@ export async function clickTool(page: Page, name: string) {
   await menu.getByRole("button", { name, exact: true }).click();
   await expect(menu).toHaveCount(0);
 }
+
+/** Opens a menu of the app and clicks one of its choices. */
+export async function chooseIn(page: Page, label: string, name: string) {
+  await page.getByRole("button", { name: new RegExp(`^${label} `) }).click();
+  await page.getByRole("menu", { name: label }).getByRole("menuitemradio", { name, exact: true }).click();
+  await expect(page.getByRole("button", { name: `${label} ${name}`, exact: true })).toBeFocused();
+}
