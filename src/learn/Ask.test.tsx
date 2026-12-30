@@ -75,6 +75,32 @@ test("the answer grows while it arrives, and the record ends it", async () => {
   expect(screen.queryByRole("button", { name: "停止" })).toBeNull();
 });
 
+test("three dots move while the user waits for the first words", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  questions = [{ id: "dots", bookId: "b", question: "为什么？", answer: "", status: "answering", createdAt: 1 }];
+  const { container } = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  // A screen reader still gets the words.
+  expect((await screen.findByText("正在回答……")).className).toBe("learn-hidden");
+  expect(container.querySelectorAll(".learn-dots i")).toHaveLength(3);
+  await listening();
+  send("ai.answer", { id: "dots", text: "因为", status: "answering" });
+  await screen.findByText("因为");
+  expect(container.querySelector(".learn-dots")).toBeNull();
+});
+
+test.each(["electronic paper", "reduced motion"])("the words stay and no dots move with %s", async (reason) => {
+  vi.stubGlobal("matchMedia", () => ({ matches: reason === "reduced motion" }));
+  if (reason === "electronic paper") document.documentElement.dataset.theme = "eink";
+  try {
+    questions = [{ id: "still", bookId: "b", question: "为什么？", answer: "", status: "answering", createdAt: 1 }];
+    const { container } = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+    expect((await screen.findByText("正在回答……")).className).toBe("muted");
+    expect(container.querySelector(".learn-dots")).toBeNull();
+  } finally {
+    delete document.documentElement.dataset.theme;
+  }
+});
+
 test("the user sees that the app looks in the books, and in which ones", async () => {
   const base: Question = { id: "q2", bookId: "b", question: "在哪里？", answer: "", status: "answering", createdAt: 1 };
   questions = [base];

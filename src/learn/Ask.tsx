@@ -2,6 +2,7 @@ import { Fragment, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef
 import { type CallError, call, on } from "../api";
 import type { AiRoute, Commands, Events, Highlight, Place, Question, ReadingPoint } from "../commands";
 import { Mark } from "../ui/Mark";
+import { isEink } from "../ui/theme";
 import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { useVoice } from "../voice/useVoice";
@@ -508,7 +509,7 @@ export function QuestionItem(props: {
           </button>
         )}
         {status === "answering" && !answer && (
-          <p className="muted">{daily ? text.dailyWriting : live?.lookingUp ? text.lookingUp : text.answering}</p>
+          daily || live?.lookingUp ? <p className="muted">{daily ? text.dailyWriting : text.lookingUp}</p> : <Answering />
         )}
         {status === "queued" && (daily ? <p className="muted">{text.dailyWriting}</p> : <Queued />)}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
@@ -566,6 +567,23 @@ export function QuestionItem(props: {
       )}
       {open && <PostActions root={question} replies={replies} open={open} />}
     </li>
+  );
+}
+
+/** Three moving dots, as in a chat. The words stay where motion is not good: electronic paper and reduced motion. */
+function Answering() {
+  const text = useText(texts);
+  const [still] = useState(() => isEink() || matchMedia("(prefers-reduced-motion: reduce)").matches);
+  if (still) return <p className="muted">{text.answering}</p>;
+  return (
+    <p className="muted">
+      <span className="learn-hidden">{text.answering}</span>
+      <span className="learn-dots" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </span>
+    </p>
   );
 }
 
