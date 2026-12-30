@@ -535,8 +535,9 @@ fn delete(app: &App, Delete { ids, everything }: &Delete) -> Result<()> {
     }
     // The book is the last record. If the app stops before that, the user can delete the book again.
     if *everything {
-        let _change = app.ai().change_questions();
         for kind in PARTS {
+            // Only for the questions, because a book can have thousands of other records.
+            let _change = (kind == crate::ai::QUESTION).then(|| app.ai().change_questions());
             for (id, data) in store.list::<Value>(kind)? {
                 if books.iter().any(|book| data["bookId"] == ***book) {
                     store.delete(kind, &id)?;
