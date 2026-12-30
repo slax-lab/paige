@@ -675,3 +675,50 @@ test("an old choice of the computer does not hide the service of the phone", asy
   await menu("模型 deepseek-flash");
   open();
 });
+
+test("the open settings follow a slow choice of the menu", async () => {
+  phoneAndComputer(deepseek);
+  const panel = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  const open = gate("ai.selectRemote");
+  fireEvent.click(await menu("模型 deepseek-flash"));
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Claude/ }));
+  panel.unmount();
+  render(<AiSettings />);
+  await screen.findByRole("button", { name: "改回电脑优先" });
+  open();
+  await screen.findByText("电脑在线时，先由它回答。");
+  expect(screen.queryByRole("button", { name: "改回电脑优先" })).toBeNull();
+});
+
+test("a panel that opens again shows why the question did not go out", async () => {
+  replies["ai.ask"] = { code: "storage", message: "x" };
+  const open = gate("ai.ask");
+  const first = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  first.unmount();
+  const second = render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  open();
+  await screen.findByRole("alert");
+  expect(field().value).toBe("为什么？");
+  second.unmount();
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await listening();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("words that the user adds while a question goes out stay in the field", async () => {
+  const open = gate("ai.ask");
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  fireEvent.change(field(), { target: { value: "为什么？" } });
+  fireEvent.keyDown(field(), { key: "Enter" });
+  await waitFor(() => expect(asked()).toHaveLength(1));
+  // A field that is read-only can close the keyboard of a phone.
+  expect(field().readOnly).toBe(false);
+  fireEvent.change(field(), { target: { value: "为什么？还有" } });
+  open();
+  await waitFor(() => expect(calls.filter(([name]) => name === "ai.questions").length).toBeGreaterThan(1));
+  expect(field().value).toBe("为什么？还有");
+  fireEvent.change(field(), { target: { value: "" } });
+});

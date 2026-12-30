@@ -26,6 +26,8 @@ function previewText(answer: string) {
 const drafts = shared<Record<string, string>>({});
 /** The drafts that go out now. A panel that opens again must not send them a second time. */
 const sends = shared<Record<string, boolean>>({});
+/** Why a draft did not go out. */
+const failures = shared<Record<string, string | undefined>>({});
 
 /** The message that Paige writes each day. It has no question and no book. */
 export const isDaily = (question: Question) => question.id.startsWith("daily/");
@@ -99,7 +101,10 @@ export function Composer(props: {
   const { bookId, place, answering } = props;
   const draftKey = props.topicId ? `topic/${props.topicId}` : (bookId ?? "");
   const draft = drafts.use()[draftKey] ?? "";
-  const [error, setError] = useState<string>();
+  const error = failures.use()[draftKey];
+  const setError = (code?: string) => failures.set({ ...failures.get(), [draftKey]: code });
+  // Only a panel that was closed at the failure still has to show it.
+  useEffect(() => () => failures.set({ ...failures.get(), [draftKey]: undefined }), [draftKey]);
   const sending = sends.use()[draftKey] ?? false;
   const field = useRef<HTMLTextAreaElement>(null);
   const note = useId();
@@ -147,7 +152,8 @@ export function Composer(props: {
         topicId: props.topicId,
         quoteId: props.quote?.id,
       });
-      change("");
+      // The user can write more during a slow change of the AI.
+      if (drafts.get()[draftKey] === draft) change("");
       await props.onAsked();
     } catch (reason) {
       setError((reason as CallError).code);
@@ -218,7 +224,6 @@ export function Composer(props: {
             place ? text.askAboutPlace : bookId ? text.askAboutBook : props.newTopic ? text.newTopic : text.askPaige
           }
           value={draft}
-          readOnly={sending}
           onChange={(event) => change(event.target.value)}
           onKeyDown={onKeyDown}
         />

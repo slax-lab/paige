@@ -6,7 +6,7 @@ import { useText } from "../ui/text";
 import { useData } from "../ui/useData";
 import { ApiFields } from "./ApiFields";
 import { useRoute } from "./Ask";
-import { saveInSettings } from "./choice";
+import { saveInSettings, useChange } from "./choice";
 import { ConfirmButton, Loaded } from "./parts";
 import { apiName, CLAUDE, isApi, providerOf } from "./providers";
 import { errorText, texts } from "./text";
@@ -28,7 +28,9 @@ export function useAiSummary(): string | undefined {
 
 /** A page of the settings: the AI source of this device. */
 export function AiSettings() {
-  const sources = useData(() => call("ai.sources"), []);
+  // A choice in a menu can end while this page is open.
+  const { saves } = useChange();
+  const sources = useData(() => call("ai.sources"), [], [saves]);
   return (
     <>
       <Loaded from={sources}>
