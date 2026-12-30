@@ -527,6 +527,8 @@ export interface Commands {
       codex: boolean;
       agy: boolean;
       selected?: AiSource;
+      /** On a phone: its API answers, also while a computer is online. */
+      phoneFirst: boolean;
       /** The last choice of each program and of each service. */
       recent: AiSource[];
       /** All saved keys, also of sources that are not selected now. */
@@ -541,9 +543,18 @@ export interface Commands {
   "ai.remote": { args: None; result: AiOffer | null };
   /** Changes the choice of that computer. An API must be one of `recent`. */
   "ai.selectRemote": { args: { source: AiSource }; result: null };
-  /** `key` is only for the API types. It goes to the key store of the system. `null` on a phone also empties `recent`. */
-  "ai.select": { args: { source: AiSource | null; key?: string }; result: null };
-  /** Without its key, a public service is not selected any more. */
+  /**
+   * `key` is only for the API types. It goes to the key store of the system. With `share` or a new key, the other devices
+   * of the user get the service, its model and its key. `null` on a phone also empties `recent` until the next sync.
+   * `phoneFirst` is for a phone: its API then answers, also while a computer is online.
+   */
+  "ai.select": {
+    args: { source: AiSource | null; key?: string; share?: boolean; phoneFirst?: boolean };
+    result: null;
+  };
+  /** Only on a phone. The computer answers first again, and the API of the phone stays for the time without it. */
+  "ai.computerFirst": { args: None; result: null };
+  /** Without its key, a public service is not selected any more. The other devices also delete a shared key. */
   "ai.deleteKey": { args: { id: string }; result: null };
   /** Sends a very short question to the selected source. Fails with the code of the problem. */
   "ai.test": { args: None; result: { name: string } };

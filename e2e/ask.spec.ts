@@ -197,7 +197,7 @@ test("a question without selected text says that it is about the whole book", as
   await page.locator(".reader-bar").getByRole("button", { name: "提问" }).click();
   const field = page.getByLabel("想问什么");
   await expect(page.locator(".learn-ask form")).toContainText("关于整本书");
-  await expect(field).toHaveAccessibleDescription(/没有选中文字，所以不会发送正文。/);
+  await expect(field).toHaveAccessibleDescription(/不会发送正文。/);
 
   // The note is true: the model gets no text of the book.
   await field.fill("这本书讲什么？");
@@ -347,8 +347,20 @@ test("a phone answers with its own key, without a computer", async ({ page, devi
   await content.getByLabel("地址").fill(url);
   await content.getByRole("textbox", { name: "API 密钥" }).fill("phone-key");
   await content.getByRole("button", { name: "读取模型列表" }).click();
-  await chooseIn(page, "从 2 个里选", "large");
-  await expect(content.getByLabel("模型", { exact: true })).toHaveValue("large");
+  // The menu replaces the text field.
+  const typed = content.getByLabel("模型", { exact: true });
+  await expect(typed).toHaveCount(0);
+  await content.getByRole("button", { name: "模型 请选择" }).click();
+  const menu = content.getByRole("menu", { name: "模型" });
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["small", "large"]);
+  await menu.getByRole("menuitem", { name: "输入其他名称……" }).click();
+  await expect(typed).toBeFocused();
+  await typed.fill("private");
+  await content.getByRole("button", { name: "读取模型列表" }).click();
+  await content.getByRole("button", { name: "模型 private" }).click();
+  await expect(menu.getByRole("menuitemradio")).toHaveText(["private", "small", "large"]);
+  await page.keyboard.press("Escape");
+  await chooseIn(page, "模型", "large");
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-key-${test.info().project.name}.png`, fullPage: true });
   expect(await content.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await content.getByRole("button", { name: "保存" }).click();
