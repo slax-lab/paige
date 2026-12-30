@@ -183,6 +183,30 @@ test("a saved key stays private during edits and failed saves", async ({ page, d
   expect(await here.call("ai.voice")).toMatchObject({ hasKey: true });
 });
 
+test("a late frame does not move the focus while the user types a key", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  const saved = { provider: "iflytek", enabled: true, appId: "123456", accessId: "demoId", key: "example-secret" };
+  await here.call("ai.setVoice", saved);
+  await page.goto(here.url);
+  await openSettings(page, "语音识别");
+  // A busy device draws the next frame late. The test decides when it comes.
+  await page.evaluate(() => {
+    const late: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (run) => late.push(run);
+    Object.assign(window, { drawLate: () => late.splice(0).forEach((run) => run(performance.now())) });
+  });
+  await page.getByRole("button", { name: "管理密钥" }).click();
+  await expect(page.getByLabel("appId")).toBeFocused();
+  const secret = page.getByLabel("accessKeySecret");
+  await secret.click();
+  await page.keyboard.type("do-not-");
+  await page.evaluate(() => (window as unknown as { drawLate: () => void }).drawLate());
+  await page.keyboard.type("transfer");
+  await expect(secret).toHaveValue("do-not-transfer");
+  // This field shows its text.
+  await expect(page.getByLabel("appId")).toHaveValue("");
+});
+
 async function microphone(page: Page) {
   await page.addInitScript(() => {
     // Exercise the real audio worklet without a hardware microphone.
