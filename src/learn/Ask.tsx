@@ -56,7 +56,7 @@ export function AskPanel(props: {
   const { bookId } = props;
   const history = useRef<HTMLElement>(null);
   const questions = useData(() => call("ai.questions", { bookId }), ["qa"], [bookId]);
-  const live = useLive();
+  const live = useLive(questions.data);
   const answering = findAnswering(questions.data);
   return (
     <div className="learn-ask">
@@ -339,9 +339,18 @@ interface TopicActions {
  * The answers that arrive now, by the ID of the question. The core sends each step only once, so use this in the
  * component that loads the questions: an answer can start before the list is there.
  */
-export function useLive() {
+export function useLive(questions?: Question[]) {
   const [live, setLive] = useState<Record<string, Events["ai.answer"]>>({});
   useEffect(() => on("ai.answer", (event) => setLive((old) => ({ ...old, [event.id]: event }))), []);
+  // The record of an answer that ended has everything. A later retry must not show the old end.
+  useEffect(() => {
+    const ended = new Set(questions?.filter(({ status }) => status !== "answering").map(({ id }) => id));
+    setLive((old) => {
+      // A slow list can be older than a step that arrives now, so only an end goes away.
+      const left = Object.entries(old).filter(([id, { status }]) => status === "answering" || !ended.has(id));
+      return left.length < Object.keys(old).length ? Object.fromEntries(left) : old;
+    });
+  }, [questions]);
   return live;
 }
 

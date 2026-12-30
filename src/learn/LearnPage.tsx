@@ -57,7 +57,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   const [topic, setTopic] = useState<string>();
   const [quoteId, setQuoteId] = useState<string>();
   const [fresh, setFresh] = useState<string>();
-  const live = useLive();
+  const live = useLive(page.data?.questions);
   // The first question about a highlight becomes the topic. The conversation stays open then.
   const post = topic ? posts.find(({ id, highlight }) => id === topic || highlight?.id === topic) : undefined;
   const root = post?.question;
@@ -103,6 +103,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
           <h1>{text.title}</h1>
           {days.data && page.data && (
             <ReadingTime
+              live={live}
               days={days.data}
               questions={page.data.questions}
               titleOf={(bookId) => page.data?.titles.get(bookId) ?? text.deletedBook}

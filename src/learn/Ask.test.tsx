@@ -103,6 +103,23 @@ test("the panel keeps a step of the answer that comes before the list of questio
   await screen.findByText("正在翻书……");
 });
 
+test("a retry does not show the end of the last try", async () => {
+  const base: Question = { id: "q4", bookId: "b", question: "在哪里？", answer: "", status: "answering", createdAt: 1 };
+  questions = [base];
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("正在回答……");
+  await listening();
+  send("ai.answer", { id: "q4", text: "旧的一半", status: "failed", errorCode: "answerFailed" });
+  questions = [{ ...base, answer: "旧的一半", status: "failed", errorCode: "answerFailed" }];
+  send("records.changed", { kinds: ["qa"], remote: false });
+  await screen.findByRole("button", { name: "再问一次" });
+  await listening();
+  questions = [base];
+  send("records.changed", { kinds: ["qa"], remote: false });
+  await screen.findByText("正在回答……");
+  expect(screen.queryByText("旧的一半")).toBeNull();
+});
+
 test("Enter sends the question, but not during the composition of a word", async () => {
   const here = { unit: "u", start: 7, progress: 0.3 };
   render(<AskPanel bookId="ime" place={place} here={here} onGoTo={() => {}} />);
