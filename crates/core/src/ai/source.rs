@@ -198,15 +198,20 @@ pub fn recent(app: &App) -> Result<Vec<AiSource>> {
     Ok(recent)
 }
 
-/// Saves the last choices and the selected source, and starts the work that waits for a source.
+/// Saves the last choices and the selected source.
 pub fn write(app: &App, recent: &[AiSource], selected: &Option<AiSource>) -> Result<()> {
     app.store()?.set_local(RECENT, &recent)?;
     app.store()?.set_local(SELECTED, selected)?;
+    announce(app);
+    Ok(())
+}
+
+/// Starts the work that waits for a source, and tells the interface.
+pub fn announce(app: &App) {
     app.ai().running.wake.notify_one();
     app.translation().wake.notify_one();
     app.plugins().wake.notify_one();
     app.emit("ai.selected", ());
-    Ok(())
 }
 
 /// With `share` or a new key, the other devices of the user get the service, its model and its key.
@@ -219,7 +224,7 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, sh
         }
         source.check()?;
         if let (Some(name), Some(key)) = (source.key_name(), key) {
-            app.secrets()?.set(&name, key).await?;
+            shared::replace_key(app, &name, key).await?;
         }
     }
     let mut recent = recent(app)?;
@@ -227,7 +232,7 @@ pub async fn select(app: &App, source: Option<AiSource>, key: Option<String>, sh
         recent.retain(|old| !old.is_same(source));
         recent.push(source.clone());
         if share || key.is_some() {
-            shared::publish(app, source, key.is_some()).await?;
+            shared::publish(app, source).await?;
         }
     }
     write(app, &recent, &source)
@@ -273,7 +278,7 @@ pub async fn select_offered(app: &App, source: AiSource) -> Result<()> {
     select(app, Some(source), None, false).await
 }
 
-/// A saved key. The key itself never leaves the core.
+/// The name of a saved key. The interface never gets the key itself.
 #[derive(Serialize)]
 struct Key {
     id: String,
@@ -301,8 +306,7 @@ pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     if !keys(app).await?.iter().any(|key| key.id == id) {
         return Err(Error::not_found("the key"));
     }
-    app.secrets()?.delete(id).await?;
-    shared::withdraw(app, id)?;
+    shared::delete_key(app, id).await?;
     // Without its key, a public service cannot answer. Without a source, questions go to another computer or wait.
     let is_lost = |source: &AiSource| source.needs_key() && source.key_name().as_deref() == Some(id);
     let mut recent = recent(app)?;

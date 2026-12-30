@@ -20,10 +20,21 @@ const STAMPS: &str = "ai.shared";
 
 type Stamps = BTreeMap<String, String>;
 
+/// Starts with the time, so the last key has the largest stamp. The clock of a record cannot decide that, because a
+/// device can save a new model while it still has an old key.
+fn new_stamp(last: Option<&String>) -> String {
+    let last = last.and_then(|last| u64::from_str_radix(last.get(..12)?, 16).ok());
+    format!(
+        "{:012x}{:016x}",
+        now_ms().max(last.map_or(0, |last| last + 1)),
+        random()
+    )
+}
+
 #[derive(Serialize, Deserialize)]
 struct Service {
     source: AiSource,
-    /// A new key gets a new random stamp. Not set for a server that needs no key.
+    /// A new key gets a new stamp. Not set for a server that needs no key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key: Option<String>,
 }
@@ -46,17 +57,32 @@ fn service(id: &str, data: Value) -> Option<Service> {
     (good && service.source.check().is_ok()).then_some(service)
 }
 
-/// Shares the service with all devices. The caller holds the lock of the sources and saved `new_key` already.
-pub async fn publish(app: &App, source: &AiSource, new_key: bool) -> Result<()> {
+/// Saves a new key without a stamp. A stop before `publish` then leaves no wrong stamp, and the devices still agree.
+pub async fn replace_key(app: &App, id: &str, key: &str) -> Result<()> {
+    let store = app.store()?;
+    let mut stamps = stamps(&store)?;
+    let old = stamps.remove(id);
+    store.set_local(STAMPS, &stamps)?;
+    let result = app.secrets()?.set(id, key).await;
+    if let (Err(_), Some(old)) = (&result, old) {
+        stamps.insert(id.into(), old);
+        store.set_local(STAMPS, &stamps)?;
+    }
+    result
+}
+
+/// Shares the service with all devices. The caller holds the lock of the sources and saved a new key already.
+pub async fn publish(app: &App, source: &AiSource) -> Result<()> {
     let Some(id) = source.key_name().filter(|_| source.can_share()) else {
         return Ok(());
     };
     let store = app.store()?;
     let old = store.get::<Value>(KIND, &id)?.and_then(|data| service(&id, data));
-    let mut key = old.and_then(|old| old.key);
-    if new_key || (key.is_none() && app.secrets()?.names().await?.contains(&id)) {
-        let stamp = format!("{:x}{:016x}", now_ms(), random());
-        let mut stamps = stamps(&store)?;
+    let mut stamps = stamps(&store)?;
+    let mut key = old.and_then(|old| old.key).max(stamps.get(&id).cloned());
+    // The user saved this key now, or in an older app that did not share it.
+    if !stamps.contains_key(&id) && app.secrets()?.names().await?.contains(&id) {
+        let stamp = new_stamp(key.as_ref());
         stamps.insert(id.clone(), stamp.clone());
         store.set_local(STAMPS, &stamps)?;
         key = Some(stamp);
@@ -65,21 +91,23 @@ pub async fn publish(app: &App, source: &AiSource, new_key: bool) -> Result<()> 
     app.put(KIND, &id, &Service { source, key })
 }
 
-/// Tells all devices to delete a key. The caller holds the lock of the sources and deletes the key of this device.
-pub fn withdraw(app: &App, id: &str) -> Result<()> {
+/// Deletes a key on all devices. The caller holds the lock of the sources.
+pub async fn delete_key(app: &App, id: &str) -> Result<()> {
     let store = app.store()?;
+    // The record comes first. After a stop, `apply` still deletes the key, and does not get it from another device.
+    if let Some(data) = store.get::<Value>(KIND, id)? {
+        match service(id, data) {
+            // A server that works without a key stays.
+            Some(Service { source, .. }) if !source.needs_key() => app.put(KIND, id, &Service { source, key: None })?,
+            _ => app.delete(KIND, id)?,
+        }
+    }
+    app.secrets()?.delete(id).await?;
     let mut stamps = stamps(&store)?;
     if stamps.remove(id).is_some() {
         store.set_local(STAMPS, &stamps)?;
     }
-    let Some(data) = store.get::<Value>(KIND, id)? else {
-        return Ok(());
-    };
-    match service(id, data) {
-        // A server that works without a key stays.
-        Some(Service { source, .. }) if !source.needs_key() => app.put(KIND, id, &Service { source, key: None }),
-        _ => app.delete(KIND, id),
-    }
+    Ok(())
 }
 
 /// Brings the sources and the keys of this device in line with the records. Returns the keys that it must get first.
@@ -115,6 +143,11 @@ pub async fn apply(app: &App) -> Result<Vec<Missing>> {
         };
         let has_key = names.contains(&id);
         match key {
+            // Another device saved a new model before it heard about the new key of this one.
+            Some(stamp) if has_key && stamps.get(&id).is_some_and(|own| *own > stamp) => {
+                let (source, key) = (source.clone(), stamps.get(&id).cloned());
+                app.put(KIND, &id, &Service { source, key })?;
+            }
             Some(stamp) if !has_key || stamps.get(&id) != Some(&stamp) => {
                 missing.push(Missing { id, stamp });
                 // Without any key, the service cannot answer yet.
@@ -159,7 +192,9 @@ pub async fn save_key(app: &App, missing: &Missing, key: &str) -> Result<()> {
     app.secrets()?.set(id, key).await?;
     let mut stamps = stamps(&store)?;
     stamps.insert(id.clone(), stamp.clone());
-    store.set_local(STAMPS, &stamps)
+    store.set_local(STAMPS, &stamps)?;
+    source::announce(app);
+    Ok(())
 }
 
 /// The key for another device of the user. `None` if this device does not have exactly this one.

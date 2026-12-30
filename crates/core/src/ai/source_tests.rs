@@ -1108,3 +1108,41 @@ async fn a_wrong_record_of_a_service_does_nothing() {
     super::shared::apply(app).await.unwrap();
     assert_eq!(sources_of(app).await["recent"][0]["baseUrl"], "http://192.168.1.2/v1");
 }
+
+/// Two devices could have changed the record, and the app could have stopped between two steps.
+#[tokio::test]
+async fn a_shared_key_survives_a_stop_and_an_older_record() {
+    let computer = Computer::new();
+    let app = &computer.app;
+    let store = app.store().unwrap();
+    let id = "ai.openai.https://api.example.com";
+    let source = AiSource::Openai {
+        base_url: "https://api.example.com/v1".into(),
+        model: "m".into(),
+    };
+    let record = || store.get::<Value>("aiService", id).unwrap().unwrap();
+    let foreign = |stamp: &str| json!({ "source": { "type": "openai", "baseUrl": "https://api.example.com/v1", "model": "m" }, "key": stamp });
+
+    // A key from an older app is shared, also if there is a key of another device that did not arrive.
+    app.secrets().unwrap().set(id, "own").await.unwrap();
+    let far = format!("{:012x}{:016x}", u64::MAX >> 20, 1);
+    app.put("aiService", id, &foreign(&far)).unwrap();
+    select(app, Some(source.clone()), None, true).await.unwrap();
+    let stamp = record()["key"].as_str().unwrap().to_string();
+    assert!(stamp > far);
+    assert!(super::shared::apply(app).await.unwrap().is_empty());
+
+    // The app stopped after the new key and before its stamp. The devices agree again on the key of the record.
+    let stamps = json!({ id: stamp });
+    store.set_local("ai.shared", &json!({})).unwrap();
+    let missing = super::shared::apply(app).await.unwrap();
+    assert_eq!(missing.len(), 1);
+    super::shared::save_key(app, &missing[0], "own").await.unwrap();
+    assert_eq!(store.local::<Value>("ai.shared").unwrap(), Some(stamps));
+
+    // The app stopped after the end of the record and before the end of the key.
+    app.delete("aiService", id).unwrap();
+    super::shared::apply(app).await.unwrap();
+    assert_eq!(app.secrets().unwrap().get(id).await.unwrap(), None);
+    assert_eq!(sources_of(app).await["selected"], Value::Null);
+}

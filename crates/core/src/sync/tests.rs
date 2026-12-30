@@ -1445,3 +1445,46 @@ async fn a_device_gives_only_the_shared_key_of_the_right_stamp() {
     assert!(a.app.secrets().unwrap().get("session").await.unwrap().is_some());
     assert_eq!(ask_key("session", &stamp).await, None);
 }
+
+#[tokio::test]
+async fn a_save_without_a_key_does_not_bring_an_old_key_back() {
+    let world = World::new();
+    let (a, mut b) = pair(&world).await;
+    save_api(&a, "small", "key-1").await;
+    until_shared(&b, "small", "key-1").await;
+    b.app.close().await;
+    save_api(&a, "small", "key-2").await;
+    a.app.close().await;
+
+    // This device does not know the new key yet.
+    let mut a = a;
+    world.start_again(&mut b).await;
+    save_api(&b, "large", "").await;
+    world.start_again(&mut a).await;
+    until_shared(&a, "large", "key-2").await;
+    until_shared(&b, "large", "key-2").await;
+}
+
+#[tokio::test]
+async fn the_interface_hears_about_a_key_that_arrives_after_its_service() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let mut events = b.app.subscribe();
+    let source = json!({ "type": "openai", "baseUrl": "http://192.168.1.2/v1", "model": "m" });
+    a.call("ai.select", json!({ "source": source, "key": "key-1" }))
+        .await
+        .unwrap();
+    let hears = async {
+        loop {
+            if events.recv().await.unwrap().name == "ai.selected" {
+                let sources = b.call("ai.sources", json!({})).await.unwrap();
+                if sources["keys"][0]["name"] == "192.168.1.2" {
+                    return;
+                }
+            }
+        }
+    };
+    timeout(Duration::from_secs(20), hears)
+        .await
+        .expect("the event of the key");
+}
