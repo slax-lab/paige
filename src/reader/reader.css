@@ -1039,7 +1039,9 @@
   display: grid;
   gap: var(--gap-1);
   max-width: 280px;
-  max-height: 30vh;
+  /* On a low screen, the menu must fit above or below a word in the middle. The rest of the menu, the line of the word
+     and the spaces need 126 pixels of each half. */
+  max-height: min(30vh, max(44px, 50vh - 126px));
   overflow-y: auto;
   margin-top: var(--gap-1);
   padding: var(--gap-2) var(--gap-3);

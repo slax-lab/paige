@@ -65,3 +65,23 @@ test("the menu works when the dictionary fails", async ({ page, device }) => {
   await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+test("on a phone on its side, the menu with a meaning does not cover the word", async ({ page, device }) => {
+  await page.setViewportSize({ width: 740, height: 340 });
+  const here = await device({ testLibrary: true });
+  const line = "<p>Some other words are here.</p>";
+  const body = `${line.repeat(3)}<p>They found it.</p>${line.repeat(8)}`;
+  await importBook(here, epub({ title: "Words", language: "en", chapters: { "a.xhtml": { title: "a", body } } }));
+  await page.goto(here.url);
+  await page.getByText("Words").first().click();
+  await expect(page.locator(".reader-foot")).toContainText("%");
+  await select(page, "found");
+  await expect(meaning(page)).toBeVisible();
+  const gap = () =>
+    page.evaluate(() => {
+      const box = document.querySelector(".reader-popover")?.getBoundingClientRect() as DOMRect;
+      const word = (document.querySelector(".reader-selected") ?? document.getSelection()?.getRangeAt(0))?.getBoundingClientRect() as DOMRect;
+      return Math.round(Math.max(word.top - box.bottom, box.top - word.bottom));
+    });
+  await expect.poll(gap).toBeGreaterThanOrEqual(10);
+});
