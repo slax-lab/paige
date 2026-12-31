@@ -16,6 +16,8 @@ export interface Request {
 export interface Page {
   items: OnlineBook[];
   next?: string;
+  /** The last part had no books. The next part waits for the user, so a faulty catalog gets no endless requests. */
+  empty?: boolean;
   loading: boolean;
   error?: CallError;
   /** Only for the source `web`. It is `null` if this device cannot search the web. */
@@ -71,7 +73,7 @@ export async function loadPage(request: Request) {
   let page: Page;
   try {
     const answer = await ask(old?.next ? { sourceId: request.sourceId, url: old.next } : request);
-    page = { ...answer, items: [...items, ...answer.items], loading: false };
+    page = { ...answer, items: [...items, ...answer.items], empty: !answer.items.length, loading: false };
   } catch (reason) {
     const error = reason as CallError;
     page = error.code === "cancelled" ? { items, loading: false, stopped: true } : { ...waiting, loading: false, error };

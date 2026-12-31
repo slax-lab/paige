@@ -103,7 +103,6 @@ const zh = {
   dailyNote:
     "选好 AI 的设备打开小舒时，每天写一次。会发给 AI 的内容：书架、阅读进度、划线、批注、最近的问答和做错的题。",
   close: "先到这里",
-  more: (count: number) => `更早的 ${count} 条`,
   deletedBook: "已删除的书",
 
   // The reading time
@@ -322,7 +321,6 @@ const en: typeof zh = {
   dailyNote:
     "A device with an AI writes once a day while it runs Paige. It sends the shelf, how far you have read, your highlights, your notes, the latest questions and the exercises you got wrong to the AI.",
   close: "Stop here",
-  more: (count) => `${count} earlier`,
   deletedBook: "Deleted book",
 
   readingTime: "Reading log",

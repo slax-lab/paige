@@ -34,7 +34,7 @@ pub fn open_library_covers(app: &App) -> Result<Url> {
 
 /// Searches the OPDS feed of Project Gutenberg.
 ///
-/// The feed gives one page for each request, and the interface asks for the next page only when the user wants it.
+/// The feed gives one page for each request, and the interface asks for the next page only near the end of the list.
 /// debt: Project Gutenberg plans to replace this feed with OPDS 2.0 in 2027. The new address is not public yet.
 pub async fn search_gutenberg(app: &App, query: &str, url: Option<Url>) -> Result<Page> {
     let base = gutenberg(app)?;
