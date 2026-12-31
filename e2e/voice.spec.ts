@@ -507,8 +507,6 @@ test("the model, the level, the microphone and the send button share one line", 
     process.env.SHOT && page.screenshot({ path: `${process.env.SHOT}-${test.info().project.name}-${name}.png` });
 
   const check = async (parts: (typeof card)[]) => {
-    // The line below the box is hidden during a change of the model, and then the box moves.
-    await expect(page.getByText("问题由你的电脑“书房”回答")).toBeVisible();
     // All boxes come from one moment.
     const others = await Promise.all(parts.map(async (part) => (await part.elementHandle())!));
     const [frame, field, ...boxes] = await card.evaluate((element, others) => {

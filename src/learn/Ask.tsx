@@ -186,7 +186,7 @@ export function Composer(props: {
   // The menus already name the AI of this device. During a change, the route is old.
   const { saving, saves } = useChange();
   const receiver = route && !saving && route.at >= saves && route.route.via !== "local" && (
-    <p className="small muted" title={sent}>
+    <p className="small muted learn-receiver" title={sent}>
       {routeText(text, route.route, route.sources.computer)}
     </p>
   );
@@ -203,7 +203,7 @@ export function Composer(props: {
           <span className="small muted">{text.wholeBookNote}</span>
         </p>
       )}
-      {bookId && receiver}
+      {receiver}
       <div className="learn-composer">
         {(place || props.quote) && (
           <blockquote className="learn-composer-quote">
@@ -269,7 +269,6 @@ export function Composer(props: {
           )}
         </div>
       </div>
-      {!bookId && receiver}
       {error && (
         <p className="error" role="alert">
           {errorText(text, error)}

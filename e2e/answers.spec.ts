@@ -171,6 +171,39 @@ esac
   await eventually(() => route(phone)).toBe("local");
 });
 
+for (const where of ["reader", "Learn"]) {
+  test(`the controls stay at their place when another AI answers (${where})`, async ({ page, device, model: api }) => {
+    const { computer, phone } = await pair(device);
+    await useModel(computer, api);
+    const own = { type: "openai", baseUrl: api.url, model: "own" };
+    await phone.call("ai.select", { source: own });
+    await importBook(phone, book);
+    await eventually(() => route(phone)).toBe("computer");
+    await page.goto(phone.url);
+    if (where === "reader") {
+      await openBook(page);
+      await openQuestions(page);
+    } else await page.getByRole("button", { name: "学习" }).click();
+
+    const model = page.locator(".learn-composer").getByRole("button", { name: /^模型/ });
+    const top = async () => (await model.boundingBox())?.y;
+    const line = page.getByText("问题由你的电脑“Test computer”回答");
+    await expect(line).toBeVisible();
+    // The panel first slides to its place.
+    await model.click({ trial: true });
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-line-${where}-${test.info().project.name}.png` });
+    const before = await top();
+    // The line goes away some time after a choice. A button that moves then loses the tap of the user.
+    await phone.call("ai.select", { source: own, phoneFirst: true });
+    await expect(line).toBeHidden();
+    await expect(model).toHaveText("own");
+    expect(await top()).toBe(before);
+    await phone.call("ai.computerFirst");
+    await expect(line).toBeVisible();
+    expect(await top()).toBe(before);
+  });
+}
+
 test("the computer answers first, and the API of the phone answers without it", async ({ page, device, model }) => {
   const { computer, phone } = await pair(device);
   await useModel(computer, model);
