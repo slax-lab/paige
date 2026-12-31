@@ -525,6 +525,28 @@ mod programs {
         );
     }
 
+    #[tokio::test]
+    async fn one_failed_program_does_not_drop_the_other_cached_models() {
+        let computer = Computer::new();
+        computer.install(
+            "claude",
+            r#"read -r line
+            echo '{"type":"control_response","response":{"response":{"models":[
+                {"value":"default","resolvedModel":"claude-b-2","displayName":"Default"},
+                {"value":"b","resolvedModel":"claude-b-2","displayName":"Opus 5.5","supportedEffortLevels":["low","medium"]}
+            ]}}}' | tr -d '\n'; echo"#,
+        );
+        computer.install("codex", "exit 1");
+        let first = computer.app.call("ai.models", json!({})).await.unwrap();
+        assert_eq!(first["claude"][0]["id"], json!("b"));
+        assert_eq!(first["codex"], json!([{ "name": "ChatGPT", "isDefault": true, "efforts": [] }]));
+
+        // Claude stays cached even though codex failed on the first call.
+        computer.install("claude", "exit 1");
+        let second = computer.app.call("ai.models", json!({})).await.unwrap();
+        assert_eq!(second["claude"], first["claude"]);
+    }
+
     /// Answers `agy`. The body prints the messages after the question.
     fn agy_body(answer: &str) -> String {
         format!(

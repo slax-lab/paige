@@ -293,9 +293,20 @@ export function useRoute() {
       }
     });
     load.run();
-    const stops = [on("sync.changed", load.run), on("ai.selected", load.run), onChange(load.run), load.stop];
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load.run();
+    };
+    const stops = [
+      on("sync.changed", load.run),
+      on("devices.changed", load.run),
+      on("ai.selected", load.run),
+      onChange(load.run),
+      load.stop,
+    ];
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", onVisible);
       for (const stop of stops) stop();
     };
   }, []);
