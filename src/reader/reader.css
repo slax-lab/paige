@@ -1055,6 +1055,27 @@
   margin: 0;
 }
 
+/* A phone on its side has little height, so the meaning is at the side of the buttons. The menu
+   fits above or below a word in the middle, also if a hyphen divides the word into two lines. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .reader-word-menu {
+    display: flex;
+    align-items: center;
+    max-width: min(700px, calc(100% - 16px));
+  }
+
+  .reader-word-menu .reader-menu-items {
+    flex-shrink: 0;
+  }
+
+  .reader-word-menu .reader-meaning {
+    max-height: min(30vh, 50vh - 84px);
+    margin: 0;
+    border-style: solid;
+    border-width: 0 0 0 var(--border);
+  }
+}
+
 .reader-meaning [lang="en"]:not(strong) {
   color: var(--muted);
 }

@@ -141,7 +141,7 @@ export function SelectionMenu(props: {
     ["nextPage", text.nextPage, onNextPage],
   ];
   return (
-    <Popover anchor={anchor} label={text.highlight} className="reader-menu" gap={handles ? 24 : 10} room={room}>
+    <Popover anchor={anchor} label={text.highlight} className={word ? "reader-menu reader-word-menu" : "reader-menu"} gap={handles ? 24 : 10} room={room}>
       {note && <p className="reader-note-preview">{note}</p>}
       <div className="reader-menu-items">
         {items.map(
