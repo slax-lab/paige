@@ -1039,7 +1039,9 @@
   display: grid;
   gap: var(--gap-1);
   max-width: 280px;
-  max-height: 30vh;
+  /* On a low screen, the menu must fit above or below a word in the middle. The rest of the menu, the line of the word
+     and the spaces need 126 pixels of each half. */
+  max-height: min(30vh, max(44px, 50vh - 126px));
   overflow-y: auto;
   margin-top: var(--gap-1);
   padding: var(--gap-2) var(--gap-3);
@@ -1051,6 +1053,27 @@
 
 .reader-meaning p {
   margin: 0;
+}
+
+/* A phone on its side has little height, so the meaning is at the side of the buttons. The menu
+   fits above or below a word in the middle, also if a hyphen divides the word into two lines. */
+@media (max-height: 500px) and (min-width: 560px) {
+  .reader-word-menu {
+    display: flex;
+    align-items: center;
+    max-width: min(700px, calc(100% - 16px));
+  }
+
+  .reader-word-menu .reader-menu-items {
+    flex-shrink: 0;
+  }
+
+  .reader-word-menu .reader-meaning {
+    max-height: min(30vh, 50vh - 84px);
+    margin: 0;
+    border-style: solid;
+    border-width: 0 0 0 var(--border);
+  }
 }
 
 .reader-meaning [lang="en"]:not(strong) {

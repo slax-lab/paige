@@ -65,3 +65,31 @@ test("the menu works when the dictionary fails", async ({ page, device }) => {
   await expect(page.locator('.reader-mark[data-style="line"]')).toHaveCount(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
+
+// Android phones have less height for the page than the screen has, because of the system bars.
+for (const height of [312, 340]) {
+  test(`on a phone on its side, the menu with a meaning does not cover the word (${height})`, async ({ page, device }) => {
+    await page.setViewportSize({ width: 740, height });
+    const here = await device({ testLibrary: true });
+    const words = ["house", "water", "river", "found", "bread"];
+    const body = words.map((word) => `<p>Here is ${word} again.</p>`).join("");
+    await importBook(here, epub({ title: "Words", language: "en", chapters: { "a.xhtml": { title: "a", body } } }));
+    await page.goto(here.url);
+    await page.getByText("Words").first().click();
+    await expect(page.locator(".reader-foot")).toContainText("%");
+    const gap = () =>
+      page.evaluate(() => {
+        const box = document.querySelector(".reader-popover")?.getBoundingClientRect() as DOMRect;
+        const word = (document.querySelector(".reader-selected") ?? document.getSelection()?.getRangeAt(0))?.getBoundingClientRect() as DOMRect;
+        return Math.round(Math.max(word.top - box.bottom, box.top - word.bottom));
+      });
+    for (const word of words.slice(1, 4)) {
+      await select(page, word);
+      await expect(meaning(page)).toBeVisible();
+      await expect.poll(gap, word).toBeGreaterThanOrEqual(10);
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => document.getSelection()?.removeAllRanges());
+      await expect(menu(page)).toHaveCount(0);
+    }
+  });
+}
