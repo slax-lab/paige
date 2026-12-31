@@ -142,6 +142,12 @@ form.learn-form {
   gap: var(--gap-3);
 }
 
+/* This line comes and goes when another AI answers. It is next to the list, so the list moves and the controls do not: a
+   button that moves loses the tap of the user. Only a narrow panel of the reader has the list below the field. */
+.learn-ask .learn-receiver {
+  order: 1;
+}
+
 /* One card holds the quote, the text and the controls. The card shows the focus of the field. */
 .learn-composer {
   display: flex;
@@ -355,6 +361,10 @@ form.learn-form {
 
   .learn-ask > form {
     flex: none;
+  }
+
+  .learn-ask .learn-receiver {
+    order: 0;
   }
 
   /* The reversed direction keeps the end in view while an answer grows. */
