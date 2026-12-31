@@ -28,16 +28,6 @@ const ARGS: &[&str] = &[
 
 const NO_TOOLS: &[&str] = &["--tools", ""];
 
-/// Only the web, and the small model. Nobody can answer a request for a permission, so the tools have it already.
-const SEARCH_ARGS: &[&str] = &[
-    "--tools",
-    "WebSearch,WebFetch",
-    "--allowedTools",
-    "WebSearch,WebFetch",
-    "--model",
-    "haiku",
-];
-
 /// A translation needs no long thinking. It would take several times the quota and the time.
 const TRANSLATION_ARGS: &[&str] = &["--model", "sonnet"];
 const TRANSLATION_ENVIRONMENT: &[(&str, &str)] = &[("MAX_THINKING_TOKENS", "0")];
@@ -59,7 +49,6 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, effort: Eff
             let args = [NO_TOOLS, ARGS, TRANSLATION_ARGS].concat();
             Process::start_with_file(&program, &args, system, TRANSLATION_ENVIRONMENT)?
         }
-        Effort::Search => Process::start_with_file(&program, &[SEARCH_ARGS, ARGS].concat(), system, &[])?,
     };
     let mut input = process.take_input();
     let write = async {

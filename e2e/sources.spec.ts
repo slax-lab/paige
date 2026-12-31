@@ -1,9 +1,6 @@
 import type { Page } from "@playwright/test";
-import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { expect, test as base } from "./device";
 import { makeEpub } from "./library-epub";
 import { openDetails } from "./shelf";
@@ -370,31 +367,56 @@ test("the about page has the full licences", async ({ page, device }) => {
   await expect(parts.getByText(/^(vite|vitest|jsdom|tauri-build)$/)).toHaveCount(0);
 });
 
-/** Installs a `claude` that keeps the words of the search and then runs `body`. */
-async function program(body: string): Promise<string> {
-  const directory = await mkdtemp(path.join(tmpdir(), "paige-programs-"));
-  await writeFile(path.join(directory, "claude"), `#!/bin/sh\ncat > '${directory}/prompt'\n${body}\n`);
-  await chmod(path.join(directory, "claude"), 0o755);
-  return directory;
+/** A local stand-in for the DeepSeek API. */
+interface DeepSeek {
+  url: string;
+  requests: any[];
 }
 
-const answer = (value: object) =>
-  `cat <<'END'\n${JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(value) })}\nEND`;
+async function deepseek(handle: (body: any, response: ServerResponse, request: IncomingMessage) => void): Promise<DeepSeek> {
+  const requests: any[] = [];
+  const server = createServer((request, response) => {
+    let raw = "";
+    request.on("data", (chunk) => (raw += chunk));
+    request.on("end", () => {
+      const body = JSON.parse(raw);
+      requests.push(body);
+      handle(body, response, request);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests };
+}
+
+const sse = (value: object) => {
+  const chunk = (delta: object, finish: string | null) =>
+    `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finish }] })}\n\n`;
+  return chunk({ content: JSON.stringify(value) }, null) + chunk({}, "stop") + "data: [DONE]\n\n";
+};
+
+const DEEPSEEK = { type: "openai", baseUrl: "https://api.deepseek.com", model: "deepseek-chat" };
 
 test("the AI finds a book on the web, and the user downloads it", async ({ page, device, online }) => {
   const book = { kind: "epub", title: "Alice", author: "Lewis Carroll", language: "en" };
-  const programs = await program(answer({ ...book, url: `${online.url}/ebooks/11.epub3.images`, sourcePage: "https://books.example.org/11" }));
-  const here = await device({ testLibrary: true, online: online.url, programs });
-  await here.call("ai.select", { source: { type: "claude" } });
+  const ai = await deepseek((_, response) =>
+    response.end(sse({ ...book, url: `${online.url}/ebooks/11.epub3.images`, sourcePage: "https://books.example.org/11" })),
+  );
+  const here = await device({ testLibrary: true, online: online.url, deepseek: ai.url });
+  await here.call("ai.select", { source: DEEPSEEK, key: "k" });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
-  await expect(page.getByText("搜索的文字会发给 Claude")).toBeVisible();
+  await expect(page.getByText("搜索的文字会发给 DeepSeek")).toBeVisible();
   await page.getByRole("searchbox").fill("alice");
   await page.getByRole("searchbox").press("Enter");
   const found = page.locator("section", { hasText: "网上找到的" });
   await expect(found.getByRole("link")).toHaveAttribute("href", "https://books.example.org/11");
   await expect(found.getByRole("link")).toHaveText("来自 books.example.org");
-  expect(await readFile(path.join(programs, "prompt"), "utf8")).toBe("alice");
+  await expect.poll(() => ai.requests.length).toBe(1);
+  const body = ai.requests[0];
+  expect(body.model).toBe("deepseek-flash");
+  expect(body.thinking).toEqual({ type: "enabled" });
+  expect(body.tools).toEqual([{ type: "deepseek_web_search" }, { type: "deepseek_read_url" }]);
+  expect(body.messages.at(-1).content).toBe("alice");
   // The direct search is there too.
   await expect(page.locator("section", { hasText: "古登堡计划" })).toContainText("Alice in Wonderland");
   await found.getByRole("button", { name: "下载" }).click();
@@ -403,9 +425,11 @@ test("the AI finds a book on the web, and the user downloads it", async ({ page,
 });
 
 test("the AI shows where to buy or borrow a book", async ({ page, device, online }) => {
-  const programs = await program(answer({ kind: "store", title: "新书", author: "某人", url: "https://shop.example.org/1" }));
-  const here = await device({ testLibrary: true, online: online.url, programs });
-  await here.call("ai.select", { source: { type: "claude" } });
+  const ai = await deepseek((_, response) =>
+    response.end(sse({ kind: "store", title: "新书", author: "某人", url: "https://shop.example.org/1" })),
+  );
+  const here = await device({ testLibrary: true, online: online.url, deepseek: ai.url });
+  await here.call("ai.select", { source: DEEPSEEK, key: "k" });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
@@ -418,14 +442,21 @@ test("the AI shows where to buy or borrow a book", async ({ page, device, online
 });
 
 test("the direct search stays when the AI finds nothing or fails", async ({ page, device, online }) => {
-  const programs = await program(`grep -q alice "$(dirname "$0")/prompt" && exit 1\n${answer({ kind: "none" })}`);
-  const here = await device({ testLibrary: true, online: online.url, programs });
-  await here.call("ai.select", { source: { type: "claude" } });
+  const ai = await deepseek((body, response) => {
+    if (body.messages.at(-1).content === "alice") {
+      response.writeHead(500, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: "busy", type: "api_error" } }));
+      return;
+    }
+    response.end(sse({ kind: "none" }));
+  });
+  const here = await device({ testLibrary: true, online: online.url, deepseek: ai.url });
+  await here.call("ai.select", { source: DEEPSEEK, key: "k" });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("alice");
   await page.getByRole("searchbox").press("Enter");
-  await expect(page.getByRole("alert")).toHaveText("AI 没有完成这次搜索。 这个程序出了问题。请在终端里运行它，看看它能不能用。");
+  await expect(page.getByRole("alert")).toHaveText("AI 没有完成这次搜索。 服务很忙。请过一会儿再试。");
   await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
   await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
   await page.getByRole("searchbox").fill("nothing");
@@ -446,9 +477,11 @@ test("a phone searches only the catalogs", async ({ page, device, online }) => {
 });
 
 test("the same words search again, also after the user chooses an AI", async ({ page, device, online }) => {
-  const programs = await program(`echo x >> "$(dirname "$0")/runs"\n${answer({ kind: "store", title: "新书", url: "https://shop.example.org/1" })}`);
-  const runs = async () => (await readFile(path.join(programs, "runs"), "utf8")).split("x").length - 1;
-  const here = await device({ testLibrary: true, online: online.url, programs });
+  const ai = await deepseek((_, response) =>
+    response.end(sse({ kind: "store", title: "新书", url: "https://shop.example.org/1" })),
+  );
+  const runs = () => ai.requests.length;
+  const here = await device({ testLibrary: true, online: online.url, deepseek: ai.url });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
   const search = page.getByRole("searchbox");
@@ -456,60 +489,59 @@ test("the same words search again, also after the user chooses an AI", async ({ 
   await search.press("Enter");
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
   // The old result was without an AI, so it does not count any more.
-  await here.call("ai.select", { source: { type: "claude" } });
+  await here.call("ai.select", { source: DEEPSEEK, key: "k" });
   const link = page.getByRole("link", { name: "在 shop.example.org 购买或借阅" });
   await expect(link).toBeVisible();
-  expect(await runs()).toBe(1);
+  expect(runs()).toBe(1);
   // Another model for the questions does not start a good search again.
-  await here.call("ai.select", { source: { type: "claude", model: "opus" } });
+  await here.call("ai.select", { source: { ...DEEPSEEK, model: "deepseek-v4-pro" }, key: "k" });
   await expect(link).toBeVisible();
-  expect(await runs()).toBe(1);
+  expect(runs()).toBe(1);
   await search.press("Enter");
   await expect.poll(runs).toBe(2);
   await expect(link).toBeVisible();
 });
 
 test("the user stops the search of the AI", async ({ page, device, online }) => {
-  const programs = await program(`echo $$ > "$(dirname "$0")/running"; sleep 600`);
-  const here = await device({ testLibrary: true, online: online.url, programs });
-  await here.call("ai.select", { source: { type: "claude" } });
+  let started = 0;
+  let closed = 0;
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on("end", () => {
+      started++;
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.write(": keep open\n\n");
+      response.on("close", () => closed++);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const here = await device({ testLibrary: true, online: online.url, deepseek: url });
+  await here.call("ai.select", { source: DEEPSEEK, key: "k" });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
-  /** Waits for a new run of the program and returns a check that tells if it still runs. */
-  let last = "";
-  const started = async () => {
-    const id = () => readFile(path.join(programs, "running"), "utf8").catch(() => "");
-    await expect.poll(async () => !["", last].includes(await id())).toBe(true);
-    last = await id();
-    const process_ = Number(last);
-    return () => {
-      try {
-        return process.kill(process_, 0);
-      } catch {
-        return false;
-      }
-    };
-  };
   await page.getByRole("searchbox").fill("alice");
   await page.getByRole("searchbox").press("Enter");
-  let runs = await started();
+  await expect.poll(() => started).toBe(1);
   await page.getByRole("button", { name: "停止", exact: true }).click();
   await expect(page.getByText("已停止在网上找书。")).toBeVisible();
-  await expect.poll(runs).toBe(false);
+  await expect.poll(() => closed).toBe(1);
   await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
 
   await page.getByRole("button", { name: "重试" }).click();
-  runs = await started();
+  await expect.poll(() => started).toBe(2);
   await page.getByRole("button", { name: "← 返回" }).click();
-  await expect.poll(runs).toBe(false);
+  await expect.poll(() => closed).toBe(2);
+  server.closeAllConnections();
+  server.close();
 });
 
 test("a website that refuses a download does not ask for a password", async ({ page, device, online }) => {
   // The catalog at this address answers with status 401.
   const book = { kind: "epub", title: "边城", url: `${online.url}/1.epub`, sourcePage: "https://books.example.org/1" };
-  const programs = await program(answer(book));
-  const here = await device({ testLibrary: true, online: online.url, programs });
-  await here.call("ai.select", { source: { type: "claude" } });
+  const ai = await deepseek((_, response) => response.end(sse(book)));
+  const here = await device({ testLibrary: true, online: online.url, deepseek: ai.url });
+  await here.call("ai.select", { source: DEEPSEEK, key: "k" });
   await page.goto(here.url);
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("nothing");

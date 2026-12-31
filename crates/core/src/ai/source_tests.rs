@@ -9,8 +9,8 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
-use super::source::answer_locally;
 use super::source::{AiSource, Choice, SELECTED, delete_key, select, select_offered, selected, sources};
+use super::source::{answer_locally, can_search};
 use super::{Prompt, answer_in_background, search_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
@@ -186,32 +186,70 @@ mod programs {
     }
 
     #[tokio::test]
-    async fn a_book_search_gets_only_the_web_and_a_small_model() {
-        let prompt = || Prompt {
+    async fn deepseek_searches_the_web_with_its_small_model_and_web_tools() {
+        let prompt = Prompt {
             system: "Rules".into(),
             user: "Alice".into(),
         };
-        let computer = claude(
-            r#"printf '%s\n' "$@" > arguments; cat > /dev/null; echo '{"type":"result","is_error":false,"result":"{}"}'"#,
-        )
-        .await;
-        assert_eq!(search_locally(&computer.app, prompt()).await.unwrap(), "{}");
-        let arguments = std::fs::read_to_string(computer.path().join("arguments")).unwrap();
-        assert!(arguments.contains("--tools\nWebSearch,WebFetch\n"));
-        assert!(arguments.contains("--model\nhaiku\n") && arguments.contains("--safe-mode\n"));
+        let reply = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"{}\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let (address, requests) = server(200, reply).await;
+        let computer = Computer::new();
+        computer.app.use_stand_ins(StandIns {
+            deepseek: Some(address),
+            ..StandIns::default()
+        });
+        computer
+            .select(
+                AiSource::Openai {
+                    base_url: "https://api.deepseek.com".into(),
+                    model: "deepseek-v4-pro".into(),
+                },
+                Some("key-1"),
+            )
+            .await;
+        assert!(can_search(&computer.app).unwrap());
+        assert_eq!(search_locally(&computer.app, prompt).await.unwrap(), "{}");
+        let requests = requests.lock().unwrap();
+        let (uri, headers, body) = &requests[0];
+        assert_eq!(uri.path(), "/chat/completions");
+        assert_eq!(headers["authorization"], "Bearer key-1");
+        assert_eq!(body["model"], "deepseek-flash");
+        assert_eq!(body["thinking"]["type"], "enabled");
+        assert_eq!(
+            body["tools"],
+            json!([{ "type": "deepseek_web_search" }, { "type": "deepseek_read_url" }])
+        );
+        assert_eq!(body["messages"][0]["content"], "Rules");
+        assert_eq!(body["messages"][1]["content"], "Alice");
+    }
 
-        let turn = r#"
-            echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","id":"a","text":"{}"}}}'
-            echo '{"method":"turn/completed","params":{"turn":{"status":"completed","error":null}}}'"#;
-        let computer = codex(&codex_body(PLAN, turn)).await;
-        assert_eq!(search_locally(&computer.app, prompt()).await.unwrap(), "{}");
-        let requests = std::fs::read_to_string(computer.path().join("requests")).unwrap();
-        assert!(requests.contains(r#""web_search":"live""#) && requests.contains(r#""shell_tool":false"#));
-        assert!(requests.contains(r#""model":"gpt-6-luna""#));
-        // A question still has no web search.
-        computer.ask().await.0.unwrap();
-        let requests = std::fs::read_to_string(computer.path().join("requests")).unwrap();
-        assert!(requests.contains(r#""web_search":"disabled""#));
+    #[test]
+    fn other_sources_do_not_search_the_web() {
+        let directory = tempfile::tempdir().unwrap();
+        let app = App::new(Config {
+            data: directory.path().into(),
+            device_name: "Test computer".into(),
+            computer: true,
+            key_store: false,
+        })
+        .unwrap();
+        open_for_test(&app).unwrap();
+        for source in [
+            None,
+            Some(AiSource::Claude(Choice::default())),
+            Some(AiSource::Codex(Choice::default())),
+            Some(AiSource::Openai {
+                base_url: "https://api.openai.com/v1".into(),
+                model: "small".into(),
+            }),
+        ] {
+            app.store().unwrap().set_local(SELECTED, &source).unwrap();
+            assert!(!can_search(&app).unwrap(), "{source:?}");
+        }
     }
 
     #[tokio::test]
@@ -539,7 +577,10 @@ mod programs {
         computer.install("codex", "exit 1");
         let first = computer.app.call("ai.models", json!({})).await.unwrap();
         assert_eq!(first["claude"][0]["id"], json!("b"));
-        assert_eq!(first["codex"], json!([{ "name": "ChatGPT", "isDefault": true, "efforts": [] }]));
+        assert_eq!(
+            first["codex"],
+            json!([{ "name": "ChatGPT", "isDefault": true, "efforts": [] }])
+        );
 
         // Claude stays cached even though codex failed on the first call.
         computer.install("claude", "exit 1");

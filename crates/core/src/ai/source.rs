@@ -27,9 +27,6 @@ pub(super) const RECEIVED: &str = "ai.received";
 /// The levels that the user can choose, from the shortest thinking to the longest. The programs also have levels that
 /// start other agents. They make no sense for one answer.
 pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
-/// The small model of ChatGPT for a book search.
-/// debt: the name changes with a new series. Then the search fails, and the results of the catalogs stay.
-const CODEX_SEARCH: (&str, &str) = ("gpt-6-luna", "medium");
 const CLAUDE_API: &str = "Claude API";
 /// The names of the keys in the key store.
 const ANTHROPIC_KEY: &str = "ai.anthropic";
@@ -477,14 +474,67 @@ pub async fn answer_in_background(app: &App, prompt: Prompt) -> Result<String> {
     whole(app, prompt, Effort::Background).await
 }
 
-/// `true` if the selected source is a program that can search the web.
+/// `true` if this computer uses DeepSeek, which can search the web.
 pub fn can_search(app: &App) -> Result<bool> {
-    Ok(matches!(selected(app)?, Some(AiSource::Claude(_) | AiSource::Codex(_))))
+    Ok(app.config().computer && selected(app)?.as_ref().is_some_and(is_deepseek))
+}
+
+/// The DeepSeek service of this source. Other APIs do not have the web tools of DeepSeek.
+fn is_deepseek(source: &AiSource) -> bool {
+    let AiSource::Openai { base_url, .. } = source else {
+        return false;
+    };
+    Url::parse(base_url).ok().is_some_and(|url| {
+        url.origin().ascii_serialization() == http::DEEPSEEK
+            || url.host_str().is_some_and(|host| host.ends_with(".deepseek.com"))
+    })
 }
 
 /// Returns the whole answer to a prompt that needs the web. A small model does this work. Ask `can_search` first.
 pub async fn search_locally(app: &App, prompt: Prompt) -> Result<String> {
-    whole(app, prompt, Effort::Search).await
+    let source = selected(app)?.ok_or_else(|| Error::new("noSource", "this device has no AI source"))?;
+    let AiSource::Openai { base_url, .. } = &source else {
+        return Err(Error::new(
+            "noSource",
+            "this device has no AI source that can search the web",
+        ));
+    };
+    if !is_deepseek(&source) {
+        return Err(Error::new(
+            "noSource",
+            "this device has no AI source that can search the web",
+        ));
+    }
+    app.log().info(&format!("answer with {}", source.kind()));
+    let key = match source.key_name() {
+        Some(name) => app.secrets()?.get(&name).await?,
+        None => None,
+    };
+    let key = key.ok_or_else(|| Error::new("noKey", "the API key is missing"))?;
+    let answer = async {
+        let (send, mut pieces) = mpsc::channel(64);
+        let (result, text) = tokio::join!(
+            async {
+                let mut output = Output { text: send, sent: 0 };
+                let work = http::deepseek_search(app, base_url, &key, &prompt, &mut output).await;
+                if work.is_ok() && output.is_empty() {
+                    return Err(Error::new("emptyAnswer", "the answer has no text"));
+                }
+                work
+            },
+            async {
+                let mut text = String::new();
+                while let Some(piece) = pieces.recv().await {
+                    text.push_str(&piece);
+                }
+                text
+            }
+        );
+        result.map(|()| text)
+    };
+    tokio::time::timeout(LIMIT, answer)
+        .await
+        .map_err(|_| Error::new("timeout", "the answer took too long"))?
 }
 
 async fn whole(app: &App, prompt: Prompt, effort: Effort) -> Result<String> {
@@ -503,8 +553,6 @@ async fn whole(app: &App, prompt: Prompt, effort: Effort) -> Result<String> {
 pub enum Effort {
     Normal,
     Background,
-    /// A book search on the web.
-    Search,
 }
 
 async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effort) -> Result<String> {
@@ -526,12 +574,8 @@ async fn run(app: &App, prompt: Prompt, text: mpsc::Sender<String>, effort: Effo
                 let choice = match effort {
                     Effort::Normal => models::complete(app, |models| &models.codex, choice),
                     Effort::Background => Choice::default(),
-                    Effort::Search => Choice {
-                        model: Some(CODEX_SEARCH.0.into()),
-                        effort: Some(CODEX_SEARCH.1.into()),
-                    },
                 };
-                codex::answer(app, &prompt, &mut output, &choice, effort == Effort::Search).await
+                codex::answer(app, &prompt, &mut output, &choice).await
             }
             AiSource::Agy(choice) => {
                 let choice = models::complete(app, |models| &models.agy, choice);

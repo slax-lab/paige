@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { call } from "../api";
 import type { OnlineBook, Source } from "../commands";
+import { apiName, isApi, providerOf } from "../learn/providers";
 import { errorText as aiErrorText, texts as aiTexts } from "../learn/text";
 import { ignoreComposition } from "../ui/Dialog";
 import { useText } from "../ui/text";
@@ -114,12 +115,15 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
   );
 }
 
-/** Says who gets the words of the search. Without a program that can search the web, nobody does. */
+/** Says who gets the words of the search. Only DeepSeek on a computer searches the web. */
 function WebNote() {
   const text = useText(texts);
   const { data } = useData(() => call("ai.sources"), []);
-  const names: Record<string, string> = { claude: "Claude", codex: "ChatGPT" };
-  const name = names[data?.selected?.type ?? ""];
+  const selected = data?.selected;
+  const name =
+    data?.computer && selected && isApi(selected) && providerOf(selected) === "deepseek"
+      ? apiName(selected)
+      : undefined;
   return name ? <p className="small muted library-source-note">{text.webNote(name)}</p> : null;
 }
 

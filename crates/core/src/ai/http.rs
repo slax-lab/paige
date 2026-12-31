@@ -9,6 +9,9 @@ use crate::{App, Error, Result};
 
 const ANTHROPIC: &str = "https://api.anthropic.com";
 const ANTHROPIC_VERSION: &str = "2026-10-21";
+pub(super) const DEEPSEEK: &str = "https://api.deepseek.com";
+/// The small model of DeepSeek for a web search.
+const DEEPSEEK_SEARCH_MODEL: &str = "deepseek-flash";
 /// The model also thinks with these tokens.
 const MAX_TOKENS: u32 = 16_000;
 /// The longest event in bytes.
@@ -81,6 +84,52 @@ pub async fn openai(
         }
     }
     // Some servers do not send the last line `[DONE]`.
+    if finished || events.done {
+        Ok(())
+    } else {
+        Err(cut_off())
+    }
+}
+
+/// Searches the web with the server tools of DeepSeek. The model searches and opens pages on its own.
+pub async fn deepseek_search(app: &App, base_url: &str, key: &str, prompt: &Prompt, output: &mut Output) -> Result<()> {
+    let server = app
+        .stand_ins()
+        .deepseek
+        .clone()
+        .unwrap_or_else(|| base_url.trim_end_matches('/').to_string());
+    let request = client()?
+        .post(format!("{server}/chat/completions"))
+        .header("authorization", header(&format!("Bearer {key}"))?)
+        .json(&json!({
+            "model": DEEPSEEK_SEARCH_MODEL,
+            "stream": true,
+            "thinking": { "type": "enabled" },
+            "tools": [
+                { "type": "deepseek_web_search" },
+                { "type": "deepseek_read_url" },
+            ],
+            "messages": [
+                { "role": "system", "content": prompt.system },
+                { "role": "user", "content": prompt.user },
+            ],
+        }));
+    let mut events = Events::open(request).await?;
+    let mut finished = false;
+    while let Some(event) = events.next().await? {
+        if event.get("error").is_some_and(|error| !error.is_null()) {
+            return Err(failure(None, &event["error"]));
+        }
+        let choice = &event["choices"][0];
+        output
+            .push(choice["delta"]["content"].as_str().unwrap_or_default())
+            .await?;
+        match choice["finish_reason"].as_str() {
+            Some("content_filter") => return Err(refused()),
+            Some(_) => finished = true,
+            None => {}
+        }
+    }
     if finished || events.done {
         Ok(())
     } else {

@@ -41,6 +41,8 @@ interface Options {
   publicModels?: string;
   /** The address of a stand-in for the Anthropic API. */
   anthropic?: string;
+  /** The address of a stand-in for the DeepSeek API. */
+  deepseek?: string;
   /** The time in milliseconds that a computer waits before it takes work that all computers see. */
   queueWait?: number;
   /** The time in milliseconds before a computer starts the message of the day. Without it, a test gets no message. */
@@ -79,6 +81,7 @@ async function startDevice(options: Options): Promise<Device> {
         ...(options.programs && { PAIGE_PROGRAMS: options.programs }),
         ...(options.publicModels && { PAIGE_PUBLIC_MODELS: options.publicModels }),
         ...(options.anthropic && { PAIGE_ANTHROPIC: options.anthropic }),
+        ...(options.deepseek && { PAIGE_DEEPSEEK: options.deepseek }),
         PAIGE_DAILY_WAIT: String(options.dailyWait ?? 60 * 60 * 1000),
         ...(options.queueWait !== undefined && { PAIGE_QUEUE_WAIT: String(options.queueWait) }),
       },
