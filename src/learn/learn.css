@@ -25,6 +25,46 @@
   clip-path: inset(50%);
 }
 
+/* The dots are as high as a line of text, so the bubble does not change its height when the answer starts. */
+.learn-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  /* Old WebViews do not know the unit `lh`. */
+  height: 1.6em;
+  height: 1lh;
+  vertical-align: top;
+}
+
+.learn-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: learn-dot 1.2s ease-in-out infinite both;
+}
+
+.learn-dots i:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.learn-dots i:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+@keyframes learn-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateY(-4px);
+  }
+}
+
 /* A line of text with its buttons. The text takes the free space. */
 .learn-row {
   display: flex;
