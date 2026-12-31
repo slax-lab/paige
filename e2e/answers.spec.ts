@@ -189,9 +189,9 @@ for (const where of ["reader", "Learn"]) {
     const top = async () => (await model.boundingBox())?.y;
     const line = page.getByText("问题由你的电脑“Test computer”回答");
     await expect(line).toBeVisible();
-    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-line-${where}-${test.info().project.name}.png` });
     // The panel first slides to its place.
     await model.click({ trial: true });
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-line-${where}-${test.info().project.name}.png` });
     const before = await top();
     // The line goes away some time after a choice. A button that moves then loses the tap of the user.
     await phone.call("ai.select", { source: own, phoneFirst: true });
