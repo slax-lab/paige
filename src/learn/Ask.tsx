@@ -510,7 +510,13 @@ export function QuestionItem(props: {
         {status === "answering" && !answer && (
           <p className="muted">{daily ? text.dailyWriting : live?.lookingUp ? text.lookingUp : text.answering}</p>
         )}
-        {status === "queued" && (daily ? <p className="muted">{text.dailyWriting}</p> : <Queued />)}
+        {status === "queued" && (daily ? (
+            <p className="muted">{text.dailyWriting}</p>
+          ) : answer ? (
+            <p className="muted">{text.paused}</p>
+          ) : (
+            <Queued />
+          ))}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
         {status === "failed" && (
           <p className="error">
@@ -605,7 +611,7 @@ function PostActions({ root, replies, open }: { root: Question; replies?: Questi
   const answerOf = (reply: Question) =>
     ({
       done: previewText(reply.answer),
-      queued: text.queued,
+      queued: previewText(reply.answer) || text.queued,
       answering: text.answering,
       failed: errorText(text, reply.errorCode),
       stopped: text.stopped,

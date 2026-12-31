@@ -9,8 +9,9 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use super::source::answer_locally;
 use super::source::{AiSource, Choice, SELECTED, delete_key, select, select_offered, selected, sources};
-use super::{Prompt, answer_in_background, answer_locally, search_locally};
+use super::{Prompt, answer_in_background, search_locally};
 use crate::{App, Config, Error, StandIns, open_for_test};
 
 struct Computer {

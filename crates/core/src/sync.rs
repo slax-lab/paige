@@ -20,11 +20,11 @@ use iroh::{Endpoint, PublicKey};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{Notify, Semaphore, mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
-use crate::ai::{AiSource, Offer, Prompt, answer_locally};
+use crate::ai::{AiSource, Offer, Prompt};
 use crate::app::{args, reply, unknown};
 use crate::devices::{self, DeviceInfo, Session, lock, session_of};
 use crate::log::short;
@@ -44,7 +44,6 @@ const CHANGED_LIMIT: Duration = Duration::from_secs(60);
 const FIND_LIMIT: Duration = Duration::from_secs(4);
 /// A device that did not answer now does not get another try from a question in this time.
 const UNREACHABLE: Duration = Duration::from_secs(5);
-const MAX_ANSWERS: usize = 4;
 /// How often the interface gets the progress of a download.
 const SHOW_INTERVAL: Duration = Duration::from_secs(2);
 const LAST_SYNC: &str = "lastSyncAt";
@@ -89,7 +88,6 @@ pub struct Engine {
     books: Notify,
     covers: Notify,
     keys: Notify,
-    answers: Semaphore,
     progress: Mutex<Progress>,
     book_progress: Mutex<BookProgress>,
 }
@@ -251,7 +249,7 @@ pub async fn computer_online(app: &App) -> Computer {
     }
 }
 
-/// Asks a computer of the user. It runs `ai::answer_locally` there. The same contract as `ai::answer_locally`.
+/// Asks a computer of the user. It runs `ai::Work` there. The same contract as `Work::follow`.
 /// The name is the name of the service. The code `noComputer` means that no computer got the question.
 pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>) -> Result<String> {
     let none = || Error::new("noComputer", "no computer is online");
@@ -379,7 +377,6 @@ async fn open(session: &Arc<Session>) -> Arc<Engine> {
         books: Notify::new(),
         covers: Notify::new(),
         keys: Notify::new(),
-        answers: Semaphore::new(MAX_ANSWERS),
         progress: Mutex::new(Progress {
             last_sync_at: last_sync_at.ok().flatten(),
             ..Progress::default()
@@ -1126,28 +1123,37 @@ impl Engine {
         if !self.app.config().computer {
             return Err(Error::new("noSource", "only a computer answers"));
         }
-        let _one = self
-            .answers
-            .try_acquire()
-            .map_err(|_| Error::new("busy", "this computer answers other questions"))?;
+        let answer = ai::Work::start(&self.app, prompt)?;
+        // It ends when the other device has everything or does not wait any more. With the connection, it is an error.
         let stop = send.stopped();
+        tokio::pin!(stop);
         let (text, mut pieces) = mpsc::channel(16);
         let work = async {
+            // A failed write also ends `stop`.
             let forward = async {
                 while let Some(text) = pieces.recv().await {
-                    write(send, &Reply::Text { text }).await?;
+                    if write(send, &Reply::Text { text }).await.is_err() {
+                        return;
+                    }
                 }
-                Ok::<_, Error>(())
             };
-            let (name, sent) = tokio::join!(answer_locally(&self.app, prompt, text), forward);
-            sent?;
-            write(send, &Reply::Done { name: name? }).await
+            let (name, ()) = tokio::join!(answer.follow(text), forward);
+            let _ = write(send, &Reply::Done { name: name? }).await;
+            let _ = send.finish();
+            Ok::<_, Error>(())
         };
-        tokio::select! {
-            result = work => result,
-            // The other device does not wait any more. This also stops the model.
-            _ = stop => Ok(()),
+        let end = tokio::select! {
+            result = work => {
+                result?;
+                stop.await
+            }
+            end = &mut stop => end,
+        };
+        // A phone that went away still wants the answer. See `ai::Work`.
+        if end.is_ok() {
+            answer.end();
         }
+        Ok(())
     }
 
     /// Finds the first computer that answers now. Without one, returns a computer that is online but has no AI source.
