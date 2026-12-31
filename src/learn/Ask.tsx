@@ -308,8 +308,11 @@ function routeText(text: (typeof texts)["zh"], route: AiRoute, computer: boolean
   return route.name ? text.route.noSource(route.name) : text.route.none;
 }
 
-/** Says why a question waits. The same data as for the next question, so the two texts agree. */
-function Queued() {
+/**
+ * Says why a question waits. The same data as for the next question, so the two texts agree.
+ * `paused` is for a question that already has a part of its answer.
+ */
+function Queued({ paused }: { paused: boolean }) {
   const text = useText(texts);
   const [data] = useRoute();
   const reason = () => {
@@ -320,9 +323,10 @@ function Queued() {
         return text.queuedOnline(data.route.name ?? "");
       case "none":
         if (data.sources.computer) return text.queuedNoSourceHere;
-        return data.route.name ? text.queuedNoSource(data.route.name) : text.queuedOffline;
+        if (data.route.name) return text.queuedNoSource(data.route.name);
+        return paused ? text.paused : text.queuedOffline;
       default:
-        return text.queued;
+        return paused ? text.paused : text.queued;
     }
   };
   return <p className="muted">{reason()}</p>;
@@ -513,10 +517,8 @@ export function QuestionItem(props: {
         )}
         {status === "queued" && (daily ? (
             <p className="muted">{text.dailyWriting}</p>
-          ) : answer ? (
-            <p className="muted">{text.paused}</p>
           ) : (
-            <Queued />
+            <Queued paused={!!answer} />
           ))}
         {status === "stopped" && <p className="muted">{text.stopped}</p>}
         {status === "failed" && (

@@ -899,6 +899,85 @@ async fn a_question_keeps_its_text_and_waits_when_the_computer_goes_away() {
     }
 }
 
+/// Closes the connections of a phone, as the system does in the background.
+fn cut(phone: &Device) {
+    for connection in lock(&engine(&phone.app).unwrap().all()[0].connections).iter() {
+        connection.close(0u32.into(), b"");
+    }
+}
+
+/// Waits until the newest question has the first text.
+async fn until_text(device: &Device) {
+    while device.call("ai.questions", json!({})).await.unwrap()[0]["answer"] != "one " {
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_answer_without_a_reader_ends() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let mut stand_ins = (*a.app.stand_ins()).clone();
+    stand_ins.answer_alone = Some(Duration::from_secs(1));
+    a.app.use_stand_ins(stand_ins);
+    let gone = give_source(&a, Arc::new(Notify::new())).await;
+    let question = b.call("ai.ask", json!({ "question": "Why?" })).await.unwrap();
+    until_text(&b).await;
+    // The limit does not count while the phone reads.
+    assert!(timeout(Duration::from_secs(2), gone.notified()).await.is_err());
+    cut(&b);
+    until_status(&b, "queued").await;
+    b.call("ai.stop", json!({ "id": question["id"] })).await.unwrap();
+    timeout(REPLY_LIMIT, gone.notified()).await.expect("the model stops");
+}
+
+#[tokio::test]
+async fn questions_that_the_user_deleted_do_not_block_a_new_one() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    give_source(&a, Arc::new(Notify::new())).await;
+    for number in 0..4 {
+        let question = json!({ "question": format!("Why {number}?") });
+        let question = b.call("ai.ask", question).await.unwrap();
+        until_text(&b).await;
+        cut(&b);
+        until_status(&b, "queued").await;
+        b.call("ai.deleteQuestion", json!({ "id": question["id"] }))
+            .await
+            .unwrap();
+        soon("the connection", 20, || connected(&b, &a) && connected(&a, &b)).await;
+    }
+    b.call("ai.ask", json!({ "question": "New?" })).await.unwrap();
+    timeout(REPLY_LIMIT, until_text(&b))
+        .await
+        .expect("the new question gets an answer");
+}
+
+#[tokio::test]
+async fn a_stop_does_not_end_the_answer_of_another_reader() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let rest = Arc::new(Notify::new());
+    give_source(&a, rest.clone()).await;
+    let ask = || {
+        let (send, pieces) = mpsc::channel(10);
+        let app = b.app.clone();
+        (
+            tokio::spawn(async move { ask_computer(&app, prompt(), send).await }),
+            pieces,
+        )
+    };
+    let (first, mut first_pieces) = ask();
+    assert_eq!(first_pieces.recv().await.as_deref(), Some("one "));
+    let (second, mut pieces) = ask();
+    assert_eq!(pieces.recv().await.as_deref(), Some("one "));
+    first.abort();
+    assert!(timeout(Duration::from_secs(1), pieces.recv()).await.is_err());
+    rest.notify_one();
+    assert_eq!(pieces.recv().await.as_deref(), Some("two"));
+    second.await.unwrap().unwrap();
+}
+
 /// The model writes its second part only one time, so a second request to it would never end.
 #[tokio::test]
 async fn the_computer_ends_its_answer_after_the_phone_went_away() {
@@ -907,12 +986,8 @@ async fn the_computer_ends_its_answer_after_the_phone_went_away() {
     let rest = Arc::new(Notify::new());
     let gone = give_source(&a, rest.clone()).await;
     b.call("ai.ask", json!({ "question": "Why?" })).await.unwrap();
-    while b.call("ai.questions", json!({})).await.unwrap()[0]["answer"] != "one " {
-        sleep(Duration::from_millis(10)).await;
-    }
-    for connection in lock(&engine(&b.app).unwrap().all()[0].connections).iter() {
-        connection.close(0u32.into(), b"");
-    }
+    until_text(&b).await;
+    cut(&b);
     assert_eq!(until_status(&b, "queued").await["answer"], "one ");
     assert!(timeout(Duration::from_secs(1), gone.notified()).await.is_err());
     rest.notify_one();
