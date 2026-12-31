@@ -85,6 +85,7 @@ pub struct Engine {
     endpoint: Endpoint,
     local: Option<PathBuf>,
     peers: Mutex<Vec<Arc<Peer>>>,
+    preferred_computer: Mutex<Option<PublicKey>>,
     tasks: Mutex<JoinSet<()>>,
     books: Notify,
     covers: Notify,
@@ -119,13 +120,20 @@ struct Peer {
     result: Mutex<Option<std::result::Result<(), &'static str>>>,
 }
 
+#[derive(Clone)]
+struct ComputerStatus {
+    connection: Connection,
+    answers: bool,
+    offers: bool,
+}
+
 /// The answer of a computer to the question if it can answer. All callers share one check and its start, because the
 /// interface asks again at each event. Otherwise each of them waits again for a computer that stopped.
 #[derive(Clone)]
 struct Check {
     start: Instant,
     /// `None` while the check runs. `Some(None)` means that the computer is not reachable.
-    result: watch::Receiver<Option<Option<(Connection, bool)>>>,
+    result: watch::Receiver<Option<Option<ComputerStatus>>>,
 }
 
 /// Who can answer a question of this device now.
@@ -190,6 +198,10 @@ fn engine(app: &App) -> Option<Arc<Engine>> {
 
 /// Opens the network if it rests, and keeps it open for this time.
 async fn awake(app: &App, time: Duration) -> Option<Arc<Engine>> {
+    app.store().ok()?;
+    if session_of(app).is_none() {
+        let _ = devices::resume(app).await;
+    }
     session_of(app)?;
     if !app.config().computer {
         app.devices().rest.stay(time);
@@ -276,8 +288,8 @@ pub async fn ask_computer(app: &App, prompt: Prompt, text: mpsc::Sender<String>)
     }
 }
 
-/// The first question to a program for its models can take this time.
-const OFFER_LIMIT: Duration = Duration::from_secs(25);
+/// The first question to a program for its models can take the shell lookup plus the program timeout.
+const OFFER_LIMIT: Duration = Duration::from_secs(30);
 
 /// Sends one request to the computer that answers the questions. This does not close a connection that is slow.
 async fn request_computer(app: &App, request: &Request) -> Result<Reply> {
@@ -336,10 +348,18 @@ pub async fn run(session: &Arc<Session>) {
             rest.until_awake().await;
             let _running = rest.run();
             let engine = open(session).await;
+            let mut known = session.devices.subscribe();
+            let own_id = session.key.public().to_string();
+            // Load the peers before callers wake up, so `find_computer` never sees an empty list.
+            let has_peers = engine.load_devices(known.borrow_and_update().clone(), &own_id);
             *lock(&session.engine) = Some(engine.clone());
             rest.set_open(true);
             engine.update(|_| {});
-            let known = session.devices.subscribe();
+            if has_peers {
+                // The other device gets the same list at almost the same time, so the first try can be too early.
+                // Electronic paper and a hidden app try only one time. A computer that is off costs energy.
+                engine.start_exchange(rest.is_normal());
+            }
             tokio::select! {
                 _ = async { tokio::join!(engine.schedule(session, known), engine.get_books(), engine.get_covers(), engine.get_keys()) } => {}
                 () = rest.until_rest() => {}
@@ -375,6 +395,7 @@ async fn open(session: &Arc<Session>) -> Arc<Engine> {
         endpoint,
         local,
         peers: Mutex::default(),
+        preferred_computer: Mutex::default(),
         tasks: Mutex::default(),
         books: Notify::new(),
         covers: Notify::new(),
@@ -398,7 +419,6 @@ impl Engine {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut write_at = None;
-        known.mark_changed();
         let own_id = session.key.public().to_string();
         loop {
             tokio::select! {
@@ -472,6 +492,12 @@ impl Engine {
 
     /// Keeps the connections of devices that are still in the list, and closes the others. Returns `true` for a new device.
     fn use_devices(&self, devices: Vec<DeviceInfo>, own_id: &str) -> bool {
+        let is_new = self.load_devices(devices, own_id);
+        self.update(|_| {});
+        is_new
+    }
+
+    fn load_devices(&self, devices: Vec<DeviceInfo>, own_id: &str) -> bool {
         let mut peers = lock(&self.peers);
         let old = std::mem::take(&mut *peers);
         let mut is_new = false;
@@ -504,8 +530,6 @@ impl Engine {
                     .for_each(|connection| self.refuse(&connection));
             }
         }
-        drop(peers);
-        self.update(|_| {});
         is_new
     }
 
@@ -1104,7 +1128,8 @@ impl Engine {
             Request::Status => {
                 let answers = ai::has_source(&self.app);
                 let time = Some(now_ms());
-                write(send, &Reply::Status { answers, time }).await
+                let offers = self.app.config().computer;
+                write(send, &Reply::Status { answers, time, offers }).await
             }
             Request::Offer => {
                 let offer = ai::offer(&self.app).await?;
@@ -1150,26 +1175,52 @@ impl Engine {
         }
     }
 
-    /// Finds the first computer that answers now. Without one, returns a computer that is online but has no AI source.
+    /// Finds a computer that answers now. Prefers a computer that also supports model selection, and keeps the last
+    /// chosen computer while it still qualifies so route, offer, select and ask use the same peer.
     async fn find_computer(self: &Arc<Self>) -> Option<(Arc<Peer>, Connection, bool)> {
+        let computers: Vec<Arc<Peer>> = self.all().into_iter().filter(|peer| peer.info.computer).collect();
+        let preferred = *lock(&self.preferred_computer);
+        if let Some(preferred) = preferred
+            && let Some(peer) = computers.iter().find(|peer| peer.key == preferred && peer.live().is_some())
+        {
+            let mut check = self.check(peer);
+            let result = timeout_at(check.start + FIND_LIMIT, check.result.wait_for(Option::is_some)).await;
+            if let Ok(Ok(value)) = result
+                && let Some(status) = value.clone().flatten()
+                && status.answers
+                && status.offers
+            {
+                return Some((peer.clone(), status.connection, true));
+            }
+        }
         let mut tasks = JoinSet::new();
-        for peer in self.all().into_iter().filter(|peer| peer.info.computer) {
+        for peer in computers {
             let mut check = self.check(&peer);
             tasks.spawn(async move {
                 let result = timeout_at(check.start + FIND_LIMIT, check.result.wait_for(Option::is_some)).await;
-                let (connection, answers) = result.ok()?.ok()?.clone()??;
-                Some((peer, connection, answers))
+                let status = result.ok()?.ok()?.clone()??;
+                Some((peer, status))
             });
         }
-        let mut without_source = None;
+        let mut best: Option<(Arc<Peer>, ComputerStatus)> = None;
         while let Some(result) = tasks.join_next().await {
-            match result {
-                Ok(Some(found)) if found.2 => return Some(found),
-                Ok(Some(found)) => without_source = Some(found),
-                _ => {}
+            let Ok(Some((peer, status))) = result else {
+                continue;
+            };
+            if status.answers && status.offers {
+                *lock(&self.preferred_computer) = Some(peer.key);
+                return Some((peer, status.connection, true));
+            }
+            let rank = |status: &ComputerStatus| (status.answers, status.offers);
+            if best.as_ref().is_none_or(|(_, current)| rank(&status) > rank(current)) {
+                best = Some((peer, status));
             }
         }
-        without_source
+        if let Some((peer, status)) = best {
+            *lock(&self.preferred_computer) = Some(peer.key);
+            return Some((peer, status.connection, status.answers));
+        }
+        None
     }
 
     /// Asks a computer if it can answer, or joins the check that already runs.
@@ -1199,7 +1250,7 @@ impl Engine {
         check
     }
 
-    async fn ask_status(self: &Arc<Self>, peer: &Arc<Peer>) -> Option<(Connection, bool)> {
+    async fn ask_status(self: &Arc<Self>, peer: &Arc<Peer>) -> Option<ComputerStatus> {
         if peer.live().is_none() {
             // A user waits, so do not wait for a device that was unreachable a moment ago.
             let failed_at = *peer.dial.lock().await;
@@ -1209,7 +1260,11 @@ impl Engine {
         }
         let connection = self.connect(peer).await.ok()?;
         match ask(&connection, &Request::Status, REPLY_LIMIT).await.ok()? {
-            (Reply::Status { answers, .. }, _) => Some((connection, answers)),
+            (Reply::Status { answers, offers, .. }, _) => Some(ComputerStatus {
+                connection,
+                answers,
+                offers,
+            }),
             _ => None,
         }
     }

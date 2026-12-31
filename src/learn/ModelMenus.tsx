@@ -38,17 +38,21 @@ export function PhoneMenus({ sources, at, route }: { sources: Sources; at: numbe
   const local = route.via === "local";
   // A computer that is online without an AI also has a name. The user can choose one from here.
   const computer = local ? undefined : route.name;
-  const { data, reload } = useData(() => stamped(call("ai.remote")), [], [computer, saves]);
-  // The route of a phone that answers by itself does not tell when a computer comes or goes.
+  const { data, reload } = useData(() => stamped(call("ai.remote")), [], [computer, route.via, saves]);
+  // Reload when sync, devices or visibility changes, so a missed offer or a newly online computer appears.
   useEffect(() => {
-    if (!local) return;
+    if (!local && !computer) return;
     const load = paced(reload);
-    const off = on("sync.changed", load.run);
-    return () => {
-      off();
-      load.stop();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load.run();
     };
-  }, [local, reload]);
+    const stops = [on("sync.changed", load.run), on("devices.changed", load.run), load.stop];
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      for (const stop of stops) stop();
+    };
+  }, [local, computer, reload]);
   const offer = local || computer ? (data?.value ?? undefined) : undefined;
   return <ModelMenus sources={sources} at={at} remote={!local} offer={offer} offerAt={data?.at} models={offer?.models} />;
 }

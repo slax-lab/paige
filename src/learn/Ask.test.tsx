@@ -4,7 +4,7 @@ import type { Place, Question } from "../commands";
 import { setLanguage } from "../ui/text";
 import { AiSettings } from "./AiSettings";
 import { Composer } from "./Ask";
-import { AskPanel } from "./index";
+import { AskPanel, Learn } from "./index";
 
 const place: Place = { unit: "u", start: 0, end: 2, quote: "银线" };
 const calls: [name: string, args: Record<string, unknown>][] = [];
@@ -812,4 +812,53 @@ test("a phone uses a service of another device after the user chooses it in the 
   await pick("模型 Opus 5.5", /^DeepSeek/);
   await menu("模型 deepseek-flash");
   expect(calls).toContainEqual(["ai.select", { source: deepseek, phoneFirst: true }]);
+});
+
+test("a phone reloads remote menus after a missed offer when sync changes or the app returns", async () => {
+  replies["ai.route"] = { via: "computer", name: "书房" };
+  replies["ai.sources"] = { computer: false, recent: [], keys: [] };
+  replies["ai.remote"] = null;
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("问题由你的电脑“书房”回答");
+  await waitFor(() => expect(calls.some(([name]) => name === "ai.remote")).toBe(true));
+  expect(screen.queryByRole("button", { name: /^模型/ })).toBeNull();
+
+  // The computer finishes loading its models and sync notifies the page.
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  act(() => send("sync.changed", { status: "idle" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "模型 Opus 5.5" })).toBeTruthy(), { timeout: 3000 });
+  await menu("思考强度 Medium");
+
+  // Returning to the foreground refreshes a choice that changed on the computer.
+  replies["ai.remote"] = {
+    claude: true,
+    codex: true,
+    selected: { type: "codex", model: "gpt-a", effort: "low" },
+    recent: [claude, { type: "codex", model: "gpt-a", effort: "low" }],
+    models,
+  };
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  await waitFor(() => expect(screen.getByRole("button", { name: "模型 GPT-A" })).toBeTruthy(), { timeout: 3000 });
+  await menu("思考强度 Low");
+});
+
+test("the Learn page on a phone shows and changes the computer model after devices connect", async () => {
+  replies["library.list"] = [];
+  replies["library.deleted"] = [];
+  replies["notes.list"] = { highlights: [], bookmarks: [] };
+  replies["ai.daily"] = { on: true, unread: 0 };
+  replies["reading.days"] = [];
+  replies["ai.sources"] = { computer: false, recent: [], keys: [] };
+  replies["ai.route"] = { via: "none" };
+  render(<Learn onOpen={() => {}} />);
+  await screen.findByText("现在没有电脑在线。问题会先排队，电脑上线后回答。想马上得到回答，请到“设置”里连接电脑，或填写 API 密钥。");
+
+  // Startup device resume completes and reports the computer.
+  replies["ai.route"] = { via: "computer", name: "书房" };
+  replies["ai.remote"] = { claude: true, codex: true, selected: claude, recent: [claude], models };
+  act(() => send("devices.changed", null));
+  await waitFor(() => expect(screen.getByRole("button", { name: "模型 Opus 5.5" })).toBeTruthy(), { timeout: 3000 });
+  await pick("思考强度 Medium", /^Low/);
+  await menu("思考强度 Low");
+  expect(calls).toContainEqual(["ai.selectRemote", { source: { type: "claude", model: "opus", effort: "low" } }]);
 });

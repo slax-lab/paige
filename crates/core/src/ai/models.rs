@@ -18,14 +18,16 @@ const KEEP: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 pub struct Cache {
-    saved: Mutex<Option<Saved>>,
+    saved: Mutex<Saved>,
     public: newer::Cache,
 }
 
+#[derive(Default)]
 struct Saved {
-    at: Instant,
-    /// `false` if a program did not tell its models. The next call asks again.
-    complete: bool,
+    /// Set when the program told its models or is not installed. `None` asks again on the next call.
+    claude_at: Option<Instant>,
+    codex_at: Option<Instant>,
+    agy_at: Option<Instant>,
     models: Models,
 }
 
@@ -98,27 +100,43 @@ pub async fn models(app: &App) -> Models {
     }
     // The lock also makes a second call wait for the first one.
     let mut cache = app.ai().models.saved.lock().await;
-    if let Some(saved) = cache
-        .as_ref()
-        .filter(|saved| saved.complete && saved.at.elapsed() < KEEP)
-    {
-        return saved.models.clone();
+    let is_fresh = |at: Option<Instant>| at.is_some_and(|at| at.elapsed() < KEEP);
+    let claude_fresh = is_fresh(cache.claude_at);
+    let codex_fresh = is_fresh(cache.codex_at);
+    let agy_fresh = is_fresh(cache.agy_at);
+    if claude_fresh && codex_fresh && agy_fresh {
+        return cache.models.clone();
     }
     let (claude, codex, agy) = tokio::join!(
-        program::find(app, "claude"),
-        program::find(app, "codex"),
-        program::find(app, "agy")
+        async {
+            if claude_fresh {
+                return None;
+            }
+            let path = program::find(app, "claude").await;
+            Some(
+                list(app, "Claude", path, async |program| {
+                    // Without a list of the program, the request must not go out.
+                    let own = claude::models(&program).await?;
+                    Ok(newer::add(own, &newer::names(app, &app.ai().models.public).await))
+                })
+                .await,
+            )
+        },
+        async {
+            if codex_fresh {
+                return None;
+            }
+            let path = program::find(app, "codex").await;
+            Some(list(app, "ChatGPT", path, async |program| codex::models(&program).await).await)
+        },
+        async {
+            if agy_fresh {
+                return None;
+            }
+            let path = program::find(app, "agy").await;
+            Some(list(app, "Antigravity", path, async |program| agy::models(&program).await).await)
+        },
     );
-    let (claude, codex, agy) = tokio::join!(
-        list(app, "Claude", claude, async |program| {
-            // Without a list of the program, the request must not go out.
-            let own = claude::models(&program).await?;
-            Ok(newer::add(own, &newer::names(app, &app.ai().models.public).await))
-        }),
-        list(app, "ChatGPT", codex, async |program| codex::models(&program).await),
-        list(app, "Antigravity", agy, async |program| agy::models(&program).await),
-    );
-    let complete = claude.is_some() && codex.is_some() && agy.is_some();
     let without_list = |name: &str| {
         vec![Model {
             id: None,
@@ -129,17 +147,20 @@ pub async fn models(app: &App) -> Models {
             effort: None,
         }]
     };
-    let models = Models {
-        claude: claude.unwrap_or_else(|| without_list("Claude")),
-        codex: codex.unwrap_or_else(|| without_list("ChatGPT")),
-        agy: agy.unwrap_or_else(|| without_list("Antigravity")),
-    };
-    *cache = Some(Saved {
-        at: Instant::now(),
-        complete,
-        models: models.clone(),
-    });
-    models
+    let now = Instant::now();
+    if let Some(claude) = claude {
+        cache.claude_at = claude.is_some().then_some(now);
+        cache.models.claude = claude.unwrap_or_else(|| without_list("Claude"));
+    }
+    if let Some(codex) = codex {
+        cache.codex_at = codex.is_some().then_some(now);
+        cache.models.codex = codex.unwrap_or_else(|| without_list("ChatGPT"));
+    }
+    if let Some(agy) = agy {
+        cache.agy_at = agy.is_some().then_some(now);
+        cache.models.agy = agy.unwrap_or_else(|| without_list("Antigravity"));
+    }
+    cache.models.clone()
 }
 
 /// Adds the default model and level that the menus show, so that the program uses the same ones. Without a list, the
@@ -149,7 +170,7 @@ pub fn complete(app: &App, program: impl Fn(&Models) -> &Vec<Model>, choice: &Ch
     let Ok(cache) = app.ai().models.saved.try_lock() else {
         return choice;
     };
-    let list = cache.as_ref().map_or(&[][..], |saved| program(&saved.models));
+    let list = program(&cache.models);
     let model = list.iter().find(|model| match &choice.model {
         Some(name) => model.is(name),
         None => model.is_default,
