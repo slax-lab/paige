@@ -14,6 +14,7 @@ mod daily;
 #[cfg(test)]
 mod daily_tests;
 mod http;
+mod kept;
 mod lookup;
 #[cfg(test)]
 mod lookup_tests;
@@ -32,16 +33,16 @@ mod voice;
 #[cfg(test)]
 mod voice_tests;
 
+pub use kept::Work;
 pub use questions::{KIND as QUESTION, after_merge, recover, watch};
-pub use source::{
-    AiSource, Offer, answer_in_background, answer_locally, can_search, offer, search_locally, select_offered,
-};
+pub use source::{AiSource, Offer, answer_in_background, can_search, offer, search_locally, select_offered};
 
 /// What the AI module keeps in memory for one app.
 #[derive(Default)]
 pub struct State {
     login_path: program::LoginPath,
     running: questions::Running,
+    kept: kept::Answers,
     voice: voice::stream::Recorder,
     models: models::Cache,
     /// Changes of the sources and their keys run one after the other.
@@ -52,6 +53,7 @@ impl State {
     /// Stops all work. The next start of the app ends the questions.
     pub fn stop_all(&self) {
         self.running.stop_all();
+        self.kept.stop_all();
         self.voice.cancel(None);
     }
 
@@ -67,7 +69,7 @@ pub fn has_source(app: &App) -> bool {
 }
 
 /// A complete request to a model. A phone sends it to a computer.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Prompt {
     pub system: String,
     pub user: String,
@@ -184,7 +186,7 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
                 user: "Hello".into(),
             };
             let (text, mut pieces) = mpsc::channel(16);
-            let (name, ()) = tokio::join!(answer_locally(app, prompt, text), async {
+            let (name, ()) = tokio::join!(source::answer_locally(app, prompt, text), async {
                 while pieces.recv().await.is_some() {}
             });
             reply(serde_json::json!({ "name": name? }))

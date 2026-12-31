@@ -16,7 +16,7 @@ use tokio::time::Instant;
 
 use super::lookup::{Found, Gate, Lookup, UsedBook};
 use super::prompt::Reading;
-use super::{Prompt, daily, prompt, source};
+use super::{Prompt, daily, kept, prompt, source};
 use crate::store::now_ms;
 use crate::sync::Computer;
 use crate::{App, Error, Place, Record, Result, Store, sync};
@@ -259,7 +259,10 @@ impl Stored {
     fn view(mut self, app: &App) -> Question {
         let running = app.ai().running.work();
         if let Some(work) = running.get(&self.question.id) {
-            self.question.answer.clone_from(&work.text);
+            // Until the first new text, a question from the queue shows the text from before the break.
+            if !work.text.is_empty() {
+                self.question.answer.clone_from(&work.text);
+            }
         } else if self.question.status == Status::Answering && self.is_free() {
             if self.prompt.is_some() {
                 self.question.status = Status::Queued;
@@ -514,7 +517,7 @@ async fn answer_queued(app: App, store: Arc<Store>, id: String, prompt: Prompt, 
 }
 
 /// Another computer takes the question when the claim is too old, so an answer must end before that.
-async fn limited<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
+pub(super) async fn limited<T>(work: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::time::timeout(LONGEST, work)
         .await
         .map_err(|_| Error::new("timeout", "the answer took too long"))?
@@ -533,22 +536,26 @@ async fn lookup(app: &App, question: &Question, reading: &Reading) -> Option<Loo
     })
 }
 
-/// Without anybody who can answer, the question waits with its prompt.
+/// Without anybody who can answer, the question waits with its prompt. It also waits when the computer goes away during
+/// the answer: the computer ends its work, and the phone gets the answer later.
 fn or_wait(result: Result<Answer>, prompt: Prompt) -> Result<std::result::Result<Answer, Prompt>> {
     match result {
-        Err(error) if matches!(error.code, "noSource" | "noComputer") => Ok(Err(prompt)),
+        Err(error) if is_gone(&error) => Ok(Err(prompt)),
         result => result.map(Ok),
     }
 }
 
+fn is_gone(error: &Error) -> bool {
+    matches!(error.code, "noSource" | "noComputer" | "deviceOffline")
+}
+
 /// Answers with the route that is available now. A phone uses its own API if the computer goes away before the first
-/// text. After it, the question fails, because two answers must not mix.
+/// text. After it, the question goes into the queue, because two answers must not mix.
 async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt, lookup: Option<&Lookup>) -> Result<Answer> {
     // A phone that leaves the screen also stays awake while it looks for a computer.
     let _hold = app.devices().rest.hold();
     let route = route(app, false).await?;
     let result = converse(app, id, run, &route, prompt, lookup).await;
-    let is_gone = |error: &Error| matches!(error.code, "noSource" | "noComputer" | "deviceOffline");
     let has_no_text = || {
         let running = app.ai().running.work();
         running
@@ -627,7 +634,7 @@ async fn stream(
     let (send, mut pieces) = mpsc::channel(64);
     let answer = async {
         match route.via {
-            Via::Local => source::answer_locally(app, prompt, send).await,
+            Via::Local => kept::answer(app, prompt, send).await,
             Via::Computer => {
                 let service = sync::ask_computer(app, prompt, send).await?;
                 Ok(match &route.name {
@@ -695,7 +702,10 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
             return Ok(());
         };
         let question = &mut stored.question;
-        question.answer = text;
+        // Without new text, the text from before a break stays.
+        if !text.is_empty() {
+            question.answer = text;
+        }
         stored.claim = None;
         stored.prompt = None;
         match result {
@@ -706,7 +716,6 @@ fn finish(app: &App, store: &Arc<Store>, id: &str, run: u64, result: Result<std:
             }
             Ok(Err(prompt)) => {
                 question.status = Status::Queued;
-                question.answer.clear();
                 stored.prompt = Some(prompt);
             }
             Err(error) => {
@@ -748,7 +757,9 @@ pub fn stop(app: &App, id: &str) -> Result<()> {
     };
     if matches!(stored.question.status, Status::Answering | Status::Queued) {
         stored.question.status = Status::Stopped;
-        stored.question.answer = text.unwrap_or_default();
+        if let Some(text) = text.filter(|text| !text.is_empty()) {
+            stored.question.answer = text;
+        }
         stored.claim = None;
         stored.prompt = None;
         save_end(app, &stored)?;

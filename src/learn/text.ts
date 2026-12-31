@@ -30,6 +30,7 @@ const zh = {
   queuedOnline: (name: string) => `在排队。你的电脑“${name}”已经在线，很快会回答。`,
   queuedNoSource: (name: string) => `在排队。你的电脑“${name}”在线，但还没有选择 AI。选好以后会回答。`,
   queuedHere: "在排队。很快会回答。",
+  paused: "连接断开了。连上以后，回答会继续显示在这里。",
   queuedNoSourceHere: "在排队。这台电脑还没有选择 AI，选好以后会回答。",
   stopped: "已停止。",
   route: {
@@ -249,6 +250,7 @@ const en: typeof zh = {
   queuedNoSource: (name) =>
     `Waiting. Your computer “${name}” is online, but it has no AI yet. It answers after you choose one.`,
   queuedHere: "Waiting. The answer comes soon.",
+  paused: "The connection stopped. The answer continues here when the devices connect again.",
   queuedNoSourceHere: "Waiting. This computer has no AI yet. It answers after you choose one.",
   stopped: "Stopped.",
   route: {

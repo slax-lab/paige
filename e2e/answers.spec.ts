@@ -230,6 +230,32 @@ test("a question waits until the computer comes back", async ({ page, device, mo
   expect(model.prompts[0]).toContain("Read up to: 一 (");
 });
 
+test("an answer that stops in the middle waits for the computer without an error", async ({ page, device, model }, info) => {
+  test.setTimeout(90_000);
+  const { computer, phone } = await pair(device);
+  await useModel(computer, model);
+  await importBook(phone, book);
+  await eventually(() => route(phone)).toBe("computer");
+  await page.goto(phone.url);
+  await openBook(page);
+  const panel = await openQuestions(page);
+  await send(page, "它为什么慢？");
+  const answer = panel.locator(".learn-question");
+  await expect(answer).toContainText("因为它");
+
+  // The computer ends without a word, so the phone notices it only after a silence.
+  await computer.quit();
+  await expect(answer).toContainText("连接断开了。连上以后，回答会继续显示在这里。", { timeout: 40_000 });
+  await expect(answer).toContainText("因为它");
+  await expect(answer.locator(".error")).toHaveCount(0);
+  await info.attach("waiting", { body: await page.screenshot({ path: info.outputPath("waiting.png") }), contentType: "image/png" });
+
+  model.finish();
+  await computer.restart();
+  await expect(answer).toContainText("因为它很小心。", { timeout: 30_000 });
+  await expect(answer).not.toContainText("连接断开了");
+});
+
 test("the draft of a question stays when the user closes the panel", async ({ page, device }) => {
   const here = await device({ testLibrary: true });
   await importBook(here, book);

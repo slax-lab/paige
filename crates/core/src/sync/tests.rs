@@ -2,6 +2,7 @@ use std::path::Path;
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use super::*;
 use crate::devices::tests::{Device, World, until};
@@ -818,44 +819,202 @@ async fn a_phone_with_an_api_asks_the_computer_first() {
     );
 }
 
+/// Takes the place of a computer that closes the connection during its answer, after this text. Keep the result.
+async fn leave_during_the_answer(
+    world: &World,
+    computer: &Device,
+    phone: &Device,
+    piece: Option<&'static str>,
+) -> Fake {
+    let id = computer.id();
+    let fake = Fake::new(world, computer).await;
+    let connection = fake.connect(phone).await;
+    soon("the connection", 5, || online(phone, &id)).await;
+    tokio::spawn(async move {
+        while let Ok((mut send, mut receive)) = connection.accept_bi().await {
+            let reply = match read(&mut receive).await.unwrap() {
+                Request::Ask { .. } => {
+                    if let Some(text) = piece {
+                        write(&mut send, &Reply::Text { text: text.into() }).await.unwrap();
+                        sleep(Duration::from_millis(300)).await;
+                    }
+                    connection.close(0u32.into(), b"");
+                    return;
+                }
+                Request::Status => Reply::Status {
+                    answers: true,
+                    time: None,
+                    offers: false,
+                },
+                _ => Reply::Done { name: String::new() },
+            };
+            write(&mut send, &reply).await.unwrap();
+        }
+    });
+    assert_eq!(phone.call("ai.route", json!({})).await.unwrap()["via"], "computer");
+    fake
+}
+
+/// Waits until the only question has this status.
+async fn until_status(device: &Device, status: &str) -> Value {
+    for _ in 0..3000 {
+        let now = device.call("ai.questions", json!({})).await.unwrap()[0].clone();
+        if now["status"] == status {
+            return now;
+        }
+        sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the question is not {status}");
+}
+
 #[tokio::test]
-async fn the_api_answers_when_the_computer_goes_away_before_its_answer() {
-    for (piece, status) in [(None, "done"), (Some("half"), "failed")] {
+async fn the_api_answers_when_the_computer_goes_away_during_its_answer() {
+    for (piece, status) in [(None, "done"), (Some("half"), "queued")] {
         let world = World::new();
         let (a, b) = pair(&world).await;
         let rest = Arc::new(Notify::new());
         give_source(&b, rest.clone()).await;
         rest.notify_one();
-        let id = a.id();
-        let fake = Fake::new(&world, &a).await;
-        let connection = fake.connect(&b).await;
-        soon("the connection", 5, || online(&b, &id)).await;
-        tokio::spawn(async move {
-            while let Ok((mut send, mut receive)) = connection.accept_bi().await {
-                let reply = match read(&mut receive).await.unwrap() {
-                    Request::Ask { .. } => {
-                        if let Some(text) = piece {
-                            write(&mut send, &Reply::Text { text: text.into() }).await.unwrap();
-                            sleep(Duration::from_millis(300)).await;
-                        }
-                        connection.close(0u32.into(), b"");
-                        return;
-                    }
-                    Request::Status => Reply::Status {
-                        answers: true,
-                        time: None,
-                        offers: false,
-                    },
-                    _ => Reply::Done { name: String::new() },
-                };
-                write(&mut send, &reply).await.unwrap();
-            }
-        });
-        assert_eq!(b.call("ai.route", json!({})).await.unwrap()["via"], "computer");
+        let _fake = leave_during_the_answer(&world, &a, &b, piece).await;
         let end = ask_here(&b).await;
         assert_eq!(end["status"], status, "{end}");
-        // Two answers must not mix.
         assert_eq!(end["answer"], piece.unwrap_or("one two"));
+        // Two answers must not mix.
+        assert_eq!(until_status(&b, "done").await["answer"], "one two");
+    }
+}
+
+#[tokio::test]
+async fn a_question_keeps_its_text_and_waits_when_the_computer_goes_away() {
+    for piece in [None, Some("half")] {
+        let world = World::new();
+        let (a, b) = pair(&world).await;
+        let _fake = leave_during_the_answer(&world, &a, &b, piece).await;
+        let end = ask_here(&b).await;
+        assert_eq!((&end["status"], &end["errorCode"]), (&json!("queued"), &Value::Null));
+        assert_eq!(end["answer"], piece.unwrap_or_default());
+        // A stop ends the wait and keeps the text.
+        b.call("ai.stop", json!({ "id": end["id"] })).await.unwrap();
+        let end = until_status(&b, "stopped").await;
+        assert_eq!(end["answer"], piece.unwrap_or_default());
+    }
+}
+
+/// Closes the connections of a phone, as the system does in the background.
+fn cut(phone: &Device) {
+    for connection in lock(&engine(&phone.app).unwrap().all()[0].connections).iter() {
+        connection.close(0u32.into(), b"");
+    }
+}
+
+/// Waits until the newest question has the first text.
+async fn until_text(device: &Device) {
+    while device.call("ai.questions", json!({})).await.unwrap()[0]["answer"] != "one " {
+        sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn an_answer_without_a_reader_ends() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let mut stand_ins = (*a.app.stand_ins()).clone();
+    stand_ins.answer_alone = Some(Duration::from_secs(1));
+    a.app.use_stand_ins(stand_ins);
+    let gone = give_source(&a, Arc::new(Notify::new())).await;
+    let question = b.call("ai.ask", json!({ "question": "Why?" })).await.unwrap();
+    until_text(&b).await;
+    // The limit does not count while the phone reads.
+    assert!(timeout(Duration::from_secs(2), gone.notified()).await.is_err());
+    cut(&b);
+    until_status(&b, "queued").await;
+    b.call("ai.stop", json!({ "id": question["id"] })).await.unwrap();
+    timeout(REPLY_LIMIT, gone.notified()).await.expect("the model stops");
+}
+
+#[tokio::test]
+async fn questions_that_the_user_deleted_do_not_block_a_new_one() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    give_source(&a, Arc::new(Notify::new())).await;
+    for number in 0..4 {
+        let question = json!({ "question": format!("Why {number}?") });
+        let question = b.call("ai.ask", question).await.unwrap();
+        until_text(&b).await;
+        cut(&b);
+        until_status(&b, "queued").await;
+        b.call("ai.deleteQuestion", json!({ "id": question["id"] }))
+            .await
+            .unwrap();
+        soon("the connection", 20, || connected(&b, &a) && connected(&a, &b)).await;
+    }
+    b.call("ai.ask", json!({ "question": "New?" })).await.unwrap();
+    timeout(REPLY_LIMIT, until_text(&b))
+        .await
+        .expect("the new question gets an answer");
+}
+
+#[tokio::test]
+async fn a_stop_does_not_end_the_answer_of_another_reader() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let rest = Arc::new(Notify::new());
+    give_source(&a, rest.clone()).await;
+    let ask = || {
+        let (send, pieces) = mpsc::channel(10);
+        let app = b.app.clone();
+        (
+            tokio::spawn(async move { ask_computer(&app, prompt(), send).await }),
+            pieces,
+        )
+    };
+    let (first, mut first_pieces) = ask();
+    assert_eq!(first_pieces.recv().await.as_deref(), Some("one "));
+    let (second, mut pieces) = ask();
+    assert_eq!(pieces.recv().await.as_deref(), Some("one "));
+    first.abort();
+    assert!(timeout(Duration::from_secs(1), pieces.recv()).await.is_err());
+    rest.notify_one();
+    assert_eq!(pieces.recv().await.as_deref(), Some("two"));
+    second.await.unwrap().unwrap();
+}
+
+/// The model writes its second part only one time, so a second request to it would never end.
+#[tokio::test]
+async fn the_computer_ends_its_answer_after_the_phone_went_away() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let rest = Arc::new(Notify::new());
+    let gone = give_source(&a, rest.clone()).await;
+    b.call("ai.ask", json!({ "question": "Why?" })).await.unwrap();
+    until_text(&b).await;
+    cut(&b);
+    assert_eq!(until_status(&b, "queued").await["answer"], "one ");
+    assert!(timeout(Duration::from_secs(1), gone.notified()).await.is_err());
+    rest.notify_one();
+    let done = until_status(&b, "done").await;
+    assert_eq!(done["answer"], "one two");
+    assert_eq!(done["answeredBy"], "a · 127.0.0.1");
+}
+
+/// The user can ask the same question again, and then the model must work again.
+#[tokio::test]
+async fn an_answer_that_arrived_does_not_come_again() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let rest = Arc::new(Notify::new());
+    give_source(&a, rest.clone()).await;
+    for _ in 0..2 {
+        let (send, mut pieces) = mpsc::channel(10);
+        let app = b.app.clone();
+        let answer = tokio::spawn(async move { ask_computer(&app, prompt(), send).await });
+        assert_eq!(pieces.recv().await.as_deref(), Some("one "));
+        assert!(timeout(Duration::from_millis(300), pieces.recv()).await.is_err());
+        rest.notify_one();
+        assert_eq!(pieces.recv().await.as_deref(), Some("two"));
+        answer.await.unwrap().unwrap();
+        // The computer hears about the arrival a moment later.
+        sleep(Duration::from_millis(300)).await;
     }
 }
 

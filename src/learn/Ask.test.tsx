@@ -218,6 +218,22 @@ test("a waiting question says why it waits, and follows the computer", async () 
   }
 });
 
+test("an answer that stopped in the middle keeps its text and waits without an error", async () => {
+  questions = [{ id: "w", bookId: "b", question: "？", answer: "因为它", status: "queued", createdAt: 1 }];
+  replies["ai.sources"] = { computer: false, recent: [] };
+  replies["ai.route"] = { via: "none" };
+  render(<AskPanel bookId="b" onGoTo={() => {}} />);
+  await screen.findByText("因为它");
+  await screen.findByText("连接断开了。连上以后，回答会继续显示在这里。");
+  expect(screen.queryByText(/在排队/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "再问一次" })).toBeNull();
+  screen.getByRole("button", { name: "停止" });
+  await listening();
+  replies["ai.route"] = { via: "none", name: "书房" };
+  act(() => send("sync.changed", { status: "idle" }));
+  await screen.findByText("在排队。你的电脑“书房”在线，但还没有选择 AI。选好以后会回答。", {}, { timeout: 3000 });
+});
+
 test("many events make one request for the route at a time", async () => {
   const answers: (() => void)[] = [];
   replies["ai.route"] = () => new Promise((resolve) => answers.push(() => resolve({ via: "none" })));
