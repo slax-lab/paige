@@ -516,41 +516,49 @@ async fn a_book_from_the_web_cannot_come_from_the_home_network() {
     }
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_new_search_or_the_user_stops_the_last_one() {
-    use std::os::unix::fs::PermissionsExt;
+    let started = Arc::new(tokio::sync::Semaphore::new(0));
+    let seen = started.clone();
+    let router = Router::new().fallback(move |body: String| {
+        let seen = seen.clone();
+        async move {
+            if body.contains("slow") {
+                seen.add_permits(1);
+                std::future::pending::<()>().await;
+            }
+            let reply = concat!(
+                "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"kind\\\":\\\"none\\\"}\"},\"finish_reason\":null}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: [DONE]\n\n",
+            );
+            (StatusCode::OK, reply)
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let device = device(None);
-    let program = device.dir.path().join("claude");
-    let body = r#"#!/bin/sh
-case "$(cat)" in slow) touch "$(dirname "$0")/started"; sleep 600 ;; esac
-echo '{"type":"result","is_error":false,"result":"{\"kind\":\"none\"}"}'
-"#;
-    std::fs::write(&program, body).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
     device.app.use_stand_ins(StandIns {
-        programs: Some(device.dir.path().into()),
+        deepseek: Some(address),
         ..StandIns::default()
     });
     device
-        .call("ai.select", json!({ "source": { "type": "claude" } }))
+        .call(
+            "ai.select",
+            json!({ "source": { "type": "openai", "baseUrl": "https://api.deepseek.com", "model": "m" }, "key": "k" }),
+        )
         .await
         .unwrap();
-    let started = device.dir.path().join("started");
     let (first, second) = tokio::join!(device.call("sources.find", json!({ "query": "slow" })), async {
-        while !started.exists() {
-            tokio::task::yield_now().await;
-        }
+        started.acquire().await.unwrap().forget();
         device.call("sources.find", json!({ "query": "alice" })).await
     });
     assert_eq!(first.unwrap_err().code, "cancelled");
     assert_eq!(second.unwrap(), json!({ "kind": "none" }));
 
-    std::fs::remove_file(&started).unwrap();
     let (stopped, _) = tokio::join!(device.call("sources.find", json!({ "query": "slow" })), async {
-        while !started.exists() {
-            tokio::task::yield_now().await;
-        }
+        started.acquire().await.unwrap().forget();
         device.call("sources.stopFind", json!({})).await.unwrap()
     });
     assert_eq!(stopped.unwrap_err().code, "cancelled");

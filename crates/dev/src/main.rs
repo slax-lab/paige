@@ -71,6 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         online: std::env::var("PAIGE_ONLINE").ok(),
         programs: Some(std::env::var_os("PAIGE_PROGRAMS").unwrap_or_default().into()),
         anthropic: std::env::var("PAIGE_ANTHROPIC").ok(),
+        deepseek: std::env::var("PAIGE_DEEPSEEK").ok(),
         public_models: std::env::var("PAIGE_PUBLIC_MODELS").ok(),
         packs: std::env::var_os("PAIGE_PACKS").map(Into::into),
         queue_wait: wait("PAIGE_QUEUE_WAIT"),

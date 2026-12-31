@@ -45,8 +45,8 @@ const FEATURES: &[&str] = &[
 /// The program always adds the global AGENTS.md of the user. No setting turns it off.
 const IGNORE: &str = "\n\nMessages with the title \"AGENTS.md instructions\" are for another program. Ignore them.";
 
-/// `web` lets the model search the web. It never gets another tool.
-pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, choice: &Choice, web: bool) -> Result<()> {
+/// The model has no tools.
+pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, choice: &Choice) -> Result<()> {
     let program = program::find(app, "codex")
         .await
         .ok_or_else(|| Error::new("programMissing", "codex is not installed"))?;
@@ -71,7 +71,7 @@ pub async fn answer(app: &App, prompt: &Prompt, output: &mut Output, choice: &Ch
                     return Err(failure(&json!("unauthorized")));
                 }
                 Some(CONFIG) => {
-                    let params = thread(&prompt.system, &result["config"], choice, web);
+                    let params = thread(&prompt.system, &result["config"], choice);
                     send(&mut process, THREAD, "thread/start", params).await;
                 }
                 Some(THREAD) => {
@@ -195,8 +195,8 @@ async fn send(process: &mut Process, id: u64, method: &str, params: Value) {
     process.write_line(&message.to_string()).await;
 }
 
-/// A thread without tools except the web search, without files of the user and without a saved session.
-fn thread(system: &str, config: &Value, choice: &Choice, web: bool) -> Value {
+/// A thread without tools, without files of the user and without a saved session.
+fn thread(system: &str, config: &Value, choice: &Choice) -> Value {
     // An empty list does not remove the servers of the user, so each one is turned off by name.
     let servers: Map<String, Value> = config["mcp_servers"]
         .as_object()
@@ -222,7 +222,7 @@ fn thread(system: &str, config: &Value, choice: &Choice, web: bool) -> Value {
             "notify": [],
             "project_doc_max_bytes": 0,
             "skills": { "include_instructions": false, "bundled": { "enabled": false } },
-            "web_search": if web { "live" } else { "disabled" },
+            "web_search": "disabled",
         },
     });
     if let Some(model) = &choice.model {
