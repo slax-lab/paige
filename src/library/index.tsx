@@ -19,7 +19,7 @@ export function Library({ onOpen }: { onOpen: OpenBook }) {
   const [found, setFound] = useState(false);
 
   const page = useRef<HTMLDivElement>(null);
-  // A short view cannot scroll, so it could not bring the bar back.
+  // Each view starts with the bar. The page can keep its position, so there is no scroll event.
   useLayoutEffect(() => {
     if (page.current) showBars(page.current);
   }, [view]);

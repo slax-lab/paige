@@ -56,14 +56,33 @@ test("the shelf hides the bottom bar while the user reads on", async ({ page, de
   const last = (await page.locator(".library-grid > li").last().boundingBox())!;
   await expect.poll(async () => (await nav(page).boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height);
 
-  // Another view and another page start with the bar, and the settings keep it.
-  await page.locator("main").evaluate((el) => void (el.scrollTop = 0));
-  await scroll(page, "main", 40);
-  await expect(nav(page)).not.toBeInViewport();
-  await page.getByRole("button", { name: "笔记" }).click();
+  // Another page starts with the bar, and the settings keep it.
+  await scroll(page, "main", -200);
   await expect(nav(page)).toBeInViewport({ ratio: 1 });
   await nav(page).getByRole("button", { name: "设置" }).click();
   await scroll(page, "main", 200);
+  await expect(nav(page)).toBeInViewport({ ratio: 1 });
+});
+
+test("another view of the shelf starts with the bar", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await Promise.all(
+    Array.from({ length: 24 }, (_, i) =>
+      fetch(`${here.url}/core/import/${i}.epub`, { method: "POST", body: new Uint8Array(makeEpub({ title: `书${i}` })) }),
+    ),
+  );
+  await page.goto(here.url);
+  const view = (name: string) => page.getByRole("button", { name, exact: true });
+  await view("找书").click();
+  // Long results stay in this view, so the page keeps its position later and sends no scroll event.
+  await page.locator(".library > div:last-child").evaluate((el: HTMLElement) => void (el.style.minHeight = "3000px"));
+  await view("我的书").click();
+  await expect(page.locator(".library-grid > li")).toHaveCount(24);
+  await scroll(page, "main", 40);
+  await expect(nav(page)).not.toBeInViewport();
+  // A click of the mouse can move the page first.
+  await view("找书").evaluate((button: HTMLElement) => button.click());
+  await expect(view("找书")).toHaveAttribute("aria-pressed", "true");
   await expect(nav(page)).toBeInViewport({ ratio: 1 });
 });
 
