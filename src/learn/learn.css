@@ -1164,8 +1164,8 @@ form.learn-form {
   display: flex;
   min-width: 0;
   gap: 4px;
-  /* Space for the frame of the selected day. */
-  padding: 0 3px 6px;
+  /* Space for the frame of the selected day, and one pixel for the fraction that stays after a scroll. */
+  padding: 0 4px 6px;
   overflow-x: auto;
   overscroll-behavior: contain;
 }

@@ -24,7 +24,8 @@
   --shadow: 0 1px 2px rgb(31 39 32 / 6%), 0 8px 24px rgb(31 39 32 / 10%);
 
   /* One font for Chinese and English in the whole interface. The app contains it. */
-  --sans: "Paige Dot", "Noto Sans SC Variable", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  --sans: "Paige Dot", "Noto Sans SC Variable", var(--system);
+  --system: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
   /* Only for the text of a book on the reading page. */
   --serif: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", Charter, Georgia, serif;
 

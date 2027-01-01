@@ -8,6 +8,10 @@
   grid-template-columns: minmax(0, 1fr);
   background: var(--paper);
   color: var(--ink);
+  /* The font of the other pages is in about 100 files. After each new file, the browser lays out the whole page again, and
+     with a large book that stops the page. The font of the system needs no file. */
+  --sans: var(--system);
+  font-family: var(--sans);
 }
 
 :root[data-paper="sepia"]:not([data-theme]) {
