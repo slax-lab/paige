@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.system.Os
@@ -39,6 +40,9 @@ private const val OLDEST_WEBVIEW = 105
 /** The core refuses larger books. One more byte is enough for its size check. */
 private const val LIMIT = 200L * 1024 * 1024 + 1
 
+/** The last exchange and the end of the connections need a few seconds. This is the limit if something hangs. */
+private const val CLOSE_TIME = 30_000L
+
 class MainActivity : TauriActivity() {
   // This activity asks the interface first.
   override val handleBackNavigation = false
@@ -52,6 +56,9 @@ class MainActivity : TauriActivity() {
 
   /** The core pauses the sync while the app is not on the screen. */
   private external fun setForeground(foreground: Boolean)
+
+  /** Returns when the network is closed, or when the app is on the screen again. */
+  private external fun waitForBackground()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     val name = Settings.Global.getString(contentResolver, "device_name")
@@ -88,7 +95,20 @@ class MainActivity : TauriActivity() {
 
   override fun onStop() {
     setForeground(false)
+    closeNetwork()
     super.onStop()
+  }
+
+  /** If the device sleeps before the network is closed, the packets of a computer wake it again and again. */
+  private fun closeNetwork() {
+    val power = getSystemService(PowerManager::class.java)
+    val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "paige:close-network")
+    lock.acquire(CLOSE_TIME)
+    thread {
+      waitForBackground()
+      // After the limit, the system released it already.
+      runCatching { lock.release() }
+    }
   }
 
   override fun onWebViewCreate(webView: WebView) {

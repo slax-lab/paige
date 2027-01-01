@@ -8,6 +8,8 @@ use serde::Deserialize;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until, timeout};
 
+use crate::store::now_ms;
+
 /// The time after an exchange or a start in which the next piece of work often comes.
 pub const SHORT: Duration = Duration::from_secs(5);
 /// The time for a user who works with the computer, for example with questions.
@@ -40,6 +42,9 @@ struct State {
     is_background: bool,
     /// The network stays open until this time.
     until: Option<Instant>,
+    /// The same time on the clock of the user, in milliseconds. `Instant` stops while Android sleeps. Without this, a
+    /// device that wakes up only for the packets of a computer never reaches `until`.
+    until_ms: u64,
     /// The work that needs the network now.
     holds: usize,
     /// This device wrote something after the start of the last exchange.
@@ -53,7 +58,9 @@ struct State {
 
 impl State {
     fn is_awake(&self) -> bool {
-        self.screen == Screen::Normal || self.holds > 0 || self.until.is_some_and(|until| until > Instant::now())
+        self.screen == Screen::Normal
+            || self.holds > 0
+            || (self.until.is_some_and(|until| until > Instant::now()) && self.until_ms > now_ms())
     }
 
     fn stay(&mut self, time: Duration) {
@@ -64,20 +71,26 @@ impl State {
             time
         };
         self.until = self.until.max(Some(Instant::now() + time));
+        self.until_ms = self.until_ms.max(now_ms() + time.as_millis() as u64);
     }
 }
 
 #[derive(Clone, Default)]
 pub struct Rest(Arc<watch::Sender<State>>);
 
-/// Keeps the network open until it drops.
-pub struct Hold(Rest);
+/// Keeps the network open until it drops, and then for `after`.
+pub struct Hold {
+    rest: Rest,
+    after: Option<Duration>,
+}
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        self.0.0.send_modify(|state| {
+        self.rest.0.send_modify(|state| {
             state.holds -= 1;
-            state.stay(SHORT);
+            if let Some(after) = self.after {
+                state.stay(after);
+            }
         });
     }
 }
@@ -122,6 +135,7 @@ impl Rest {
             last = screen == Screen::Hidden && state.unsent;
             if screen == Screen::Hidden {
                 state.until = None;
+                state.until_ms = 0;
             }
             if last || was_awake || screen != Screen::Hidden {
                 state.stay(SHORT);
@@ -149,8 +163,20 @@ impl Rest {
     }
 
     pub fn hold(&self) -> Hold {
+        self.hold_and_stay(Some(SHORT))
+    }
+
+    /// For a request of another device. A computer asks every 30 seconds, so its requests must not add time.
+    pub fn hold_for_other(&self) -> Hold {
+        self.hold_and_stay(None)
+    }
+
+    fn hold_and_stay(&self, after: Option<Duration>) -> Hold {
         self.0.send_modify(|state| state.holds += 1);
-        Hold(self.clone())
+        Hold {
+            rest: self.clone(),
+            after,
+        }
     }
 
     pub fn wrote(&self, urgent: bool) {
@@ -210,6 +236,11 @@ impl Rest {
     /// Waits until the network is open, but not for ever.
     pub async fn open(&self) {
         let _ = timeout(OPEN_LIMIT, self.0.subscribe().wait_for(|state| state.is_open)).await;
+    }
+
+    pub async fn until_hidden(&self) {
+        let is_hidden = |state: &State| state.screen == Screen::Hidden;
+        let _ = self.0.subscribe().wait_for(is_hidden).await;
     }
 
     pub async fn until_awake(&self) {
@@ -286,6 +317,23 @@ mod tests {
         let rest = Rest::default();
         rest.show(Screen::Hidden);
         assert_eq!(run(&rest, Duration::from_secs(24 * 3600)).await.0, 1);
+    }
+
+    /// Android stops `Instant` while the device sleeps. A packet of a computer then wakes it for a moment.
+    #[tokio::test(start_paused = true)]
+    async fn the_time_in_which_the_device_sleeps_counts() {
+        for screen in [Screen::Hidden, Screen::Eink] {
+            let rest = Rest::default();
+            rest.show(screen);
+            rest.stay(LONG);
+            assert!(timeout(Duration::from_secs(1), rest.until_rest()).await.is_err());
+            // The device slept for 10 minutes: only the clock of the user moved.
+            rest.0.send_modify(|state| state.until_ms -= 10 * 60 * 1000);
+            drop(rest.hold_for_other());
+            let start = Instant::now();
+            rest.until_rest().await;
+            assert_eq!(start.elapsed(), Duration::ZERO, "{screen:?}");
+        }
     }
 
     #[tokio::test(start_paused = true)]

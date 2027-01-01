@@ -10,7 +10,7 @@ pub mod syncthing;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -44,6 +44,8 @@ const CHANGED_LIMIT: Duration = Duration::from_secs(60);
 const FIND_LIMIT: Duration = Duration::from_secs(4);
 /// A device that did not answer now does not get another try from a question in this time.
 const UNREACHABLE: Duration = Duration::from_secs(5);
+/// A device that does not have a book gets the same question again only after this time.
+const NO_BOOK: Duration = Duration::from_secs(5 * 60);
 /// How often the interface gets the progress of a download.
 const SHOW_INTERVAL: Duration = Duration::from_secs(2);
 const LAST_SYNC: &str = "lastSyncAt";
@@ -87,6 +89,8 @@ pub struct Engine {
     preferred_computer: Mutex<Option<PublicKey>>,
     tasks: Mutex<JoinSet<()>>,
     books: Notify,
+    /// The connection and the book that is not there, with the time of the answer.
+    without_book: Mutex<HashMap<(usize, String), Instant>>,
     covers: Notify,
     keys: Notify,
     progress: Mutex<Progress>,
@@ -232,6 +236,7 @@ fn is_urgent(kinds: &Value) -> bool {
 pub fn look_for_books(app: &App) {
     app.devices().rest.stay(LONG);
     if let Some(engine) = engine(app) {
+        lock(&engine.without_book).clear();
         engine.look_for_books();
         // The other device is possibly there again since the last regular exchange.
         engine.start_exchange(false);
@@ -396,6 +401,7 @@ async fn open(session: &Arc<Session>) -> Arc<Engine> {
         preferred_computer: Mutex::default(),
         tasks: Mutex::default(),
         books: Notify::new(),
+        without_book: Mutex::default(),
         covers: Notify::new(),
         keys: Notify::new(),
         progress: Mutex::new(Progress {
@@ -649,8 +655,13 @@ impl Engine {
     /// exchange is `patient`, because each try costs energy. The regular exchange and `accept` come back to it later.
     async fn exchange(self: &Arc<Self>, peer: &Arc<Peer>, patient: bool) {
         let _hold = self.rest().hold();
+        let mut was_there = true;
         for pause in PAUSES {
-            sleep(Duration::from_secs(pause)).await;
+            tokio::select! {
+                () = sleep(Duration::from_secs(pause)) => {}
+                // Nobody waits for a device that is off. The next look at the app tries again.
+                () = self.rest().until_hidden(), if !was_there => return,
+            }
             let _one = peer.exchange.lock().await;
             let connection = self.connect(peer).await;
             let result = async {
@@ -666,7 +677,7 @@ impl Engine {
             if connection.as_ref().is_ok_and(says_removed) {
                 return devices::was_removed(&self.app, self.endpoint.id());
             }
-            let was_there = connection.is_ok_and(|connection| !is_refused(&connection));
+            was_there = connection.is_ok_and(|connection| !is_refused(&connection));
             let again = matches!(&result, Err(error) if error.code == "deviceOffline") && (was_there || patient);
             self.finish_exchange(peer, result);
             if !again {
@@ -796,10 +807,18 @@ impl Engine {
                     let Some(connection) = peer.live() else {
                         continue;
                     };
+                    let id = (connection.stable_id(), file.clone());
+                    let asked_at = lock(&self.without_book).get(&id).copied();
+                    if asked_at.is_some_and(|at| at.elapsed() < NO_BOOK) {
+                        continue;
+                    }
                     let _busy = self.busy();
                     match self.get_book(&peer, &connection, &file).await {
                         Ok(()) => break,
-                        Err(problem) if matches!(problem.code, "deviceOffline" | "noBook") => {}
+                        Err(problem) if problem.code == "deviceOffline" => {}
+                        Err(problem) if problem.code == "noBook" => {
+                            lock(&self.without_book).insert(id, Instant::now());
+                        }
                         Err(problem) => error = Some(problem.code),
                     }
                 }
@@ -1074,7 +1093,7 @@ impl Engine {
     }
 
     async fn answer(self: Arc<Self>, peer: &Arc<Peer>, connection: &Connection, send: SendStream, receive: RecvStream) {
-        let _hold = self.rest().hold();
+        let _hold = self.rest().hold_for_other();
         let (mut send, mut receive) = (send, receive);
         let request = timeout(REPLY_LIMIT, read(&mut receive)).await;
         // The removal closes the connections. This check does not depend on that.
@@ -1120,7 +1139,12 @@ impl Engine {
                 self.pull(peer, connection).await?;
                 write(send, &Reply::Done { name: String::new() }).await
             }
-            Request::Book { file, offset } => books::send(&self.app, send, &file, offset).await,
+            Request::Book { file, offset } => {
+                books::send(&self.app, send, &file, offset).await?;
+                // The other device possibly needs more books. Each one arrives only once, so this comes to an end.
+                self.rest().stay(SHORT);
+                Ok(())
+            }
             Request::Cover { file } => books::send_cover(&self.app, send, &file).await,
             Request::Status => {
                 let answers = ai::has_source(&self.app);

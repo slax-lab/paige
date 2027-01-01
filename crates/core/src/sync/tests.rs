@@ -1504,6 +1504,75 @@ async fn a_download_ends_before_the_network_rests() {
     assert!(content(&b, &file) == Some(bytes), "the book is complete");
 }
 
+/// A computer asks every 30 seconds. On a phone that sleeps between the questions, that was enough to stay connected all
+/// night.
+#[tokio::test]
+async fn questions_of_a_computer_do_not_keep_a_hidden_phone_awake() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let connection = engine(&a.app).unwrap().all()[0].live().unwrap();
+    screen(&b, "hidden").await;
+    let questions = async {
+        while ask(&connection, &Request::Status, REPLY_LIMIT).await.is_ok() {
+            sleep(Duration::from_secs(1)).await;
+        }
+    };
+    timeout(SHORT + Duration::from_secs(5), questions)
+        .await
+        .expect("the phone closes its network");
+    until("the rest", || rests(&b)).await;
+}
+
+#[tokio::test]
+async fn a_hidden_phone_does_not_look_for_a_computer_that_is_off() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let id = a.id();
+    a.app.close().await;
+    until("the end of the connection", || !online(&b, &id)).await;
+    // The start of the app looks for the computer again and again, for about 15 seconds.
+    engine(&b.app).unwrap().start_exchange(true);
+    sleep(Duration::from_secs(4)).await;
+    screen(&b, "hidden").await;
+    soon("the rest", 8, || rests(&b)).await;
+}
+
+#[tokio::test]
+async fn a_device_without_a_book_is_not_asked_again_and_again() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let file = "a".repeat(64);
+    let fake = Fake::new(&world, &b).await;
+    let connection = fake.connect(&a).await;
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut send, mut receive)) = connection.accept_bi().await {
+            let reply = match read(&mut receive).await {
+                Ok(Request::Book { .. }) => {
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    json!({ "type": "failed", "code": "noBook" })
+                }
+                Ok(Request::Records { .. }) => {
+                    json!({ "type": "records", "page": { "records": [], "cursor": null, "more": false } })
+                }
+                _ => json!({ "type": "done", "name": "" }),
+            };
+            raw(&mut send, json!({ "version": protocol::VERSION, "body": reply })).await;
+        }
+    });
+    put_book(&a, &file);
+    let asks = || asked.load(std::sync::atomic::Ordering::Relaxed);
+    for _ in 0..4 {
+        sync(&a).await;
+        sleep(Duration::from_millis(300)).await;
+    }
+    assert_eq!(asks(), 1);
+    // The user opens the book, so the answer of a moment ago does not count.
+    look_for_books(&a.app);
+    until("the next question", || asks() == 2).await;
+}
+
 #[tokio::test]
 async fn a_computer_never_rests() {
     let world = World::new();
