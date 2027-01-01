@@ -265,6 +265,33 @@ extern "system" fn Java_com_slax_paige_MainActivity_setForeground<'local>(
     }
 }
 
+/// `MainActivity` calls this when the screen goes off, and when the user sees the app again.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_slax_paige_MainActivity_setScreenOff<'local>(
+    _env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+    off: jni::sys::jboolean,
+) {
+    if let Some(app) = ANDROID_APP.get() {
+        let runtime = tauri::async_runtime::handle();
+        let _runtime = runtime.inner().enter();
+        app.set_screen_off(off);
+    }
+}
+
+/// `MainActivity` keeps the device awake until this returns. It has its own thread for the call.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_com_slax_paige_MainActivity_waitForBackground<'local>(
+    _env: jni::EnvUnowned<'local>,
+    _activity: jni::objects::JObject<'local>,
+) {
+    if let Some(app) = ANDROID_APP.get() {
+        tauri::async_runtime::block_on(app.background_work());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
