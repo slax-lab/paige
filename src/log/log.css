@@ -35,7 +35,7 @@
 
 .log-error {
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--bold);
 }
 
 .log-actions {

@@ -117,10 +117,6 @@ button.settings-back {
   white-space: pre-wrap;
 }
 
-.settings-app {
-  font-family: var(--serif);
-}
-
 .settings summary {
   cursor: pointer;
 }

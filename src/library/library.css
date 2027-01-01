@@ -152,7 +152,7 @@
   padding: 6px 0;
   border-color: transparent;
   background: none;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .library-groups {
@@ -267,7 +267,6 @@
   overflow: hidden;
   container-type: inline-size;
   color: var(--cloth-ink);
-  font-family: var(--serif);
 }
 
 /* The joint of a cloth-bound book. */
@@ -349,7 +348,8 @@
   -webkit-line-clamp: 2;
   /* The space for the button at the right side of the title. */
   margin-right: 32px;
-  font: 400 var(--text-small) / 1.4 var(--serif);
+  font-size: var(--text-small);
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
@@ -476,10 +476,6 @@
   gap: var(--gap-4);
   max-width: 460px;
   padding: var(--gap-6) 0;
-}
-
-.library-empty h1 {
-  font-family: var(--serif);
 }
 
 .library-actions {
@@ -684,12 +680,6 @@
 
 .library-notes h2 {
   margin-bottom: var(--gap-3);
-  font-family: var(--serif);
-}
-
-.library-notes h2 .small {
-  font-family: var(--sans);
-  font-weight: 400;
 }
 
 .library-notes-deleted {
@@ -715,7 +705,7 @@
   margin-bottom: var(--gap-3);
   padding: var(--gap-2) var(--gap-4);
   border: 0;
-  border-left: 4px solid var(--line);
+  border-left: 3px solid var(--line);
   border-radius: 0;
   background: none;
   text-align: left;
@@ -726,7 +716,6 @@
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
-  font-family: var(--serif);
   overflow-wrap: anywhere;
   quotes: none;
 }
@@ -786,11 +775,6 @@ section:has(> .library-online) + section {
   gap: var(--gap-3) var(--gap-4);
   padding: var(--gap-3) 0;
   border-bottom: var(--border) solid var(--line);
-}
-
-.library-result strong,
-.library-folder strong {
-  font-family: var(--serif);
 }
 
 .library-result a {

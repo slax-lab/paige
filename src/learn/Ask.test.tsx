@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Place, Question } from "../commands";
 import { setLanguage } from "../ui/text";
 import { AiSettings } from "./AiSettings";
-import { Composer } from "./Ask";
+import { Composer, previewText } from "./Ask";
 import { AskPanel, Learn } from "./index";
 
 const place: Place = { unit: "u", start: 0, end: 2, quote: "银线" };
@@ -885,4 +885,9 @@ test("the Learn page on a phone shows and changes the computer model after devic
   await pick("思考强度 Medium", /^Low/);
   await menu("思考强度 Low");
   expect(calls).toContainEqual(["ai.selectRemote", { source: { type: "claude", model: "opus", effort: "low" } }]);
+});
+
+test("a preview has no signs of Markdown", () => {
+  expect(previewText("先**停**再走。\n\n## 细节\n\n- 银线\n- 月光\n\n> 天亮以后")).toBe("先停再走。 细节 银线 月光 天亮以后");
+  expect(previewText("3 - 2 = 1，#1 还在")).toBe("3 - 2 = 1，#1 还在");
 });

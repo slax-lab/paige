@@ -1,3 +1,10 @@
+/* The dot "·" of Noto Sans SC is as wide as a Chinese character. As a sign between two words, it needs a narrow one. */
+@font-face {
+  font-family: "Paige Dot";
+  src: url("@fontsource/ubuntu/files/ubuntu-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+B7;
+}
+
 /* Design basics: quiet paper, moss for actions, amber (`--shell`) only for reading progress. */
 :root {
   color-scheme: light;
@@ -16,14 +23,24 @@
   --mark: #e8562a;
   --shadow: 0 1px 2px rgb(31 39 32 / 6%), 0 8px 24px rgb(31 39 32 / 10%);
 
-  --sans: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
-  /* Only for book titles and book text. */
+  /* One font for Chinese and English in the whole interface. The app contains it. */
+  --sans: "Paige Dot", "Noto Sans SC Variable", var(--system);
+  --system: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei UI", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+  /* Only for the text of a book on the reading page. */
   --serif: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", Charter, Georgia, serif;
 
+  /* The name below an icon. */
+  --text-label: 12px;
+  /* Dates, sources, notes and small actions. */
   --text-small: 13px;
   --text: 15px;
+  /* The title of a page with a bar, of a dialog and of a panel. */
   --text-large: 18px;
-  --text-title: 24px;
+  --text-title: 22px;
+  /* The only weight apart from 400. It is for titles, questions and strong words, not for a selected item. */
+  --bold: 500;
+  /* The height of a line in text of more than one paragraph. */
+  --reading: 1.7;
 
   --gap-1: 4px;
   --gap-2: 8px;
@@ -118,6 +135,18 @@ h1 {
 h2 {
   font-size: var(--text-large);
   line-height: 1.4;
+}
+
+h3 {
+  font-size: var(--text);
+}
+
+h1,
+h2,
+h3,
+b,
+strong {
+  font-weight: var(--bold);
 }
 
 button,
@@ -229,8 +258,7 @@ textarea {
   border-radius: 99px;
   background: none;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-small);
 }
 
 .menu-button:is(:hover, [aria-expanded="true"]) {
@@ -283,7 +311,6 @@ textarea {
   border: 0;
   background: none;
   font-size: var(--text-small);
-  font-weight: 500;
   text-align: start;
 }
 
@@ -292,11 +319,6 @@ textarea {
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.menu-list button > span > span {
-  font-size: 12px;
-  font-weight: 400;
 }
 
 .menu-list button:is(:hover, :focus-visible) {
@@ -335,7 +357,6 @@ textarea {
   background: var(--panel);
   color: inherit;
   font-size: inherit;
-  font-weight: 400;
 }
 
 .menu-field .menu-button[aria-expanded="true"] {
@@ -350,7 +371,6 @@ textarea {
 .menu-field .menu-list button {
   padding-inline: var(--gap-3);
   font-size: inherit;
-  font-weight: 400;
 }
 
 .menu-field .menu-list [aria-checked="true"] {
@@ -600,21 +620,14 @@ button.row-button {
   height: 100%;
 }
 
-/* The home page and the tabs: one font for Chinese and English, and smaller text. The app contains this font. */
+/* The home page and the tabs have smaller text and no bold text. Color, lines and surfaces show what is selected. */
 .frame > nav,
 .frame > main:has(> .library) {
-  --sans: "Noto Sans SC Variable", system-ui, sans-serif;
-  --serif: var(--sans);
   --text-small: 11px;
   --text: 12px;
   --text-large: 14px;
-  --text-title: 22px;
-  font: var(--text) / 1.6 var(--sans);
-}
-
-/* No bold text here. Color, lines and surfaces show what is selected. */
-.frame > main:has(> .library) :is(h1, h2, strong) {
-  font-weight: 400;
+  --bold: 400;
+  font-size: var(--text);
 }
 
 .frame > nav {
@@ -627,7 +640,8 @@ button.row-button {
 
 .frame > nav .brand {
   padding: 0 var(--gap-3) var(--gap-4);
-  font: 400 var(--text-large) / 1.4 var(--serif);
+  font-size: var(--text-large);
+  line-height: 1.4;
 }
 
 .frame > nav button {
@@ -659,7 +673,7 @@ button.row-button {
   border-radius: 99px;
   background: var(--moss);
   color: var(--on-moss);
-  font-size: 11px;
+  font-size: var(--text-small);
   line-height: 18px;
   text-align: center;
 }

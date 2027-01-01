@@ -309,7 +309,7 @@ function About() {
       <div className="rows-group">
         <div className="rows">
           <p className="row">
-            <span className="row-text settings-app">{text.app}</span>
+            <span className="row-text">{text.app}</span>
             <span className="row-value">{text.version(version)}</span>
           </p>
           <LogButton className="row" />
