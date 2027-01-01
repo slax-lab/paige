@@ -70,7 +70,7 @@ export const texts = {
       note: "只用于这本书",
       more: "在电脑的“设置 → 插件”里可以安装更多插件。",
       translation: "把整本英文书译成中文，逐段对照。",
-      brief: "从这一页开始，处理全书。正文会分段发给 AI，会用掉较多额度。笔记和问答不会发送。",
+      brief: "打开后，小舒从这一页开始处理全书。正文会分段发给 AI，会用掉较多额度。笔记和问答不会发送。",
       start: "开始",
       goOn: "继续",
       restart: "重新开始",
@@ -217,7 +217,7 @@ export const texts = {
       more: "You can install more plugins on a computer, in Settings under “Plugins”.",
       translation: "Translates a whole English book into Chinese, paragraph by paragraph.",
       brief:
-        "It starts at this page. The text of the whole book goes to the AI in parts and uses much of your quota. Your notes and questions do not go.",
+        "When you turn one on, the work starts at this page. The text of the whole book goes to the AI in parts and uses much of your quota. Your notes and questions do not go.",
       start: "Start",
       goOn: "Continue",
       restart: "Start again",

@@ -186,6 +186,7 @@ const zh = {
   errors: {
     hasReplies: "请在学习页删除话题和全部回复。",
     noSource: "还没有选择 AI。",
+    noText: "这本书没有可以处理的文字。",
     notComputer: "手机只能使用 API 密钥。",
     noComputer: "连不上你的电脑，没有换成。",
     deviceOffline: "你的电脑没有回应。请再试一次。",
@@ -404,6 +405,7 @@ const en: typeof zh = {
   errors: {
     hasReplies: "Delete the topic and its replies from Learn.",
     noSource: "No AI is chosen yet.",
+    noText: "This book has no text to work on.",
     notComputer: "A phone can use only an API key.",
     noComputer: "Your computer is not reachable, so nothing changed.",
     deviceOffline: "Your computer does not answer. Try again.",

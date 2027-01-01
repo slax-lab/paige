@@ -52,7 +52,7 @@ export function entries(items: PluginItem[]): PluginItem[][] {
   return [...groups.values()].reverse();
 }
 
-/** All plugins that fit this book, each with its switch. A plugin that is on has its work below the switch. */
+/** All plugins that fit this book, each with its switch. The switch starts the work, so the panel first says what it sends. */
 export function PluginsPanel(props: {
   bookId: string;
   data: BookPlugins;
@@ -63,13 +63,34 @@ export function PluginsPanel(props: {
   const { bookId, data, translation, here } = props;
   const text = useText(texts);
   const language = useLanguage();
-  const [failed, setFailed] = useState(false);
-  const turn = (id: string, on: boolean) =>
-    void call("plugins.turn", { bookId, pluginId: id, on }).then(
-      () => setFailed(false),
-      () => setFailed(true),
-    );
-  const row = (id: string, icon: IconName, name: string, description: string, on: boolean, work: ReactNode) => (
+  const { errors, unknownError } = useText(learnTexts);
+  const [error, setError] = useState<string>();
+  const by = useWorker(text.plugin.by, "bookPluginWork", "translationWork");
+  const turn = async (pluginId: string, on: boolean, { done, total, changed }: WorkState) => {
+    // Finished work needs no start. A new start of a changed task deletes the old results, so the user has a button for it.
+    const starts = on && !changed && (done < total || total === 0);
+    try {
+      if (starts && pluginId !== TRANSLATION) await call("plugins.start", { bookId, pluginId, here });
+      else {
+        // The switch is on only after the start, so a start never follows when the user turns it off.
+        if (starts) await call("translation.start", { bookId, here });
+        try {
+          await call("plugins.turn", { bookId, pluginId, on });
+        } catch (reason) {
+          // The switch stays off, so the panel has no button that stops the work.
+          if (starts) await call("translation.stop", { bookId });
+          throw reason;
+        }
+      }
+      setError(undefined);
+    } catch (reason) {
+      setError((reason as CallError).code);
+    }
+  };
+  // Work that runs names its computer, and finished work needs none.
+  const states: WorkState[] = translation ? [translation, ...data.plugins] : data.plugins;
+  const needsWorker = states.some(({ status, done, total, changed }) => status !== "working" && (changed || done < total));
+  const row = (id: string, icon: IconName, name: string, description: string, on: boolean, state: WorkState, work: ReactNode) => (
     <li key={id}>
       <label>
         <Icon name={icon} />
@@ -77,18 +98,28 @@ export function PluginsPanel(props: {
           <strong>{name}</strong>
           <span className="small muted">{description}</span>
         </span>
-        <input type="checkbox" role="switch" aria-label={name} checked={on} onChange={(event) => turn(id, event.target.checked)} />
+        <input type="checkbox" role="switch" aria-label={name} checked={on} onChange={(event) => void turn(id, event.target.checked, state)} />
       </label>
       {on && work}
     </li>
   );
   return (
     <div className="reader-plugins">
-      {!translation && data.plugins.length === 0 && (
+      {!translation && data.plugins.length === 0 ? (
         <>
           <p>{text.plugin.none}</p>
           <p className="small muted">{text.plugin.more}</p>
         </>
+      ) : (
+        <p className="small muted">
+          {text.plugin.brief}
+          {needsWorker && (
+            <>
+              <br />
+              {by}
+            </>
+          )}
+        </p>
       )}
       <ul>
         {translation &&
@@ -98,6 +129,7 @@ export function PluginsPanel(props: {
             text.translation,
             text.plugin.translation,
             data.translation,
+            translation,
             <TranslationWork bookId={bookId} state={translation} here={here} />,
           )}
         {data.plugins.map((plugin) => {
@@ -108,19 +140,19 @@ export function PluginsPanel(props: {
             name[language],
             description[language],
             on,
+            plugin,
             <Work
               state={plugin}
               text={text.plugin}
-              record="bookPluginWork"
               onStart={() => call("plugins.start", { bookId, pluginId, here })}
               onStop={() => call("plugins.stop", { bookId, pluginId })}
             />,
           );
         })}
       </ul>
-      {failed && (
+      {error && (
         <p className="error" role="alert">
-          {text.failed}
+          {errors[error] ?? unknownError}
         </p>
       )}
     </div>
@@ -134,7 +166,6 @@ function TranslationWork({ bookId, state, here }: { bookId: string; state: Trans
     <Work
       state={state}
       text={{ ...text, start: text.all }}
-      record="translationWork"
       leave={text.leave(state.computer ?? "")}
       onStart={() => call("translation.start", { bookId, here })}
       onStop={() => call("translation.stop", { bookId })}
@@ -142,23 +173,22 @@ function TranslationWork({ bookId, state, here }: { bookId: string; state: Trans
   );
 }
 
+type WorkState = Pick<BookPlugin, "status" | "computer" | "errorCode" | "done" | "total"> & { changed?: boolean };
+
 /** The state of the work for a whole book, with the one action that fits it. */
 function Work(props: {
-  state: Pick<BookPlugin, "status" | "computer" | "errorCode" | "done" | "total"> & { changed?: boolean };
-  text: Pick<(typeof texts)["zh"]["plugin"], "start" | "stop" | "again" | "by" | "ready" | "status">;
-  /** The kind of the records of the work. */
-  record: string;
+  state: WorkState;
+  text: Pick<(typeof texts)["zh"]["plugin"], "start" | "stop" | "again" | "ready" | "status">;
   /** What the user must know before leaving the book. */
   leave?: string;
   onStart: () => Promise<null>;
   onStop: () => Promise<null>;
 }) {
-  const { state, text, record, leave, onStart, onStop } = props;
+  const { state, text, leave, onStart, onStop } = props;
   const { status, computer = "", errorCode = "", done, total, changed } = state;
   const { plugin: shared } = useText(texts);
   const { errors, unknownError } = useText(learnTexts);
   const [error, setError] = useState<string>();
-  const by = useWorker(text.by, record);
   const messageOf = (code: string) => errors[code] ?? unknownError;
   const run = (action: Promise<null>) =>
     void action.then(
@@ -199,8 +229,6 @@ function Work(props: {
           {messageOf(error)}
         </p>
       )}
-      {status !== "working" && <p className="muted">{by}</p>}
-      {off && <p className="muted">{shared.brief}</p>}
       {(status === "working" || status === "waiting") && leave && <p className="muted">{leave}</p>}
     </div>
   );

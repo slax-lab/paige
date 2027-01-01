@@ -74,7 +74,7 @@ async function openPanel(page: Page) {
   await clickTool(page, "翻译");
 }
 
-/** Clicks the switch. A new book has no translation before the user turns it on. The work is then below the switch. */
+/** Clicks the switch. A new book has no translation before the user turns it on. This starts the work. */
 async function turnOn(page: Page) {
   await showBars(page);
   await clickTool(page, "插件");
@@ -141,15 +141,29 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   // Without a translation, the bar at the top has no button for it.
   await showBars(page);
   await expect(page.locator(".reader-top").getByRole("button", { name: "显示译文" })).toHaveCount(0);
-  // Nothing goes to the model before the user starts it.
+  // Nothing goes to the model before the user turns it on.
+  await clickTool(page, "插件");
+  await expect(page.locator(".reader-panel")).toContainText("打开后，小舒从这一页开始处理全书。正文会分段发给 AI");
+  await expect(page.locator(".reader-panel")).toContainText("由 Claude 处理。");
+  expect(await claude.prompts()).toHaveLength(0);
+  await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
+  // The switch starts the work. After a stop, the panel of the translation also says what a start sends.
+  await claude.hold();
   await turnOn(page);
-  await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。从这一页开始，处理全书。正文会分段发给 AI");
-  // The panel of the translation also says it.
+  await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
+  // The switch stops the work, and turning it on again starts it.
+  const work = page.getByRole("switch", { name: "翻译" });
+  await work.click();
+  await expect(work).not.toBeChecked();
+  expect((await state(here, bookId)).status).toBe("off");
+  await work.click();
+  await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
+  await page.getByRole("button", { name: "停止翻译" }).click();
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await openPanel(page);
   await expect(page.locator(".reader-panel")).toContainText("由 Claude 翻译。开始后，书的正文会分段发给你选的 AI。");
   await expect(page.locator(".reader-panel")).toContainText("一本书会用掉较多额度。");
-  expect(await claude.prompts()).toHaveLength(0);
+  await rm(path.join(claude.directory, "hold"));
 
   await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("全书已经译好。");
@@ -345,7 +359,6 @@ test("a phone without a computer waits, and a Chinese book has no button", async
   await open(page, phone);
   await turnOn(page);
   await expect(page.locator(".reader-panel")).toContainText("现在没有电脑在线。");
-  await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("在等电脑开始。");
   await page.getByRole("button", { name: "停止翻译" }).click();
   await expect(page.getByRole("button", { name: "翻译全书" })).toBeVisible();
@@ -417,7 +430,6 @@ test("the user leaves during the work and hears once that the book is ready", as
   const bookId = await importBook(here, english());
   await open(page, here);
   await turnOn(page);
-  await page.getByRole("button", { name: "翻译全书" }).click();
   await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
   await expect(page.locator(".reader-panel")).toContainText("你可以离开这里");
   await page.setViewportSize({ width: 320, height: 700 });

@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import type { BookPlugins, PluginItem } from "../src/commands";
+import type { BookPlugins, PluginItem, TranslationState } from "../src/commands";
 import { type Device, expect, test } from "./device";
 import { epub, importBook } from "./epub";
 import { clickTool, onePage } from "./select";
@@ -103,7 +103,7 @@ async function openPlugins(page: Page, device: Device) {
   await expect(page.getByRole("heading", { name: "插件" })).toBeVisible();
 }
 
-test("a plugin belongs to one book, starts after a click and does not tell what comes later", async ({ page, device }, info) => {
+test("a plugin belongs to one book, starts with its switch and does not tell what comes later", async ({ page, device }, info) => {
   const { claude, here } = await start(device);
   const bookId = await importBook(here, story("River Book"));
   await importBook(here, story("Other Book"));
@@ -111,26 +111,16 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   await showBars(page);
   await expect(tool(page, "人物")).toHaveCount(0);
   await clickTool(page, "插件");
-  await page.getByRole("switch", { name: "人物" }).click();
   const panel = page.locator(".reader-panel");
-  await expect(panel).toContainText("由 Claude 处理。");
-  await expect(panel).toContainText("正文会分段发给 AI");
-  // The switch of the translation is off, so only one plugin has a button.
-  await expect(panel.getByRole("button", { name: "翻译全书" })).toHaveCount(0);
+  // The panel says what the switch sends, and to whom, before the user turns it on.
+  await expect(panel).toContainText("正文会分段发给 AI，会用掉较多额度。笔记和问答不会发送。由 Claude 处理。");
   await page.screenshot({ path: info.outputPath("before.png") });
   expect(await claude.prompts()).toHaveLength(0);
-  // The panel of the plugin also says it before the start.
-  await panel.getByRole("button", { name: "关闭" }).click();
-  await showBars(page);
-  await tool(page, "人物").click();
-  await expect(panel).toContainText("由 Claude 处理。开始后，书的正文会分段发给你选的 AI。");
-  await expect(panel).toContainText("一本书会用掉较多额度。");
-  await panel.getByRole("button", { name: "关闭" }).click();
-  await showBars(page);
-  await clickTool(page, "插件");
-
-  await panel.getByRole("button", { name: "开始", exact: true }).click();
+  await page.getByRole("switch", { name: "人物" }).click();
   await expect(panel).toContainText("全书已经处理完。");
+  // Only this plugin works. The translation stays off.
+  await expect(page.getByRole("switch", { name: "翻译" })).not.toBeChecked();
+  expect((await here.call<TranslationState>("translation.state", { bookId })).status).toBe("off");
   await panel.getByRole("button", { name: "关闭" }).click();
   await showBars(page);
   await tool(page, "人物").click();
@@ -155,7 +145,7 @@ test("a plugin belongs to one book, starts after a click and does not tell what 
   await page.screenshot({ path: info.outputPath("mark.png") });
   await page.keyboard.press("Escape");
 
-  // Off and on again: nothing goes to the model.
+  // The book is ready. Off and on again: nothing goes to the model.
   const asked = (await claude.prompts()).length;
   await showBars(page);
   await clickTool(page, "插件");
@@ -190,25 +180,63 @@ test("the user stops, starts again and turns a plugin off, all in the list of pl
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
   const toggle = page.getByRole("switch", { name: "人物" });
   await toggle.click();
-  await button("开始").click();
   await expect(panel).toContainText("正在处理");
+  // The switch moves for a short time.
+  await page.waitForTimeout(400);
   await page.screenshot({ path: info.outputPath("working.png") });
   await button("停止").click();
   await expect(button("开始")).toBeVisible();
   await button("开始").click();
   await expect(button("停止")).toBeVisible();
 
-  // The switch stops the work, and turning it on again does not start it.
+  // After a stop, the panel of the plugin also says what a start sends.
+  await button("停止").click();
+  await button("关闭").click();
+  await showBars(page);
+  await tool(page, "人物").click();
+  await expect(panel).toContainText("由 Claude 处理。开始后，书的正文会分段发给你选的 AI。");
+  await expect(panel).toContainText("一本书会用掉较多额度。");
+  await button("关闭").click();
+  await showBars(page);
+  await clickTool(page, "插件");
+
+  // The switch stops the work, and turning it on again starts it.
   await toggle.click();
+  await expect(toggle).not.toBeChecked();
   await expect(button("停止")).toHaveCount(0);
   await expect(button("开始")).toHaveCount(0);
   await toggle.click();
-  await expect(button("开始")).toBeVisible();
+  await expect(button("停止")).toBeVisible();
   await claude.release();
-  await button("开始").click();
   await expect(panel).toContainText("全书已经处理完。");
   await expect(button("开始")).toHaveCount(0);
   await expect(button("停止")).toHaveCount(0);
+});
+
+test("a switch that cannot start stays off and says why", async ({ page, device }) => {
+  const { claude, here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await open(page, here, "River Book");
+  await showBars(page);
+  await clickTool(page, "插件");
+  const alert = page.locator(".reader-panel").getByRole("alert");
+  const people = page.getByRole("switch", { name: "人物" });
+  await page.route("**/core/call/plugins.start", (route) => route.fulfill({ status: 500, json: { code: "noText", message: "" } }));
+  await people.click();
+  await expect(alert).toContainText("这本书没有可以处理的文字。");
+  await expect(people).not.toBeChecked();
+  expect(await claude.prompts()).toHaveLength(0);
+  await page.unroute("**/core/call/plugins.start");
+
+  // The translation starts before its switch is on. When the switch fails, the work stops again.
+  await claude.hold();
+  await page.route("**/core/call/plugins.turn", (route) => route.fulfill({ status: 500, json: { code: "unknown", message: "" } }));
+  const stopped = page.waitForResponse("**/core/call/translation.stop");
+  await here.call("plugins.turn", { bookId, pluginId: "paige.translation", on: false });
+  await page.getByRole("switch", { name: "翻译" }).click();
+  await stopped;
+  await expect(page.getByRole("switch", { name: "翻译" })).not.toBeChecked();
+  expect((await here.call<TranslationState>("translation.state", { bookId })).status).toBe("off");
 });
 
 test("the list of plugins shows what stopped, failed or changed, with the button that goes on", async ({ page, device }, info) => {
@@ -223,8 +251,8 @@ test("the list of plugins shows what stopped, failed or changed, with the button
   const button = (name: string) => panel.getByRole("button", { name, exact: true });
   const done = async () =>
     (await here.call<BookPlugins>("plugins.book", { bookId })).plugins.find(({ id }) => id === "me.words")?.done ?? 0;
-  await page.getByRole("switch", { name: "生词" }).click();
-  await button("开始").click();
+  const toggle = page.getByRole("switch", { name: "生词" });
+  await toggle.click();
   await expect.poll(done).toBeGreaterThan(0);
   await button("停止").click();
   await expect(button("继续")).toBeVisible();
@@ -247,6 +275,12 @@ test("the list of plugins shows what stopped, failed or changed, with the button
   await here.call("plugins.install", { text: words({ version: 2, prompt: "Explain the easy words." }).toString() });
   await expect(button("重新开始")).toBeVisible();
   await expect(panel).toContainText("这个插件的任务改变了。");
+  // The switch does not start it, because a start deletes the old results.
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(button("重新开始")).toBeVisible();
+  expect((await here.call<PluginItem[]>("plugins.items", { bookId })).length).toBeGreaterThan(0);
   expect(await claude.prompts()).toHaveLength(asked);
   await button("重新开始").click();
   await expect(panel).toContainText("全书已经处理完。");
@@ -267,6 +301,7 @@ test("the user installs a file, reads its text below a paragraph and removes it"
   await choose(page, words());
   await expect(dialog).toContainText("安装“生词”？");
   await expect(dialog).toContainText("Explain the hard words.");
+  await expect(dialog).toContainText("你在一本书里打开它后，这本书的正文和下面的任务会发给你选的 AI。");
   await page.screenshot({ path: info.outputPath("install.png") });
   await dialog.getByRole("button", { name: "取消" }).click();
   expect(await here.call<unknown[]>("plugins.list")).toHaveLength(1);

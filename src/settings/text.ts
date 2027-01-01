@@ -34,7 +34,7 @@ const zh = {
   pluginReplaces: "它会替换已经安装的同一个插件。",
   pluginNoAuthor: "没有写明作者",
   pluginBooks: (languages: string[]) => (languages.length ? `适用的书：${languages.join("、")}` : "适用的书：全部"),
-  pluginSends: "这个插件不能运行程序，也看不到你的笔记。你在一本书里点“开始”后，书的正文和下面的任务会发给你选的 AI。",
+  pluginSends: "这个插件不能运行程序，也看不到你的笔记。你在一本书里打开它后，这本书的正文和下面的任务会发给你选的 AI。",
   pluginTask: "发给 AI 的任务",
   install: "安装",
   cancel: "取消",
@@ -109,7 +109,7 @@ const en: typeof zh = {
   pluginNoAuthor: "The author is not named",
   pluginBooks: (languages) => (languages.length ? `For books in: ${languages.join(", ")}` : "For all books"),
   pluginSends:
-    "This plugin cannot run programs, and it cannot see your notes. After you press “Start” in a book, the text of the book and this task go to your AI.",
+    "This plugin cannot run programs, and it cannot see your notes. When you turn it on in a book, the text of the book and this task go to your AI.",
   pluginTask: "The task for the AI",
   install: "Install",
   cancel: "Cancel",
