@@ -68,19 +68,28 @@ export function PluginsPanel(props: {
   const by = useWorker(text.plugin.by, "bookPluginWork", "translationWork");
   const turn = async (pluginId: string, on: boolean, { done, total, changed }: WorkState) => {
     // Finished work needs no start. A new start of a changed task deletes the old results, so the user has a button for it.
-    const starts = on && !changed && done < total;
+    const starts = on && !changed && (done < total || total === 0);
     try {
       if (starts && pluginId !== TRANSLATION) await call("plugins.start", { bookId, pluginId, here });
       else {
         // The switch is on only after the start, so a start never follows when the user turns it off.
         if (starts) await call("translation.start", { bookId, here });
-        await call("plugins.turn", { bookId, pluginId, on });
+        try {
+          await call("plugins.turn", { bookId, pluginId, on });
+        } catch (reason) {
+          // The switch stays off, so the panel has no button that stops the work.
+          if (starts) await call("translation.stop", { bookId });
+          throw reason;
+        }
       }
       setError(undefined);
     } catch (reason) {
       setError((reason as CallError).code);
     }
   };
+  // Work that runs names its computer, and finished work needs none.
+  const states: WorkState[] = translation ? [translation, ...data.plugins] : data.plugins;
+  const needsWorker = states.some(({ status, done, total, changed }) => status !== "working" && (changed || done < total));
   const row = (id: string, icon: IconName, name: string, description: string, on: boolean, state: WorkState, work: ReactNode) => (
     <li key={id}>
       <label>
@@ -104,8 +113,12 @@ export function PluginsPanel(props: {
       ) : (
         <p className="small muted">
           {text.plugin.brief}
-          <br />
-          {by}
+          {needsWorker && (
+            <>
+              <br />
+              {by}
+            </>
+          )}
         </p>
       )}
       <ul>

@@ -151,6 +151,13 @@ test("the user starts a translation and opens one paragraph, then all", async ({
   await claude.hold();
   await turnOn(page);
   await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
+  // The switch stops the work, and turning it on again starts it.
+  const work = page.getByRole("switch", { name: "翻译" });
+  await work.click();
+  await expect(work).not.toBeChecked();
+  expect((await state(here, bookId)).status).toBe("off");
+  await work.click();
+  await expect(page.locator(".reader-panel")).toContainText("正在翻译。");
   await page.getByRole("button", { name: "停止翻译" }).click();
   await page.locator(".reader-panel").getByRole("button", { name: "关闭" }).click();
   await openPanel(page);

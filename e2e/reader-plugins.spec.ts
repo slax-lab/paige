@@ -213,6 +213,32 @@ test("the user stops, starts again and turns a plugin off, all in the list of pl
   await expect(button("停止")).toHaveCount(0);
 });
 
+test("a switch that cannot start stays off and says why", async ({ page, device }) => {
+  const { claude, here } = await start(device);
+  const bookId = await importBook(here, story("River Book"));
+  await open(page, here, "River Book");
+  await showBars(page);
+  await clickTool(page, "插件");
+  const alert = page.locator(".reader-panel").getByRole("alert");
+  const people = page.getByRole("switch", { name: "人物" });
+  await page.route("**/core/call/plugins.start", (route) => route.fulfill({ status: 500, json: { code: "noText", message: "" } }));
+  await people.click();
+  await expect(alert).toContainText("这本书没有可以处理的文字。");
+  await expect(people).not.toBeChecked();
+  expect(await claude.prompts()).toHaveLength(0);
+  await page.unroute("**/core/call/plugins.start");
+
+  // The translation starts before its switch is on. When the switch fails, the work stops again.
+  await claude.hold();
+  await page.route("**/core/call/plugins.turn", (route) => route.fulfill({ status: 500, json: { code: "unknown", message: "" } }));
+  const stopped = page.waitForResponse("**/core/call/translation.stop");
+  await here.call("plugins.turn", { bookId, pluginId: "paige.translation", on: false });
+  await page.getByRole("switch", { name: "翻译" }).click();
+  await stopped;
+  await expect(page.getByRole("switch", { name: "翻译" })).not.toBeChecked();
+  expect((await here.call<TranslationState>("translation.state", { bookId })).status).toBe("off");
+});
+
 test("the list of plugins shows what stopped, failed or changed, with the button that goes on", async ({ page, device }, info) => {
   const { claude, here } = await start(device);
   const bookId = await importBook(here, story("River Book"));
@@ -275,6 +301,7 @@ test("the user installs a file, reads its text below a paragraph and removes it"
   await choose(page, words());
   await expect(dialog).toContainText("安装“生词”？");
   await expect(dialog).toContainText("Explain the hard words.");
+  await expect(dialog).toContainText("你在一本书里打开它后，这本书的正文和下面的任务会发给你选的 AI。");
   await page.screenshot({ path: info.outputPath("install.png") });
   await dialog.getByRole("button", { name: "取消" }).click();
   expect(await here.call<unknown[]>("plugins.list")).toHaveLength(1);
