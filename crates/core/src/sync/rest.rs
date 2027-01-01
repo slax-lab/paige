@@ -25,7 +25,7 @@ const LAST: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_millis(500);
 /// The time for the other devices after one of them has the last changes. A device that is off must not use all of `LAST`.
 const OTHERS: Duration = Duration::from_secs(1);
-/// After the screen is on again, the answers of a computer come first. Without this time, the phone would answer a
+/// After a lock, when the user sees the app again, the answers of a computer come first. Without this time, the phone would answer a
 /// question again that the computer answered in between.
 pub const BACK: Duration = Duration::from_secs(10);
 
@@ -55,7 +55,11 @@ struct Off {
 #[derive(Default)]
 struct State {
     off: Option<Off>,
-    /// The last time when the screen went on.
+    /// How often the screen went off.
+    locks: usize,
+    /// The screen went off, and the user did not see the app after that. A notification can turn the screen on.
+    is_unseen: bool,
+    /// The last time when the user saw the app again after a lock.
     back: Option<Instant>,
     /// The last time when the connections were closed.
     closed: Option<Instant>,
@@ -186,7 +190,11 @@ impl Rest {
     pub fn set_off(&self, is_off: bool) -> bool {
         self.change(|state| {
             if !is_off {
-                state.off = None;
+                // The time from before the lock must not open the network of a hidden app.
+                if state.off.take().is_some() && state.is_background {
+                    state.until = None;
+                    state.until_ms = 0;
+                }
             } else if state.off.is_none() {
                 let now = Instant::now();
                 state.off = Some(Off {
@@ -203,10 +211,20 @@ impl Rest {
         self.0.borrow().off.is_some()
     }
 
-    /// The screen is off, or it went on so short ago that the answers of a computer are possibly not here yet.
+    /// A change of this number shows that the screen was off in between.
+    pub fn locks(&self) -> usize {
+        self.0.borrow().locks
+    }
+
+    /// The user did not see the app after the last lock.
+    pub fn is_unseen(&self) -> bool {
+        self.0.borrow().is_unseen
+    }
+
+    /// The same as `is_unseen`, and the time after it in which the answers of a computer are possibly not here yet.
     pub fn is_away(&self) -> bool {
         let state = self.0.borrow();
-        state.off.is_some() || state.back.is_some_and(|back| back.elapsed() < BACK)
+        state.is_unseen || state.back.is_some_and(|back| back.elapsed() < BACK)
     }
 
     /// Another device has the last changes.
@@ -223,7 +241,11 @@ impl Rest {
         self.0.send_if_modified(|state| {
             let was = (state.is_background, state.off.is_some());
             change(state);
-            if was.1 && state.off.is_none() {
+            if state.off.is_some() {
+                state.locks += usize::from(!was.1);
+                state.is_unseen = true;
+            } else if state.is_unseen && !state.is_background {
+                state.is_unseen = false;
                 state.back = Some(Instant::now());
             }
             let screen = if state.is_background || state.off.is_some() {
@@ -501,6 +523,23 @@ mod tests {
         // The exchange with a device that is off must not use all of the time.
         rest.sent();
         timeout(OTHERS * 2, rest.until_rest()).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_phone_is_away_until_the_user_sees_the_app() {
+        let rest = Rest::default();
+        // iOS reports only the background. Its queue continues there.
+        rest.set_background(true);
+        assert!(!rest.is_away());
+        rest.set_off(true);
+        // A notification turns the screen on.
+        rest.set_off(false);
+        sleep_until(Instant::now() + BACK * 10).await;
+        assert!(rest.is_away());
+        rest.set_background(false);
+        assert!(rest.is_away() && !rest.is_unseen());
+        sleep_until(Instant::now() + BACK).await;
+        assert!(!rest.is_away());
     }
 
     #[tokio::test(start_paused = true)]

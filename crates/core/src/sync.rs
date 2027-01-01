@@ -199,13 +199,13 @@ fn send_last(app: &App, change: impl FnOnce(&Rest) -> bool) {
         return;
     }
     let rest = &app.devices().rest;
-    let was_off = rest.is_off();
+    let was_unseen = rest.is_unseen();
     if change(rest)
         && let Some(engine) = engine(app)
     {
         engine.start_exchange(false);
     }
-    if was_off && !rest.is_off() {
+    if was_unseen && !rest.is_unseen() {
         let after = app.clone();
         app.spawn(async move {
             sleep(rest::BACK).await;

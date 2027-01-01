@@ -1562,8 +1562,8 @@ async fn the_computer_still_answers_after_the_screen_goes_off() {
     for has_text in [true, false] {
         let world = World::new();
         let (a, b) = pair(&world).await;
-        let rest = Arc::new(Notify::new());
-        give_source(&a, rest.clone()).await;
+        let go_on = Arc::new(Notify::new());
+        give_source(&a, go_on.clone()).await;
         give_source(&b, Arc::new(Notify::new())).await;
         for device in [&a, &b] {
             let mut stand_ins = (*device.app.stand_ins()).clone();
@@ -1574,15 +1574,23 @@ async fn the_computer_still_answers_after_the_screen_goes_off() {
         if has_text {
             until_text(&b).await;
         }
+        b.app.set_foreground(false);
         b.app.set_screen_off(true);
         until_status(&b, "queued").await;
         sleep(Duration::from_secs(2)).await;
         until_status(&b, "queued").await;
         // `a` has the question now, and continues its answer.
-        rest.notify_one();
+        go_on.notify_one();
         until_status(&a, "done").await;
         assert!(rests(&b));
         b.app.set_screen_off(false);
+        if has_text {
+            // A notification turned the screen on. The user does not open the app yet.
+            sleep(rest::BACK + Duration::from_secs(2)).await;
+            until_status(&b, "queued").await;
+            assert!(rests(&b));
+        }
+        b.app.set_foreground(true);
         let end = until_status(&b, "done").await;
         assert_eq!(end["answeredBy"], "a · 127.0.0.1");
     }
