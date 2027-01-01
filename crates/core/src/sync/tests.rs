@@ -1556,6 +1556,60 @@ async fn a_download_stops_when_the_screen_goes_off_and_continues_later() {
     soon("the book", 15, || content(&b, &file).as_ref() == Some(&bytes)).await;
 }
 
+/// The phone has its own API. It must not ask that one only because the lock closed the network.
+#[tokio::test]
+async fn the_computer_still_answers_after_the_screen_goes_off() {
+    for has_text in [true, false] {
+        let world = World::new();
+        let (a, b) = pair(&world).await;
+        let go_on = Arc::new(Notify::new());
+        give_source(&a, go_on.clone()).await;
+        give_source(&b, Arc::new(Notify::new())).await;
+        for device in [&a, &b] {
+            let mut stand_ins = (*device.app.stand_ins()).clone();
+            stand_ins.queue_wait = Some(Duration::from_millis(200));
+            device.app.use_stand_ins(stand_ins);
+        }
+        b.call("ai.ask", json!({ "question": "Why?" })).await.unwrap();
+        if has_text {
+            until_text(&b).await;
+        }
+        b.app.set_foreground(false);
+        b.app.set_screen_off(true);
+        until_status(&b, "queued").await;
+        sleep(Duration::from_secs(2)).await;
+        until_status(&b, "queued").await;
+        // `a` has the question now, and continues its answer.
+        go_on.notify_one();
+        until_status(&a, "done").await;
+        assert!(rests(&b));
+        b.app.set_screen_off(false);
+        if has_text {
+            // A notification turned the screen on. The user does not open the app yet.
+            sleep(rest::BACK + Duration::from_secs(2)).await;
+            until_status(&b, "queued").await;
+            assert!(rests(&b));
+        }
+        b.app.set_foreground(true);
+        let end = until_status(&b, "done").await;
+        assert_eq!(end["answeredBy"], "a · 127.0.0.1");
+    }
+}
+
+/// A computer that changes something all the time does not keep the network of a hidden app open.
+#[tokio::test]
+async fn changes_of_a_computer_do_not_keep_a_hidden_phone_awake() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    b.app.set_foreground(false);
+    let start = Instant::now();
+    while !rests(&b) {
+        assert!(start.elapsed() < SHORT * 3, "the network stays open");
+        note(&a, "new", start.elapsed().as_millis() as u64);
+        sleep(Duration::from_secs(1)).await;
+    }
+}
+
 #[tokio::test]
 async fn the_last_place_arrives_after_the_screen_is_off() {
     let world = World::new();
@@ -1606,7 +1660,11 @@ async fn a_device_without_a_book_is_not_asked_again_and_again() {
     assert_eq!(asks(), 1);
     // The user opens the book, so the answer of a moment ago does not count.
     look_for_books(&a.app);
-    until("the next question", || asks() == 2).await;
+    until("the next question", || asks() >= 2).await;
+    // The other device can get the book at any moment, so the next exchange asks too.
+    let before = asks();
+    sync(&a).await;
+    until("one more question", || asks() > before).await;
 }
 
 #[tokio::test]

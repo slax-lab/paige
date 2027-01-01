@@ -50,6 +50,11 @@ pub struct State {
 }
 
 impl State {
+    /// Looks at the queue of questions now.
+    pub fn look_at_queue(&self) {
+        self.running.wake.notify_one();
+    }
+
     /// Stops all work. The next start of the app ends the questions.
     pub fn stop_all(&self) {
         self.running.stop_all();

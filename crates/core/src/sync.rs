@@ -93,6 +93,8 @@ pub struct Engine {
     books: Notify,
     /// The connection and the book that is not there, with the time of the answer.
     without_book: Mutex<HashMap<(usize, String), Instant>>,
+    /// The last time when the user opened a book that is on another device.
+    wanted_at: Mutex<Option<Instant>>,
     covers: Notify,
     keys: Notify,
     progress: Mutex<Progress>,
@@ -193,11 +195,22 @@ pub fn set_screen_off(app: &App, is_off: bool) {
 /// Changes what the user sees, and sends the last changes if the app is hidden now.
 fn send_last(app: &App, change: impl FnOnce(&Rest) -> bool) {
     // The other devices need the computer when nobody looks at it.
-    if !app.config().computer
-        && change(&app.devices().rest)
+    if app.config().computer {
+        return;
+    }
+    let rest = &app.devices().rest;
+    let was_unseen = rest.is_unseen();
+    if change(rest)
         && let Some(engine) = engine(app)
     {
         engine.start_exchange(false);
+    }
+    if was_unseen && !rest.is_unseen() {
+        let after = app.clone();
+        app.spawn(async move {
+            sleep(rest::BACK).await;
+            after.ai().look_at_queue();
+        });
     }
 }
 
@@ -243,7 +256,7 @@ fn is_urgent(kinds: &Value) -> bool {
 pub fn look_for_books(app: &App) {
     app.devices().rest.stay(LONG);
     if let Some(engine) = engine(app) {
-        lock(&engine.without_book).clear();
+        *lock(&engine.wanted_at) = Some(Instant::now());
         engine.look_for_books();
         // The other device is possibly there again since the last regular exchange.
         engine.start_exchange(false);
@@ -409,6 +422,7 @@ async fn open(session: &Arc<Session>) -> Arc<Engine> {
         tasks: Mutex::default(),
         books: Notify::new(),
         without_book: Mutex::default(),
+        wanted_at: Mutex::default(),
         covers: Notify::new(),
         keys: Notify::new(),
         progress: Mutex::new(Progress {
@@ -777,7 +791,10 @@ impl Engine {
             reply = quiet(REPLY_LIMIT, read_reply(&mut stream)).await??;
         }
         if changed {
-            self.look_for_books();
+            // A computer that changes something all the time must not keep a hidden app awake.
+            if !self.rest().is_hidden() {
+                self.look_for_books();
+            }
             // The third device can be connected to this device only.
             for other in self.all() {
                 let Some(connection) = other.live().filter(|_| !Arc::ptr_eq(&other, peer)) else {
@@ -818,7 +835,9 @@ impl Engine {
                     };
                     let id = (connection.stable_id(), file.clone());
                     let asked_at = lock(&self.without_book).get(&id).copied();
-                    if asked_at.is_some_and(|at| at.elapsed() < NO_BOOK) {
+                    // The computer possibly gets the book of the user just now.
+                    let is_wanted = lock(&self.wanted_at).is_some_and(|at| at.elapsed() < LONG);
+                    if !is_wanted && asked_at.is_some_and(|at| at.elapsed() < NO_BOOK) {
                         continue;
                     }
                     let _busy = self.busy();
