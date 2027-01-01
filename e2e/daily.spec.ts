@@ -172,8 +172,13 @@ test("the feed restores an older page and keeps the draft on Android back", asyn
   await page.goto(here.url);
   await page.getByRole("button", { name: "学习" }).click();
   await expect(page.locator(".learn-question")).toHaveCount(10);
-  await page.getByRole("button", { name: "更早的 2 条" }).click();
+  // The older posts load without a button, and the list does not jump.
+  const feed = page.locator(".learn-feed > section");
+  await feed.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.locator(".learn-question")).toHaveCount(12);
+  await expect(feed.getByRole("button", { name: "更早" })).toHaveCount(0);
   const oldest = page.locator(".learn-question").last();
+  await expect(oldest).toContainText("第0座桥");
   await oldest.scrollIntoViewIfNeeded();
   const position = () => page.locator(".learn-feed > section").evaluate((el) => el.scrollTop);
   const y = await position();

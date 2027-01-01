@@ -203,6 +203,15 @@ textarea {
   color: var(--danger);
 }
 
+/* It covers the end of the list above it, so the next part loads early in every scroll area. It takes no space. */
+.load-more {
+  width: 1px;
+  height: 600px;
+  margin-top: -600px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* A menu with one choice. Its parent sets the position and the width. */
 .menu {
   display: inline-flex;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../api";
 import type { Highlight, Question } from "../commands";
 import { Dialog } from "../ui/Dialog";
+import { LoadMore } from "../ui/LoadMore";
 import { Mark } from "../ui/Mark";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
@@ -114,7 +115,6 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
         </header>
         <Loaded from={page}>
           {({ daily }) => {
-            const more = posts.length - limit;
             const visible = first(posts).slice(0, limit);
             const answering = findAnswering(visible.flatMap(({ question }) => question ?? []));
             return (
@@ -148,11 +148,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                         ),
                       )}
                     </ul>
-                    {more > 0 && (
-                      <button type="button" className="plain" onClick={() => setLimit(limit + PAGE)}>
-                        {text.more(Math.min(more, PAGE))}
-                      </button>
-                    )}
+                    {posts.length > limit && <LoadMore key={limit} onLoad={() => setLimit(limit + PAGE)} />}
                   </div>
                 </section>
                 <Composer
