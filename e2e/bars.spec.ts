@@ -9,11 +9,14 @@ const head = (page: Page) => page.locator(".learn-feed > .learn-head");
 const round = (page: Page) => page.getByRole("button", { name: "新话题" });
 const FEED = ".learn-feed > section";
 
-/** Moves in small steps like a finger. One frame for each step lets the page handle each event. */
+/**
+ * Moves in steps like a finger. One frame for each step lets the page handle each event. A frame of the shelf can take a
+ * second on a machine without a graphics card, so the steps are few.
+ */
 const scroll = (page: Page, selector: string, by: number) =>
   page.locator(selector).evaluate(async (element, distance) => {
-    for (let i = 0; i < 20; i++) {
-      element.scrollTop += distance / 20;
+    for (let i = 0; i < 4; i++) {
+      element.scrollTop += distance / 4;
       await new Promise((done) => requestAnimationFrame(done));
     }
   }, by);
