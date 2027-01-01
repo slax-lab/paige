@@ -601,8 +601,9 @@ test("the shelf has one font for Chinese and English", async ({ page, device }, 
   await add(one, "枕草子 The Pillow Book", "清少纳言");
   await page.goto(one.url);
   await expect(books(page)).toHaveCount(1);
+  // The first font has only the dot "·".
   const fonts = await page.locator(".library-views button, .library-book-title, .library-cover-title, .library-cover-author, nav button").evaluateAll(
-    (items) => [...new Set(items.map((item) => getComputedStyle(item).fontFamily.split(",")[0].replaceAll('"', "")))],
+    (items) => [...new Set(items.map((item) => getComputedStyle(item).fontFamily.split(",")[1].replaceAll('"', "").trim()))],
   );
   expect(fonts).toEqual(["Noto Sans SC Variable"]);
   const bold = await page.locator(".frame *").evaluateAll((items) => items.filter((item) => Number(getComputedStyle(item).fontWeight) > 400).length);

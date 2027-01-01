@@ -16,14 +16,21 @@
   width: 100%;
   min-width: 0;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--text);
+}
+
+/* A smaller size makes iOS zoom into the field. */
+@media (pointer: coarse) {
+  .devices-field input {
+    font-size: 16px;
+  }
 }
 
 .devices-code,
 .devices-field .devices-code {
   color: var(--moss);
   font-size: var(--text-title);
-  font-weight: 600;
+  font-weight: var(--bold);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.12em;
 }

@@ -680,15 +680,20 @@ test("a book cannot hide the highlights of the user", async ({ page, device }) =
 
 test("a book font does not change the letters of the app", async ({ page, device }) => {
   const one = await device({ testLibrary: true });
-  const names = ["PingFang SC", "Songti SC"].map((name) => `@font-face{font-family:"${name}";src:url(f.ttf)}`);
+  const names = ["PingFang SC", "Songti SC", "Noto Sans SC Variable"].map((name) => `@font-face{font-family:"${name}";src:url(f.ttf)}`);
   const chapters = { "a.xhtml": { title: "一", body: "<p>正文</p>" } };
   await importBook(one, epub({ title: "字体", css: names.join(""), chapters, files: { "f.ttf": "x" } }));
+  // The app has fonts of its own among these names. A book must not add to them.
+  const fonts = () =>
+    page.evaluate(() => {
+      const app = getComputedStyle(document.documentElement).fontFamily + getComputedStyle(document.body).fontFamily;
+      return [...document.fonts].map((font) => font.family.replace(/["']/g, "")).filter((name) => app.includes(name));
+    });
+  await page.goto(one.url);
+  await expect(page.locator(".library-book")).toHaveCount(1);
+  const before = await fonts();
   await openBook(page, one, "字体");
-  const [global, app] = await page.evaluate(() => [
-    [...document.fonts].map((font) => font.family.replace(/["']/g, "")),
-    getComputedStyle(document.documentElement).fontFamily + getComputedStyle(document.body).fontFamily,
-  ]);
-  expect(global.filter((name) => app.includes(name))).toEqual([]);
+  expect(await fonts()).toEqual(before);
 });
 
 test("a book can use its own font under its private name", async ({ page, device }) => {

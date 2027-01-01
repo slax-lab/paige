@@ -18,8 +18,9 @@ const LONGEST_QUESTION = 2000;
 const VISIBLE_REPLIES = 2;
 
 /** A quote or a reply below a post has no Markdown layout. */
-function previewText(answer: string) {
+export function previewText(answer: string) {
   return answer
+    .replace(/^\s*(#{1,6}|[-*+]|>)\s+/gm, "")
     .replace(/(\*\*|__|`)/g, "")
     .replace(/\s+/g, " ")
     .trim();
