@@ -25,6 +25,9 @@ const LAST: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_millis(500);
 /// The time for the other devices after one of them has the last changes. A device that is off must not use all of `LAST`.
 const OTHERS: Duration = Duration::from_secs(1);
+/// After the screen is on again, the answers of a computer come first. Without this time, the phone would answer a
+/// question again that the computer answered in between.
+pub const BACK: Duration = Duration::from_secs(10);
 
 /// What the user sees of the app. The same values as in `sync.screen` in src/commands.ts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
@@ -42,6 +45,8 @@ pub enum Screen {
 /// The screen of the device is off. Only the last changes use the network, and nothing can add time.
 struct Off {
     settled: Instant,
+    /// The end of the exchanges that run now, after one of them was good. A new change removes it.
+    others: Option<Instant>,
     end: Instant,
     /// The same as `end` on the clock of the user. See `State::until_ms`.
     end_ms: u64,
@@ -50,6 +55,10 @@ struct Off {
 #[derive(Default)]
 struct State {
     off: Option<Off>,
+    /// The last time when the screen went on.
+    back: Option<Instant>,
+    /// The last time when the connections were closed.
+    closed: Option<Instant>,
     /// The exchanges with something new that run now.
     sending: usize,
     /// `Hidden` while the app is in the background or the screen is off. Otherwise the same as `shown`.
@@ -78,7 +87,8 @@ impl State {
     fn is_awake(&self) -> bool {
         if let Some(off) = &self.off {
             let now = Instant::now();
-            let has_last = self.unsent || self.sending > 0 || (self.is_running && now < off.settled);
+            let is_sending = self.sending > 0 && off.others.is_none_or(|end| now < end);
+            let has_last = self.unsent || is_sending || (self.is_running && now < off.settled);
             return has_last && now < off.end && now_ms() < off.end_ms;
         }
         self.screen == Screen::Normal
@@ -89,12 +99,18 @@ impl State {
     /// When time alone can change the result of `is_awake`.
     fn check_at(&self) -> Option<Instant> {
         let now = Instant::now();
-        let time = match &self.off {
-            Some(off) if now < off.settled => Some(off.settled),
-            Some(off) => Some(off.end),
-            None => self.until.filter(|_| self.holds == 0 && self.screen != Screen::Normal),
-        };
-        time.filter(|time| *time > now)
+        if let Some(off) = &self.off {
+            let times = [Some(off.settled), off.others, Some(off.end)];
+            return times.into_iter().flatten().filter(|time| *time > now).min();
+        }
+        let is_last = self.holds == 0 && self.screen != Screen::Normal;
+        self.until.filter(|until| is_last && *until > now)
+    }
+
+    /// While the screen is off, the end of the network can itself cause a change: a question then waits for a computer.
+    fn quiet_at(&self) -> Option<Instant> {
+        let off = self.off.as_ref()?;
+        Some(off.settled).max(self.closed.map(|closed| closed + SETTLE))
     }
 
     fn stay(&mut self, time: Duration) {
@@ -143,7 +159,10 @@ pub struct Running(Rest);
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.0.0.send_modify(|state| state.is_running = false);
+        self.0.0.send_modify(|state| {
+            state.is_running = false;
+            state.closed = Some(Instant::now());
+        });
     }
 }
 
@@ -172,6 +191,7 @@ impl Rest {
                 let now = Instant::now();
                 state.off = Some(Off {
                     settled: now + SETTLE,
+                    others: None,
                     end: now + LAST,
                     end_ms: now_ms() + LAST.as_millis() as u64,
                 });
@@ -183,11 +203,17 @@ impl Rest {
         self.0.borrow().off.is_some()
     }
 
+    /// The screen is off, or it went on so short ago that the answers of a computer are possibly not here yet.
+    pub fn is_away(&self) -> bool {
+        let state = self.0.borrow();
+        state.off.is_some() || state.back.is_some_and(|back| back.elapsed() < BACK)
+    }
+
     /// Another device has the last changes.
     pub fn sent(&self) {
         self.0.send_if_modified(|state| {
             let Some(off) = &mut state.off else { return false };
-            off.end = off.end.min(Instant::now() + OTHERS);
+            off.others.get_or_insert_with(|| Instant::now() + OTHERS);
             true
         });
     }
@@ -197,6 +223,9 @@ impl Rest {
         self.0.send_if_modified(|state| {
             let was = (state.is_background, state.off.is_some());
             change(state);
+            if was.1 && state.off.is_none() {
+                state.back = Some(Instant::now());
+            }
             let screen = if state.is_background || state.off.is_some() {
                 Screen::Hidden
             } else {
@@ -261,6 +290,9 @@ impl Rest {
     pub fn wrote(&self, urgent: bool) {
         self.0.send_modify(|state| {
             state.unsent = true;
+            if let Some(off) = &mut state.off {
+                off.others = None;
+            }
             if urgent || state.screen == Screen::Hidden {
                 state.stay(LONG);
             }
@@ -274,6 +306,10 @@ impl Rest {
         self.0.send_modify(|state| {
             state.unsent = false;
             state.sending += usize::from(is_new);
+            // An older exchange can end between the change and this start.
+            if is_new && let Some(off) = &mut state.off {
+                off.others = None;
+            }
         });
         is_new.then(|| Sending(self.clone()))
     }
@@ -300,10 +336,12 @@ impl Rest {
         loop {
             let until = {
                 let state = state.borrow_and_update();
-                if state.screen != Screen::Hidden || !(state.is_running || state.is_awake()) {
+                let is_busy = state.is_running || state.is_awake();
+                let quiet_at = state.quiet_at().filter(|time| *time > Instant::now());
+                if state.screen != Screen::Hidden || (!is_busy && quiet_at.is_none()) {
                     return;
                 }
-                state.check_at()
+                if is_busy { state.check_at() } else { quiet_at }
             };
             tokio::select! {
                 _ = state.changed() => {}
@@ -442,6 +480,44 @@ mod tests {
         assert!(timeout(Duration::from_secs(3600), rest.until_awake()).await.is_err());
         rest.set_off(false);
         timeout(Duration::from_secs(1), rest.until_awake()).await.unwrap();
+    }
+
+    /// The page saves the place, and then the end of the network puts a question into the queue.
+    #[tokio::test(start_paused = true)]
+    async fn each_last_change_gets_the_full_time() {
+        let rest = Rest::default();
+        rest.set_background(true);
+        rest.set_off(true);
+        rest.wrote(false);
+        let first = rest.sends();
+        rest.sent();
+        drop(first);
+        sleep_until(Instant::now() + Duration::from_secs(2)).await;
+        assert!(timeout(Duration::from_secs(1), rest.until_awake()).await.is_err());
+
+        rest.wrote(true);
+        let _second = rest.sends();
+        assert!(timeout(Duration::from_secs(4), rest.until_rest()).await.is_err());
+        // The exchange with a device that is off must not use all of the time.
+        rest.sent();
+        timeout(OTHERS * 2, rest.until_rest()).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_device_waits_for_a_change_after_the_end_of_the_network() {
+        let rest = Rest::default();
+        rest.set_background(true);
+        let running = rest.run();
+        rest.set_off(true);
+        sleep_until(Instant::now() + Duration::from_secs(2)).await;
+        drop(running);
+        let mut closed = std::pin::pin!(rest.until_closed());
+        assert!(timeout(SETTLE / 2, &mut closed).await.is_err());
+        rest.wrote(true);
+        let sending = rest.sends();
+        assert!(timeout(Duration::from_secs(2), &mut closed).await.is_err());
+        drop(sending);
+        timeout(SETTLE, closed).await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]

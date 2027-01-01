@@ -554,7 +554,16 @@ fn is_gone(error: &Error) -> bool {
 async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt, lookup: Option<&Lookup>) -> Result<Answer> {
     // A phone that leaves the screen also stays awake while it looks for a computer.
     let _hold = app.devices().rest.hold();
+    // While the screen is off, no work starts. The computer can also seem away only because the network is closed.
+    let is_off = || app.devices().rest.is_off();
+    let later = || Error::new("noComputer", "the screen is off");
+    if is_off() {
+        return Err(later());
+    }
     let route = route(app, false).await?;
+    if is_off() {
+        return Err(later());
+    }
     let result = converse(app, id, run, &route, prompt, lookup).await;
     let has_no_text = || {
         let running = app.ai().running.work();
@@ -563,6 +572,7 @@ async fn respond(app: &App, id: &str, run: u64, prompt: &Prompt, lookup: Option<
             .is_some_and(|work| work.run == run && work.text.is_empty())
     };
     if route.via == Via::Computer
+        && !is_off()
         && result.as_ref().is_err_and(is_gone)
         && has_no_text()
         && source::selected(app)?.is_some()
@@ -921,6 +931,10 @@ fn stop_lost(app: &App, store: &Store) {
 /// Takes the oldest question of the queue. A device answers one queued question at a time.
 pub(super) fn answer_next(app: &App, store: &Arc<Store>) -> Result<()> {
     if !super::has_source(app) || app.ai().running.work().values().any(|work| work.queued) {
+        return Ok(());
+    }
+    // `set_screen_off` wakes this task again.
+    if app.devices().rest.is_away() {
         return Ok(());
     }
     let device = app.device_id()?;
