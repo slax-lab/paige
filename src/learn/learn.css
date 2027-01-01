@@ -1016,6 +1016,95 @@ form.learn-form {
   }
 }
 
+/* It is there only while the question box is hidden. */
+.learn-new {
+  display: none;
+}
+
+/* The title, the box and the bar of the app lie over the feed. They hide while the user reads on. */
+@media (max-width: 719px) {
+  .learn-feed {
+    position: relative;
+    overflow: hidden;
+    overflow: clip;
+  }
+
+  .learn-feed > .learn-head {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: 0;
+    left: 0;
+    background: var(--paper);
+  }
+
+  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > .learn-head:not(:has(:focus-visible)) {
+    transform: translateY(calc(-100% - 1px));
+  }
+
+  /* The text before the feed is there, such as an error. */
+  .learn-feed > p {
+    margin-top: var(--head-height, 0px);
+  }
+
+  .learn-feed > section {
+    padding-top: var(--head-height, 0px);
+    scroll-padding-top: var(--head-height, 0px);
+    padding-bottom: calc(var(--composer-height, 0px) + var(--nav-height, 0px));
+    scroll-padding-bottom: calc(var(--composer-height, 0px) + var(--nav-height, 0px));
+  }
+
+  .learn-feed > form {
+    position: absolute;
+    right: 0;
+    bottom: var(--nav-height, 0px);
+    left: 0;
+    background: var(--paper);
+  }
+
+  /* A box in use stays. It moves down to the place of the bar, and its shadow covers the area of the home bar. */
+  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form {
+    transform: translateY(calc(var(--nav-height, 0px) - env(safe-area-inset-bottom)));
+    box-shadow: 0 var(--gap-6) 0 var(--paper);
+  }
+
+  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form:not([data-in-use], [data-held], :has([aria-expanded="true"])) {
+    transform: translateY(calc(100% + var(--nav-height, 0px) + 1px));
+  }
+
+  .learn-new {
+    position: absolute;
+    right: var(--gap-4);
+    bottom: calc(var(--gap-4) + env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    padding: 0;
+    border-radius: 50%;
+    box-shadow: var(--shadow);
+    visibility: hidden;
+    transform: scale(0.5);
+    opacity: 0;
+  }
+
+  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form:not([data-in-use], [data-held], :has([aria-expanded="true"])) + .learn-new {
+    visibility: visible;
+    transform: none;
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .learn-feed > :is(.learn-head, form) {
+      transition: transform var(--motion);
+    }
+
+    .learn-new {
+      transition: transform var(--motion), opacity var(--motion), visibility var(--motion);
+    }
+  }
+}
+
 /* ---- The reading time ---- */
 
 .learn-time {

@@ -10,6 +10,7 @@ import { Reader } from "./reader";
 import { TranslationNotice } from "./reader/translation";
 import { isWide, type Section, Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
+import { onPageFocus, onPageScroll, useHeight } from "./ui/bars";
 import { closeTopDialog } from "./ui/Dialog";
 import { dismissVoice } from "./voice/dismiss";
 import { Mark } from "./ui/Mark";
@@ -98,6 +99,13 @@ export function App() {
     );
   }, [firstRun, language]);
 
+  const frame = useRef<HTMLDivElement>(null);
+  const nav = useHeight("--nav-height");
+  // Each page starts with its bars.
+  useLayoutEffect(() => {
+    frame.current?.removeAttribute("data-bars-hidden");
+  }, [tab]);
+
   const unread = useDaily(state?.status === "open" ? state.libraryId : undefined);
 
   if (!state) return null;
@@ -119,8 +127,8 @@ export function App() {
   }
 
   return (
-    <div className="frame">
-      <nav>
+    <div className="frame" ref={frame}>
+      <nav ref={nav}>
         <div className="brand">{text.brand}</div>
         {tabs.map((name) => (
           <button
@@ -144,7 +152,7 @@ export function App() {
           </button>
         ))}
       </nav>
-      <main>
+      <main onScrollCapture={onPageScroll} onFocus={onPageFocus}>
         {tab !== "settings" && <UpdateNotice />}
         {tab === "library" && <Library onOpen={open} />}
         {tab === "learn" && <Learn onOpen={open} />}
