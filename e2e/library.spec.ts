@@ -366,6 +366,22 @@ test("the notes of a deleted book stay, and the same file brings the book back",
   await expect(notes).not.toContainText("书已删除");
 });
 
+test("the notes page loads more notes near its end", async ({ page, device }) => {
+  const phone = await device({ testLibrary: true });
+  const { id } = await add(phone, "呐喊", "鲁迅");
+  for (let start = 0; start < 205; start++) {
+    const place = { unit: "a.xhtml", start, end: start + 1, quote: `句${start}` };
+    await phone.call("notes.saveHighlight", { bookId: id, place, color: "green", note: "" });
+  }
+  await page.goto(phone.url);
+  await page.getByRole("button", { name: "笔记", exact: true }).click();
+  const notes = page.locator(".library-note");
+  await expect(notes).toHaveCount(200);
+  await notes.last().scrollIntoViewIfNeeded();
+  await expect(notes).toHaveCount(205);
+  await expect(page.getByRole("button", { name: "显示更多" })).toHaveCount(0);
+});
+
 test("the user can delete the records with the book, or later", async ({ page, device }) => {
   const phone = await device({ testLibrary: true });
   const place = { unit: "a.xhtml", start: 2, end: 9, quote: "从前有一只蜗牛" };

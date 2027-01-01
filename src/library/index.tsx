@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { showBars } from "../ui/bars";
 import type { OpenBook } from "../ui/types";
 import { useText } from "../ui/text";
 import { Find } from "./Find";
@@ -16,6 +17,12 @@ export function Library({ onOpen }: { onOpen: OpenBook }) {
   const [view, setView] = useState<View>("shelf");
   // The search and its results stay when the user looks at the shelf in between.
   const [found, setFound] = useState(false);
+
+  const page = useRef<HTMLDivElement>(null);
+  // Each view starts with the bar. The page can keep its position, so there is no scroll event.
+  useLayoutEffect(() => {
+    if (page.current) showBars(page.current);
+  }, [view]);
 
   useEffect(() => startImports(onOpen), [onOpen]);
   useEffect(() => {
@@ -42,7 +49,7 @@ export function Library({ onOpen }: { onOpen: OpenBook }) {
   };
 
   return (
-    <div className="library">
+    <div className="library" ref={page}>
       <div className="library-views" role="group" aria-label={text.viewsLabel}>
         {views.map((name) => (
           <button type="button" key={name} aria-pressed={name === view} onClick={() => show(name)}>

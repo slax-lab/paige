@@ -42,6 +42,18 @@ const test = base.extend<{ online: Online }>({
             `${found(11, "Alice in Wonderland", "Lewis Carroll")}<link rel="next" href="/ebooks/search.opds/?query=alice&amp;start_index=26"/>`,
           ),
         "/ebooks/search.opds/?query=alice&start_index=26": () => atom(found(12, "Looking-Glass", "Lewis Carroll")),
+        "/ebooks/search.opds/?query=snail": () =>
+          atom(`${found(21, "Snail", "A")}<link rel="next" href="/ebooks/search.opds/?query=snail&amp;start_index=26"/>`),
+        // A part without books that leads to itself.
+        "/ebooks/search.opds/?query=snail&start_index=26": () =>
+          atom('<link rel="next" href="/ebooks/search.opds/?query=snail&amp;start_index=26"/>'),
+        // A page that leads to itself, and a page whose next page fails.
+        "/ebooks/search.opds/?query=circle": () =>
+          atom(`${found(31, "Circle", "A")}<link rel="next" href="/ebooks/search.opds/?query=circle&amp;start_index=26"/>`),
+        "/ebooks/search.opds/?query=circle&start_index=26": () =>
+          atom(`${found(31, "Circle", "A")}<link rel="next" href="/ebooks/search.opds/?query=circle&amp;start_index=26"/>`),
+        "/ebooks/search.opds/?query=broken": () =>
+          atom(`${found(41, "Broken", "A")}<link rel="next" href="/ebooks/search.opds/?query=broken&amp;start_index=26"/>`),
         "/ebooks/search.opds/?query=nothing": () => atom(""),
         "/ebooks/11.epub3.images": () => makeEpub({ title: "Alice", author: "Lewis Carroll", language: "en" }),
         "/cache/epub/1342/pg1342.cover.medium.jpg": () => png,
@@ -52,6 +64,8 @@ const test = base.extend<{ online: Online }>({
         "/opds": () => atom(`<link rel="search" type="application/atom+xml" href="/find?q={searchTerms}"/>${folder("中国小说", "/novels")}`),
         "/novels": () => atom(entry("边城", "/1.epub")),
         "/find?q=边城": () => atom(entry("边城", "/1.epub")),
+        "/find?q=snail": () => atom(`${entry("蜗牛一", "/1.epub")}<link rel="next" href="/find?q=snail&amp;page=2"/>`),
+        "/find?q=snail&page=2": () => atom(entry("蜗牛二", "/1.epub")),
         "/cover.png": () => png,
         "/1.epub": () => makeEpub({ title: "边城", author: "沈从文" }),
       };
@@ -91,9 +105,9 @@ test("finds a book at Project Gutenberg and downloads it", async ({ page, device
   await search.fill("alice");
   await search.press("Enter");
   const results = page.locator(".library-result");
-  await expect(results).toHaveCount(1);
-  await page.getByRole("button", { name: "更多" }).click();
+  // The next page of the service loads without a button.
   await expect(results).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "更多" })).toHaveCount(0);
   await results.first().getByRole("button", { name: "下载" }).click();
   await expect(results.first().getByRole("button", { name: "阅读" })).toBeVisible();
 
@@ -117,7 +131,6 @@ test("the search results are there again after reading a book", async ({ page, d
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("alice");
   await page.getByRole("button", { name: "搜索", exact: true }).click();
-  await page.getByRole("button", { name: "更多" }).click();
   const results = page.locator(".library-result");
   await expect(results).toHaveCount(2);
   const row = results.first();
@@ -138,6 +151,49 @@ test("the search results are there again after reading a book", async ({ page, d
   await expect(page.getByText("这里没有书。")).toHaveCount(0);
 });
 
+test("only the last list of a search loads its next page alone", async ({ page, device, online }) => {
+  const { url, call } = await device({ testLibrary: true, online: online.url });
+  await call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "me", password: "secret" });
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  await searchFor(page, "snail");
+  const list = (name: string) => page.locator("section", { has: page.getByRole("heading", { name }) });
+  const next = (name: string) => list(name).getByRole("button", { name: "更多" });
+  const asked = (part: string) => online.requests.filter((path) => path.endsWith(part)).length;
+
+  // An empty part does not start an endless chain of requests.
+  await expect(next("古登堡计划")).toBeVisible();
+  expect(asked("start_index=26")).toBe(1);
+
+  // A list above another list must not push it away.
+  await expect(list("家里的书").locator(".library-result")).toHaveCount(1);
+  expect(asked("page=2")).toBe(0);
+  await next("家里的书").click();
+  await expect(list("家里的书").locator(".library-result")).toHaveCount(2);
+});
+
+test("a next page that repeats or fails waits for the user", async ({ page, device, online }) => {
+  const { url } = await device({ testLibrary: true, online: online.url });
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const asked = (query: string) => online.requests.filter((path) => path.endsWith(`${query}&start_index=26`)).length;
+
+  await searchFor(page, "circle");
+  await expect(page.getByRole("button", { name: "更多" })).toBeVisible();
+  await expect(page.locator(".library-result")).toHaveCount(2);
+  expect(asked("circle")).toBe(1);
+
+  await searchFor(page, "broken");
+  const retry = page.getByRole("button", { name: "重试" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator(".library-result")).toHaveCount(1);
+  expect(asked("broken")).toBe(1);
+  await retry.click();
+  await expect.poll(() => asked("broken")).toBe(2);
+  await expect(retry).toBeVisible();
+  expect(asked("broken")).toBe(2);
+});
+
 test("the start page asks no service for books", async ({ page, device, online }) => {
   const { url, call } = await device({ testLibrary: true, online: online.url });
   await call("sources.save", { name: "家里的书", url: `${online.url}/opds`, username: "me", password: "secret" });
@@ -148,8 +204,11 @@ test("the start page asks no service for books", async ({ page, device, online }
   await expect(page.getByText("这里没有书。")).toHaveCount(0);
   // The search is the first request, so the start page made none.
   await searchFor(page, "alice");
-  await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
-  expect(online.requests.slice(asked).filter((path) => path.includes("search.opds"))).toEqual(["/ebooks/search.opds/?query=alice"]);
+  await expect(page.locator(".library-result")).toContainText(["Alice in Wonderland", "Looking-Glass"]);
+  expect(online.requests.slice(asked).filter((path) => path.includes("search.opds"))).toEqual([
+    "/ebooks/search.opds/?query=alice",
+    "/ebooks/search.opds/?query=alice&start_index=26",
+  ]);
 });
 
 test("a running download is there again after a visit to another page", async ({ page, device, online }) => {
@@ -169,7 +228,7 @@ test("a running download is there again after a visit to another page", async ({
   // It also stays when the list shows other books.
   await page.getByRole("searchbox").fill("alice");
   await page.getByRole("searchbox").press("Enter");
-  await expect(page.locator(".library-result")).toHaveCount(2);
+  await expect(page.locator(".library-result")).toHaveCount(3);
   const cancel = result.getByRole("button", { name: "取消下载“Pride and Prejudice”" });
   await expect(cancel).toBeVisible();
 
@@ -458,7 +517,7 @@ test("the direct search stays when the AI finds nothing or fails", async ({ page
   await page.getByRole("searchbox").press("Enter");
   await expect(page.getByRole("alert")).toHaveText("AI 没有完成这次搜索。 服务很忙。请过一会儿再试。");
   await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
-  await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
+  await expect(page.locator(".library-result")).toContainText(["Alice in Wonderland", "Looking-Glass"]);
   await page.getByRole("searchbox").fill("nothing");
   await page.getByRole("searchbox").press("Enter");
   await expect(page.getByText("没有找到书。换一个词试试。")).toBeVisible();
@@ -471,7 +530,7 @@ test("a phone searches only the catalogs", async ({ page, device, online }) => {
   await page.getByRole("button", { name: "找书" }).click();
   await page.getByRole("searchbox").fill("alice");
   await page.getByRole("searchbox").press("Enter");
-  await expect(page.locator(".library-result")).toHaveCount(1);
+  await expect(page.locator(".library-result")).toHaveCount(2);
   await expect(page.getByText("正在全网找这本书…")).toHaveCount(0);
   await expect(page.getByText("搜索的文字会发给")).toHaveCount(0);
 });
@@ -526,7 +585,7 @@ test("the user stops the search of the AI", async ({ page, device, online }) => 
   await page.getByRole("button", { name: "停止", exact: true }).click();
   await expect(page.getByText("已停止在网上找书。")).toBeVisible();
   await expect.poll(() => closed).toBe(1);
-  await expect(page.locator(".library-result")).toContainText("Alice in Wonderland");
+  await expect(page.locator(".library-result")).toContainText(["Alice in Wonderland", "Looking-Glass"]);
 
   await page.getByRole("button", { name: "重试" }).click();
   await expect.poll(() => started).toBe(2);

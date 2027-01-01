@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { call } from "../api";
+import { LoadMore } from "../ui/LoadMore";
 import { Menu } from "../ui/Menu";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
@@ -128,11 +129,7 @@ export function Notes({ onOpen }: { onOpen: OpenBook }) {
           </ul>
         </section>
       ))}
-      {left < 0 && (
-        <button type="button" onClick={() => setLimit(limit + pageSize)}>
-          {text.more}
-        </button>
-      )}
+      {left < 0 && <LoadMore key={limit} onLoad={() => setLimit(limit + pageSize)} />}
       {/* The book can come back from another device while the dialog is open. */}
       {deleting && data.books.some((book) => book.deleted && book.id === deleting.id) && (
         <DeleteRecords book={deleting} onClose={() => setDeleting(undefined)} />

@@ -77,7 +77,6 @@ const zh = {
   bookDeleted: "书已删除。重新导入同一个文件，就能打开原文。",
   noteCount: (count: number) => `${count} 条`,
   bookmark: "书签",
-  more: "显示更多",
 
   gutenberg: "古登堡计划",
   catalogs: "你的书库",
@@ -234,7 +233,6 @@ const en: typeof zh = {
   bookDeleted: "You deleted this book. Import the same file to open the text again.",
   noteCount: (count) => (count === 1 ? "1 note" : `${count} notes`),
   bookmark: "Bookmark",
-  more: "Show more",
 
   gutenberg: "Project Gutenberg",
   catalogs: "Your catalogs",

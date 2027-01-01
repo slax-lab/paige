@@ -203,6 +203,15 @@ textarea {
   color: var(--danger);
 }
 
+/* It covers the end of the list above it, so the next part loads early in every scroll area. It takes no space. */
+.load-more {
+  width: 1px;
+  height: 600px;
+  margin-top: -600px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* A menu with one choice. Its parent sets the position and the width. */
 .menu {
   display: inline-flex;
@@ -662,14 +671,19 @@ button.row-button {
 }
 
 @media (max-width: 719px) {
+  /* The bar lies over the page. The text does not move when the bar hides. */
   .frame {
-    grid-template: 1fr auto / 1fr;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    overflow: hidden;
+    overflow: clip;
     --nav-active: #1664b5;
     --nav-pill: #deedff;
   }
 
   .frame > nav {
-    order: 1;
+    z-index: 3;
+    grid-area: 1 / 1;
+    align-self: end;
     flex-direction: row;
     gap: 0;
     padding: 0 0 env(safe-area-inset-bottom);
@@ -686,6 +700,17 @@ button.row-button {
   :root[data-theme="eink"] .frame {
     --nav-active: var(--paper);
     --nav-pill: var(--ink);
+  }
+
+  /* A user of a keyboard sees the button that has the focus. */
+  .frame[data-bars-hidden] > nav:not(:has(:focus-visible)) {
+    transform: translateY(calc(100% + 1px));
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .frame > nav {
+      transition: transform var(--motion);
+    }
   }
 
   .frame:has(.library-phone-actions) > nav {
@@ -754,6 +779,9 @@ button.row-button {
   }
 
   .frame > main {
+    grid-area: 1 / 1;
     padding-inline: var(--gap-4);
+    padding-bottom: calc(var(--gap-6) + var(--nav-height, 0px));
+    scroll-padding-bottom: var(--nav-height, 0px);
   }
 }

@@ -4,6 +4,7 @@ import type { OnlineBook, Source } from "../commands";
 import { apiName, isApi, providerOf } from "../learn/providers";
 import { errorText as aiErrorText, texts as aiTexts } from "../learn/text";
 import { ignoreComposition } from "../ui/Dialog";
+import { LoadMore } from "../ui/LoadMore";
 import { useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
 import { useData } from "../ui/useData";
@@ -101,11 +102,12 @@ export function Find({ onOpen }: { onOpen: OpenBook }) {
       )}
       {!step && catalogs.length > 0 && <Catalogs catalogs={catalogs} onOpen={openFolder} />}
       {search !== undefined && <WebResult key={search} query={search} onOpen={onOpen} />}
-      {lists.map(({ title, request }) => (
+      {lists.map(({ title, request }, index) => (
         <List
           key={keyOf(request)}
           title={title}
           request={request}
+          isLast={index === lists.length - 1}
           onOpen={onOpen}
           onFolder={(item) => openFolder(item.title, request.sourceId, item.catalogUrl)}
         />
@@ -214,10 +216,17 @@ function WebResult({ query, onOpen }: { query: string; onOpen: OpenBook }) {
   );
 }
 
-function List(props: { title: string; request: Request; onOpen: OpenBook; onFolder: (item: OnlineBook) => void }) {
-  const { title, request, onOpen, onFolder } = props;
+function List(props: {
+  title: string;
+  request: Request;
+  /** Only the last list loads its next part alone. Another list would push the lists below it away. */
+  isLast: boolean;
+  onOpen: OpenBook;
+  onFolder: (item: OnlineBook) => void;
+}) {
+  const { title, request, isLast, onOpen, onFolder } = props;
   const text = useText(texts);
-  const { items, next, loading, error }: Page = usePage(request) ?? { items: [], loading: true };
+  const { items, next, stuck, loading, error }: Page = usePage(request) ?? { items: [], loading: true };
   if (!items.length && !loading && !error) return null;
   return (
     <section>
@@ -245,11 +254,16 @@ function List(props: { title: string; request: Request; onOpen: OpenBook; onFold
           )}
         </div>
       )}
-      {!loading && !error && next && (
-        <button type="button" className="library-next" onClick={() => loadPage(request)}>
-          {text.nextPage}
-        </button>
-      )}
+      {!loading &&
+        !error &&
+        next &&
+        (isLast && !stuck ? (
+          <LoadMore onLoad={() => loadPage(request)} />
+        ) : (
+          <button type="button" className="library-next" onClick={() => loadPage(request)}>
+            {text.nextPage}
+          </button>
+        ))}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { type CallError, call, on } from "../api";
 import type { AiRoute, Commands, Events, Highlight, Place, Question, ReadingPoint } from "../commands";
 import { Mark } from "../ui/Mark";
@@ -104,6 +104,7 @@ export function Composer(props: {
   draftKey?: string;
   /** The highlight of the conversation. Its note goes to the model too. */
   highlight?: Highlight;
+  ref?: Ref<HTMLFormElement>;
   onAsked: () => Promise<void>;
 }) {
   const text = useText(texts);
@@ -192,7 +193,9 @@ export function Composer(props: {
   );
   return (
     <form
+      ref={props.ref}
       className="learn-form"
+      data-in-use={!!(draft || answering || sending || error || voice.busy || voice.error) || undefined}
       onSubmit={(event) => {
         event.preventDefault();
         void ask();

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { call } from "../api";
 import type { Highlight, Question } from "../commands";
+import { showBars, useHeight } from "../ui/bars";
 import { Dialog } from "../ui/Dialog";
+import { LoadMore } from "../ui/LoadMore";
 import { Mark } from "../ui/Mark";
 import { useLanguage, useText } from "../ui/text";
 import type { OpenBook } from "../ui/types";
@@ -54,6 +56,8 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   const days = useData(() => call("reading.days"), ["readingDay"]);
   const feed = useRef<HTMLElement>(null);
   const chat = useRef<HTMLElement>(null);
+  const head = useHeight("--head-height");
+  const composer = useHeight("--composer-height");
   const [topic, setTopic] = useState<string>();
   const [quoteId, setQuoteId] = useState<string>();
   const [fresh, setFresh] = useState<string>();
@@ -99,7 +103,7 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
   return (
     <>
       <div className="learn learn-feed">
-        <header className="learn-head">
+        <header ref={head} className="learn-head">
           <h1>{text.title}</h1>
           {days.data && page.data && (
             <ReadingTime
@@ -114,7 +118,6 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
         </header>
         <Loaded from={page}>
           {({ daily }) => {
-            const more = posts.length - limit;
             const visible = first(posts).slice(0, limit);
             const answering = findAnswering(visible.flatMap(({ question }) => question ?? []));
             return (
@@ -148,14 +151,11 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                         ),
                       )}
                     </ul>
-                    {more > 0 && (
-                      <button type="button" className="plain" onClick={() => setLimit(limit + PAGE)}>
-                        {text.more(Math.min(more, PAGE))}
-                      </button>
-                    )}
+                    {posts.length > limit && <LoadMore key={limit} onLoad={() => setLimit(limit + PAGE)} />}
                   </div>
                 </section>
                 <Composer
+                  ref={composer}
                   newTopic
                   answering={answering}
                   onAsked={async () => {
@@ -164,6 +164,20 @@ export function Learn({ onOpen }: { onOpen: OpenBook }) {
                     if (feed.current) feed.current.scrollTop = 0;
                   }}
                 />
+                {/* On a phone, it takes the place of the hidden box. */}
+                <button
+                  type="button"
+                  className="primary learn-new"
+                  aria-label={text.startTopic}
+                  title={text.startTopic}
+                  onClick={({ currentTarget }) => {
+                    showBars(currentTarget);
+                    // iOS opens the keyboard only for a focus during the tap.
+                    currentTarget.parentElement?.querySelector("textarea")?.focus({ preventScroll: true });
+                  }}
+                >
+                  <Mark name="newChat" size={24} />
+                </button>
               </>
             );
           }}
