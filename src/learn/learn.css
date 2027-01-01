@@ -1042,6 +1042,11 @@ form.learn-form {
     transform: translateY(calc(-100% - 1px));
   }
 
+  /* The text before the feed is there, such as an error. */
+  .learn-feed > p {
+    margin-top: var(--head-height, 0px);
+  }
+
   .learn-feed > section {
     padding-top: var(--head-height, 0px);
     scroll-padding-top: var(--head-height, 0px);
@@ -1063,7 +1068,7 @@ form.learn-form {
     box-shadow: 0 var(--gap-6) 0 var(--paper);
   }
 
-  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form:not([data-in-use], :has(:focus-visible, [aria-expanded="true"])) {
+  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form:not([data-in-use], [data-held], :has([aria-expanded="true"])) {
     transform: translateY(calc(100% + var(--nav-height, 0px) + 1px));
   }
 
@@ -1083,7 +1088,7 @@ form.learn-form {
     opacity: 0;
   }
 
-  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form:not([data-in-use], :has(:focus-visible, [aria-expanded="true"])) + .learn-new {
+  .frame[data-bars-hidden]:not(:has(> nav :focus-visible)) .learn-feed > form:not([data-in-use], [data-held], :has([aria-expanded="true"])) + .learn-new {
     visibility: visible;
     transform: none;
     opacity: 1;

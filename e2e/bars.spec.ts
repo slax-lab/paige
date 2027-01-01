@@ -21,8 +21,8 @@ const scroll = (page: Page, selector: string, by: number) =>
 const toEnd = (page: Page, selector: string) => page.locator(selector).evaluate((el) => void (el.scrollTop = el.scrollHeight));
 
 /** The questions are stopped, so no answer is running. A running answer keeps the question box. */
-async function fillFeed(here: Device) {
-  for (let i = 0; i < 10; i++) {
+async function fillFeed(here: Device, count = 10) {
+  for (let i = 0; i < count; i++) {
     const { id } = await here.call<Question>("ai.ask", { question: `第${i}座桥` });
     await here.call("ai.stop", { id });
   }
@@ -56,8 +56,12 @@ test("the shelf hides the bottom bar while the user reads on", async ({ page, de
   const last = (await page.locator(".library-grid > li").last().boundingBox())!;
   await expect.poll(async () => (await nav(page).boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height);
 
-  // Another page starts with the bar, and the settings keep it.
-  await scroll(page, "main", -200);
+  // Another view and another page start with the bar, and the settings keep it.
+  await page.locator("main").evaluate((el) => void (el.scrollTop = 0));
+  await scroll(page, "main", 40);
+  await expect(nav(page)).not.toBeInViewport();
+  await page.getByRole("button", { name: "笔记" }).click();
+  await expect(nav(page)).toBeInViewport({ ratio: 1 });
   await nav(page).getByRole("button", { name: "设置" }).click();
   await scroll(page, "main", 200);
   await expect(nav(page)).toBeInViewport({ ratio: 1 });
@@ -138,6 +142,7 @@ for (const theme of ["light", "eink"]) {
     await field.fill("");
     await expect(box(page)).toBeInViewport({ ratio: 1 });
     await field.blur();
+    await scroll(page, FEED, 40);
     await expect(box(page)).not.toBeInViewport();
 
     // The other page starts with the bar.
@@ -146,3 +151,69 @@ for (const theme of ["light", "eink"]) {
     await expect(nav(page)).toBeInViewport({ ratio: 1 });
   });
 }
+
+test("the bars stay hidden when the feed loads older posts", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await fillFeed(here, 14);
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  const posts = page.locator(".learn-question");
+  await expect(posts).toHaveCount(10);
+  for (let i = 0; i < 20 && (await posts.count()) === 10; i++) await scroll(page, FEED, 100);
+  await expect(posts).toHaveCount(14);
+  await scroll(page, FEED, 100);
+  for (const bar of [head(page), box(page), nav(page)]) await expect(bar).not.toBeInViewport();
+  await expect(round(page)).toBeInViewport({ ratio: 1 });
+});
+
+for (const theme of ["light", "eink"]) {
+  test(`a press on a button of the empty box opens its menu (${theme})`, async ({ page, device }) => {
+    const here = await device({ testLibrary: true, phone: true });
+    await fillFeed(here);
+    await here.call("ai.select", { source: { type: "openai", baseUrl: "http://127.0.0.1:9/v1", model: "m" }, key: "k" });
+    await page.goto(here.url);
+    await page.evaluate((name) => (document.documentElement.dataset.theme = name), theme);
+    await page.getByRole("button", { name: "学习" }).click();
+    await expect(page.locator(".learn-question")).toHaveCount(10);
+    await scroll(page, FEED, 200);
+    await round(page).click();
+    await scroll(page, FEED, 40);
+    await expect(nav(page)).not.toBeInViewport();
+    const menu = box(page).locator(".menu-button").first();
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await menu.click({ delay: 120 });
+    await expect(menu).toHaveAttribute("aria-expanded", "true");
+    await expect(menu).toBeInViewport({ ratio: 1 });
+  });
+}
+
+test("the title does not cover the error of the first load", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await page.route("**/library.deleted", (route) => route.fulfill({ status: 400, json: { code: "io", message: "" } }));
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  const error = page.locator(".learn-feed > [role=alert]");
+  const title = (await head(page).boundingBox())!;
+  await expect.poll(async () => (await error.locator("button").boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height);
+  await page.unroute("**/library.deleted");
+  await error.getByRole("button").click();
+  await expect(box(page)).toBeVisible();
+});
+
+test("a new post above the text does not hide the bars", async ({ page, device }) => {
+  const here = await device({ testLibrary: true, phone: true });
+  await fillFeed(here);
+  await page.goto(here.url);
+  await page.getByRole("button", { name: "学习" }).click();
+  const posts = page.locator(".learn-question");
+  await expect(posts).toHaveCount(10);
+  await scroll(page, FEED, 400);
+  await scroll(page, FEED, -60);
+  await expect(nav(page)).toBeInViewport({ ratio: 1 });
+  const { id } = await here.call<Question>("ai.ask", { question: "新来的桥" });
+  await here.call("ai.stop", { id });
+  await expect(posts.first()).toContainText("新来的桥");
+  await expect(posts.first()).toContainText("已停止");
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 300)));
+  await expect(nav(page)).toBeInViewport({ ratio: 1 });
+});

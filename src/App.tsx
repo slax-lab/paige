@@ -10,7 +10,7 @@ import { Reader } from "./reader";
 import { TranslationNotice } from "./reader/translation";
 import { isWide, type Section, Settings } from "./settings";
 import { UpdateNotice } from "./settings/Update";
-import { onPageScroll, useHeight } from "./ui/bars";
+import { onPageFocus, onPageScroll, useHeight } from "./ui/bars";
 import { closeTopDialog } from "./ui/Dialog";
 import { dismissVoice } from "./voice/dismiss";
 import { Mark } from "./ui/Mark";
@@ -152,7 +152,7 @@ export function App() {
           </button>
         ))}
       </nav>
-      <main onScrollCapture={onPageScroll}>
+      <main onScrollCapture={onPageScroll} onFocus={onPageFocus}>
         {tab !== "settings" && <UpdateNotice />}
         {tab === "library" && <Library onOpen={open} />}
         {tab === "learn" && <Learn onOpen={open} />}
