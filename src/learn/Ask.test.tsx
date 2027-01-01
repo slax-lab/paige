@@ -48,6 +48,14 @@ beforeEach(() => {
       }
     },
   );
+  // jsdom has no layout.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
 });
 
 afterEach(cleanup);
