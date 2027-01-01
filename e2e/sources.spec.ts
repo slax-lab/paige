@@ -47,6 +47,13 @@ const test = base.extend<{ online: Online }>({
         // A part without books that leads to itself.
         "/ebooks/search.opds/?query=snail&start_index=26": () =>
           atom('<link rel="next" href="/ebooks/search.opds/?query=snail&amp;start_index=26"/>'),
+        // A page that leads to itself, and a page whose next page fails.
+        "/ebooks/search.opds/?query=circle": () =>
+          atom(`${found(31, "Circle", "A")}<link rel="next" href="/ebooks/search.opds/?query=circle&amp;start_index=26"/>`),
+        "/ebooks/search.opds/?query=circle&start_index=26": () =>
+          atom(`${found(31, "Circle", "A")}<link rel="next" href="/ebooks/search.opds/?query=circle&amp;start_index=26"/>`),
+        "/ebooks/search.opds/?query=broken": () =>
+          atom(`${found(41, "Broken", "A")}<link rel="next" href="/ebooks/search.opds/?query=broken&amp;start_index=26"/>`),
         "/ebooks/search.opds/?query=nothing": () => atom(""),
         "/ebooks/11.epub3.images": () => makeEpub({ title: "Alice", author: "Lewis Carroll", language: "en" }),
         "/cache/epub/1342/pg1342.cover.medium.jpg": () => png,
@@ -163,6 +170,28 @@ test("only the last list of a search loads its next page alone", async ({ page, 
   expect(asked("page=2")).toBe(0);
   await next("家里的书").click();
   await expect(list("家里的书").locator(".library-result")).toHaveCount(2);
+});
+
+test("a next page that repeats or fails waits for the user", async ({ page, device, online }) => {
+  const { url } = await device({ testLibrary: true, online: online.url });
+  await page.goto(url);
+  await page.getByRole("button", { name: "找书" }).click();
+  const asked = (query: string) => online.requests.filter((path) => path.endsWith(`${query}&start_index=26`)).length;
+
+  await searchFor(page, "circle");
+  await expect(page.getByRole("button", { name: "更多" })).toBeVisible();
+  await expect(page.locator(".library-result")).toHaveCount(2);
+  expect(asked("circle")).toBe(1);
+
+  await searchFor(page, "broken");
+  const retry = page.getByRole("button", { name: "重试" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator(".library-result")).toHaveCount(1);
+  expect(asked("broken")).toBe(1);
+  await retry.click();
+  await expect.poll(() => asked("broken")).toBe(2);
+  await expect(retry).toBeVisible();
+  expect(asked("broken")).toBe(2);
 });
 
 test("the start page asks no service for books", async ({ page, device, online }) => {

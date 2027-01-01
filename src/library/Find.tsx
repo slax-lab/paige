@@ -226,7 +226,7 @@ function List(props: {
 }) {
   const { title, request, isLast, onOpen, onFolder } = props;
   const text = useText(texts);
-  const { items, next, empty, loading, error }: Page = usePage(request) ?? { items: [], loading: true };
+  const { items, next, stuck, loading, error }: Page = usePage(request) ?? { items: [], loading: true };
   if (!items.length && !loading && !error) return null;
   return (
     <section>
@@ -257,7 +257,7 @@ function List(props: {
       {!loading &&
         !error &&
         next &&
-        (isLast && !empty ? (
+        (isLast && !stuck ? (
           <LoadMore onLoad={() => loadPage(request)} />
         ) : (
           <button type="button" className="library-next" onClick={() => loadPage(request)}>
