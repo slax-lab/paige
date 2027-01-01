@@ -255,6 +255,11 @@ impl App {
         sync::set_background(self, !is_foreground);
     }
 
+    /// The shell of an Android device calls this in the runtime. Only the last changes still use the network.
+    pub fn set_screen_off(&self, is_off: bool) {
+        sync::set_screen_off(self, is_off);
+    }
+
     /// Waits until the answers end and the network is closed, or the app is in the foreground again. The shell keeps a
     /// phone awake until then.
     pub async fn background_work(&self) {

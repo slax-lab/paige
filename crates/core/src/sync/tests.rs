@@ -1538,6 +1538,42 @@ async fn a_hidden_phone_does_not_look_for_a_computer_that_is_off() {
 }
 
 #[tokio::test]
+async fn a_download_stops_when_the_screen_goes_off_and_continues_later() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let (file, bytes) = add_book(&a, 60_000_000);
+    let part = file_path(&b.app, &file).unwrap().with_extension(books::PART);
+    until("the start of the download", || part.metadata().is_ok_and(|part| part.len() > 0)).await;
+    b.app.set_screen_off(true);
+    soon("the rest", 2, || rests(&b)).await;
+    assert!(content(&b, &file).is_none(), "the download did not end before");
+    timeout(Duration::from_secs(5), b.app.background_work())
+        .await
+        .expect("the device can sleep");
+    sleep(SHORT).await;
+    assert!(rests(&b));
+    b.app.set_screen_off(false);
+    soon("the book", 15, || content(&b, &file).as_ref() == Some(&bytes)).await;
+}
+
+#[tokio::test]
+async fn the_last_place_arrives_after_the_screen_is_off() {
+    let world = World::new();
+    let (a, b) = pair(&world).await;
+    let place = || a.app.store().unwrap().get("progress", "book").unwrap();
+    rest_on_paper(&b).await;
+    b.app.put("progress", "book", &json!(1)).unwrap();
+    sleep(Duration::from_millis(100)).await;
+    b.app.set_screen_off(true);
+    soon("the place", 4, || place() == Some(json!(1))).await;
+    soon("the rest", 4, || rests(&b)).await;
+    // The page can save the place a moment later.
+    b.app.put("progress", "book", &json!(2)).unwrap();
+    soon("the second place", 4, || place() == Some(json!(2))).await;
+    soon("the second rest", 4, || rests(&b)).await;
+}
+
+#[tokio::test]
 async fn a_device_without_a_book_is_not_asked_again_and_again() {
     let world = World::new();
     let (a, b) = pair(&world).await;

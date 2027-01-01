@@ -1,9 +1,11 @@
 package com.slax.paige
 
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
@@ -40,8 +42,8 @@ private const val OLDEST_WEBVIEW = 105
 /** The core refuses larger books. One more byte is enough for its size check. */
 private const val LIMIT = 200L * 1024 * 1024 + 1
 
-/** The last exchange and the end of the connections need a few seconds. This is the limit if something hangs. */
-private const val CLOSE_TIME = 30_000L
+/** The core needs at most 10 seconds for the last changes and 3 for the end of the connections. */
+private const val CLOSE_TIME = 15_000L
 
 class MainActivity : TauriActivity() {
   // This activity asks the interface first.
@@ -57,6 +59,9 @@ class MainActivity : TauriActivity() {
   /** The core pauses the sync while the app is not on the screen. */
   private external fun setForeground(foreground: Boolean)
 
+  /** While the screen is off, the core only sends the last changes. */
+  private external fun setScreenOff(off: Boolean)
+
   /** Returns when the network is closed, or when the app is on the screen again. */
   private external fun waitForBackground()
 
@@ -68,6 +73,7 @@ class MainActivity : TauriActivity() {
     startTls(applicationContext)
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) })
 
     // The page does not lie under the system bars, the camera or the keyboard.
     // Old WebViews do not report these areas to the page.
@@ -95,12 +101,29 @@ class MainActivity : TauriActivity() {
 
   override fun onStop() {
     setForeground(false)
-    closeNetwork()
+    if (!getSystemService(PowerManager::class.java).isInteractive) closeNetwork()
     super.onStop()
+  }
+
+  override fun onDestroy() {
+    unregisterReceiver(screen)
+    super.onDestroy()
+  }
+
+  /**
+   * The app can also be in the background when the screen goes off, for example during a download. After a short look at
+   * a dark screen, Android calls neither `onStop` nor `onStart`, so the return of the light needs this too.
+   */
+  private val screen = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      // The screen can be on again before this arrives.
+      if (getSystemService(PowerManager::class.java).isInteractive) setScreenOff(false) else closeNetwork()
+    }
   }
 
   /** If the device sleeps before the network is closed, the packets of a computer wake it again and again. */
   private fun closeNetwork() {
+    setScreenOff(true)
     val power = getSystemService(PowerManager::class.java)
     val lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "paige:close-network")
     lock.acquire(CLOSE_TIME)

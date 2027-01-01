@@ -36,6 +36,8 @@ use rest::{LONG, Rest, SHORT, Screen};
 
 const INTERVAL: Duration = Duration::from_secs(30);
 const AFTER_WRITE: Duration = Duration::from_secs(2);
+/// The same while the screen is off.
+const AFTER_LAST_WRITE: Duration = Duration::from_millis(200);
 /// The pauses in seconds before the tries of one exchange.
 const PAUSES: [u64; 5] = [0, 1, 2, 4, 8];
 /// The other device reads all new records before it answers.
@@ -181,6 +183,11 @@ pub async fn call(app: &App, action: &str, value: Value) -> Result<Value> {
 /// The system tells the shell of a phone when the app leaves the screen. The interface can hear about it later.
 pub fn set_background(app: &App, is_background: bool) {
     send_last(app, |rest| rest.set_background(is_background));
+}
+
+/// The screen of the phone is off or on. See `Rest::set_off`.
+pub fn set_screen_off(app: &App, is_off: bool) {
+    send_last(app, |rest| rest.set_off(is_off));
 }
 
 /// Changes what the user sees, and sends the last changes if the app is hidden now.
@@ -447,7 +454,8 @@ impl Engine {
                         self.app.log().failure("the list of devices", &error);
                     }
                     if local {
-                        write_at.get_or_insert_with(|| Instant::now() + AFTER_WRITE);
+                        let pause = if self.rest().is_off() { AFTER_LAST_WRITE } else { AFTER_WRITE };
+                        write_at.get_or_insert_with(|| Instant::now() + pause);
                     }
                 }
                 () = sleep_until(write_at.unwrap_or_else(Instant::now)), if write_at.is_some() => {
@@ -642,7 +650,7 @@ impl Engine {
 
     /// Reads and sends the new records of all devices.
     async fn exchange_all(self: &Arc<Self>, patient: bool) {
-        self.rest().sends();
+        let _sending = self.rest().sends();
         let mut tasks = JoinSet::new();
         for peer in self.all() {
             let engine = self.clone();
@@ -711,6 +719,7 @@ impl Engine {
 
     fn finish_exchange(&self, peer: &Peer, result: Result<()>) {
         if result.is_ok() {
+            self.rest().sent();
             let now = now_ms();
             if let Ok(store) = self.app.store() {
                 let _ = store.set_local(LAST_SYNC, &now);
